@@ -1,6 +1,6 @@
-# Giang Hồ Ký — Web RPG 2.5D/Isometric (Hoàn chỉnh Phase 1 → Phase 4)
+# Giang Hồ Ký — Web RPG 2.5D/Isometric
 
-Phiên bản Web Game RPG 2.5D/Isometric dựng lại từ bộ tài nguyên tại `D:\hero_assets\` bằng **TypeScript + Vite + PixiJS 8 (WebGL)**.
+Phiên bản Web Game RPG 2.5D/Isometric dựng lại từ bộ tài nguyên tại bằng **TypeScript + Vite + PixiJS 8 (WebGL)**.
 
 ## Tổng quan 4 giai đoạn đã hoàn thành
 
