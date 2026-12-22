@@ -1,0 +1,174 @@
+import { Texture } from 'pixi.js';
+
+export type AnimAction =
+  | 'stand1'
+  | 'stand2'
+  | 'walk'
+  | 'attack'
+  | 'skill'
+  | 'hit'
+  | 'parry'
+  | 'die'
+  | 'work1'
+  | 'sit'
+  | 'spe1'
+  | 'spe2'
+  | 'spe3';
+
+export type CharactersManifest = Record<string, Record<string, Record<string, string[]>>>;
+
+export interface AnimationClipMeta {
+  /** Exact Unity AnimationClip m_SampleRate (e.g. 6.0 FPS) */
+  sr: number;
+  /** Exact clip stop time in seconds */
+  stop: number;
+  /** Whether the clip loops */
+  loop: boolean;
+  /** Ordered sprite PNG filenames inside public/assets/sprites/ */
+  f: string[];
+}
+
+export type AnimationClipsMap = Record<string, AnimationClipMeta>;
+
+let sharedManifest: CharactersManifest | null = null;
+let sharedClips: AnimationClipsMap | null = null;
+const textureCache = new Map<string, Promise<Texture | null>>();
+
+export function setCharactersManifest(m: CharactersManifest): void {
+  sharedManifest = m;
+}
+
+export function setAnimationClips(clips: AnimationClipsMap): void {
+  sharedClips = clips;
+}
+
+export function getClipMeta(charId: string, dir: 'Z' | 'B', action: AnimAction): AnimationClipMeta | null {
+  if (sharedClips) {
+    const exact = sharedClips[`${dir}${charId}_${action}`];
+    if (exact && exact.f.length > 0) return exact;
+    const fallbackZ = sharedClips[`Z${charId}_${action}`];
+    if (fallbackZ && fallbackZ.f.length > 0) return fallbackZ;
+  }
+  if (sharedManifest) {
+    const frames = sharedManifest[charId]?.[dir]?.[action] ?? sharedManifest[charId]?.Z?.[action];
+    if (frames && frames.length > 0) {
+      return {
+        sr: action === 'walk' ? 6 : 5,
+        stop: frames.length / 6,
+        loop: action === 'stand1' || action === 'stand2' || action === 'walk' || action === 'sit',
+        f: frames,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Fast, non-stalling PNG texture loader using native Image() instead of Pixi Assets.load.
+ */
+function loadSpriteFrame(fileName: string): Promise<Texture | null> {
+  const cached = textureCache.get(fileName);
+  if (cached) return cached;
+
+  const p = new Promise<Texture | null>((resolve) => {
+    let settled = false;
+    const done = (tex: Texture | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(tex);
+    };
+    const timer = window.setTimeout(() => done(null), 5000);
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const tex = Texture.from(img);
+        tex.source.scaleMode = 'nearest';
+        done(tex);
+      } catch {
+        done(null);
+      }
+    };
+    img.onerror = () => done(null);
+    img.src = `./assets/sprites/${fileName}`;
+  });
+
+  textureCache.set(fileName, p);
+  return p;
+}
+
+interface LoadedClip {
+  meta: AnimationClipMeta;
+  textures: Texture[];
+}
+
+/**
+ * Authentic Unity-matched AnimationClip player (exact sampleRate, stopTime, loop & frame order).
+ */
+export class CharacterAnimator {
+  charId: string;
+  dir: 'Z' | 'B' = 'Z';
+  action: AnimAction = 'stand1';
+  private clips = new Map<string, LoadedClip>();
+  private clock = 0;
+
+  constructor(charId = '100') {
+    this.charId = charId;
+  }
+
+  async setCharacter(charId: string): Promise<void> {
+    this.charId = charId;
+    this.clips.clear();
+    this.clock = 0;
+    await this.preload(['stand1', 'walk'], ['Z', 'B']);
+  }
+
+  async preload(actions: AnimAction[], dirs: ReadonlyArray<'Z' | 'B'> = ['Z']): Promise<void> {
+    const owner = this.charId;
+    const tasks: Array<Promise<void>> = [];
+    for (const d of dirs) {
+      for (const act of actions) {
+        const key = `${d}:${act}`;
+        if (this.clips.has(key)) continue;
+        const meta = getClipMeta(this.charId, d, act);
+        if (!meta) continue;
+        tasks.push(
+          Promise.all(meta.f.map(loadSpriteFrame)).then((loaded) => {
+            const ok = loaded.filter((t): t is Texture => t !== null);
+            if (owner === this.charId && ok.length > 0) this.clips.set(key, { meta, textures: ok });
+          }),
+        );
+      }
+    }
+    await Promise.all(tasks);
+  }
+
+  setState(dir: 'Z' | 'B', action: AnimAction): void {
+    if (this.dir !== dir || this.action !== action) {
+      this.dir = dir;
+      this.action = action;
+      this.clock = 0;
+    }
+  }
+
+  sample(dt: number, speedMultiplier = 1): Texture | null {
+    const loaded =
+      this.clips.get(`${this.dir}:${this.action}`) ??
+      this.clips.get(`${this.dir}:stand1`) ??
+      this.clips.get(`${this.dir}:stand2`) ??
+      this.clips.get(`Z:stand2`) ??
+      this.clips.get(`Z:stand1`) ??
+      this.clips.get(`Z:walk`);
+
+    if (!loaded || loaded.textures.length === 0) return null;
+    const sr = Math.max(1, loaded.meta.sr) * speedMultiplier;
+    this.clock += dt * sr;
+
+    const len = loaded.textures.length;
+    const idx = loaded.meta.loop
+      ? Math.floor(this.clock) % len
+      : Math.min(len - 1, Math.floor(this.clock));
+    return loaded.textures[idx];
+  }
+}

@@ -1,0 +1,114 @@
+/* UIMenuPanel: Button 3 / Button 4, Package38 and Panel 15 use the source nine-slice insets. */
+#game-tabs[hidden] {display:none}
+#game-tabs {
+  position:fixed; top:3vh; left:50%; transform:translateX(-50%); z-index:75;
+  display:flex; width:min(1160px,95vw); overflow:auto; scrollbar-width:thin;
+  background:#160f0ada; border-bottom:2px solid #c7a269;
+}
+#game-tabs button {
+  background:url('/assets/ui/menu/Button_3.png') center/100% 100%;
+  color:#e2c699; border:none; cursor:pointer; flex:1 0 92px;
+  min-height:45px; font:600 15px Georgia,serif; padding:6px 8px; white-space:nowrap;
+}
+#game-tabs button:hover {color:white;filter:brightness(1.25)}
+#game-tabs button[aria-pressed=true],.modal-backdrop .char-tab.active,.modal-backdrop [data-filter].active {
+  background:url('/assets/ui/menu/Button_4.png') center/100% 100%;color:#291b12;text-shadow:none;
+}
+body .modal-backdrop {
+  background:radial-gradient(ellipse at center,#2a1f13bb,#110d09ed);
+  backdrop-filter:blur(5px);color:#f2e1c2;--text-muted:#c7b597;--gold-bright:#f2d590;
+  --panel-border:#796446;--panel:#241c13;
+}
+body .modal-backdrop:not(#dialogue-overlay,#combat-overlay) {padding:calc(3vh + 48px) 0 3vh;align-items:start}
+body .modal-backdrop :is(.char-card,.relations-card,.worldmap-card,.r-panel-card,.dialogue-card,.combat-card),body .r-create-screen .r-create-card {
+  background:#18140f; border:19px solid transparent; border-image:url('/assets/ui/menu/Panel_15.png') 36 fill stretch;
+  box-shadow:0 16px 50px #0009; border-radius:0; padding:10px 14px; scrollbar-color:#9b7e4f #201911;scrollbar-width:thin;
+}
+body .modal-backdrop :is(.char-card,.relations-card,.worldmap-card,.r-panel-card) {
+  width:min(1160px,95vw);max-height:calc(94vh - 50px);overflow:auto;min-height:min(530px,calc(94vh - 54px));
+}
+body .modal-backdrop :is(.modal-header,.combat-header) {align-items:center;gap:12px;border-bottom:1px solid #705935;padding:0 0 13px;margin-bottom:17px;flex-wrap:wrap}
+body .modal-header h2,body .combat-header h2 {color:#f3dcab;letter-spacing:.3px;font:600 24px Georgia,serif}
+body .modal-header h2::before,body .combat-header h2::before {content:"";display:inline-block;vertical-align:middle;margin-right:10px;width:17px;height:17px;background:url('/assets/ui/MainStoryTag0.png') center/contain no-repeat}
+body .modal-backdrop .btn,body .modal-backdrop .dlg-choice,body .modal-backdrop select,body .rel-tools input {
+  background:linear-gradient(#49351f,#2a1e12);border:1px solid #927445;border-radius:2px;color:#f2dfb8;min-height:32px;cursor:pointer;
+}
+body .modal-backdrop .btn:hover:not(:disabled),body .modal-backdrop .dlg-choice:hover {background:#6b4822;color:#fff3cd;box-shadow:0 0 0 1px #d6ac69 inset}
+body .modal-backdrop .btn:disabled {opacity:.55;cursor:default}
+body .modal-backdrop .btn.btn-icon,body #cbt-close {font-size:0;width:34px;height:34px;background:url('/assets/ui/menu/Close.png') center/contain no-repeat;border:0;box-shadow:none}
+body .modal-backdrop .btn.btn-icon:hover {filter:brightness(1.4);background:url('/assets/ui/menu/Close.png') center/contain no-repeat}
+body .modal-backdrop :is(.char-box,.r-box,.bag-card,.quest-card,.rel-card,.hero-sheet,.worldmap-side,.cbt-log-wrap,.dlg-portrait-wrap) {
+  border:12px solid transparent;border-image:url('/assets/ui/menu/Package38.png') 25 23 fill stretch; border-radius:0;
+  background:#241c15; padding:8px 10px;color:#efdfbf;
+}
+body .modal-backdrop :is(.r-row-card,.equip-row,.rel-avatar,.r-chip,.cbt-unit,.wm-gate-btn,.pill,.cbt-turn,.cbt-skill) {
+  color:#efdfbf; background:#30261c; border-color:#655135;border-radius:2px;
+}
+body .modal-backdrop :is(.r-muted,.modal-sub,.rel-sub,.bag-desc,.quest-desc,.dlg-sub,.exp-row) {color:#cdbb9a}
+body .modal-backdrop .r-tag {background:#4c341d;color:#ffdc90;border-color:#967546}
+body .modal-backdrop .r-row-card.done {background:#2a3120;border-color:#8a8c56}
+body .modal-backdrop :is(.r-box,.char-box) h3 {color:#efd59c;font-size:17px;border-bottom:1px solid #665335;padding-bottom:9px}
+#char-overlay .char-tabs {display:none}
+#char-overlay .char-grid {grid-template-columns:0.85fr 1.08fr 1.07fr}
+.hero-sheet {text-align:center;display:flex;align-items:center;flex-direction:column;justify-content:center;gap:6px}
+.hero-sheet img {width:100%;height:clamp(165px,34vh,340px);object-fit:contain;filter:drop-shadow(0 7px 12px #0006)}
+.hero-sheet strong {font:600 20px Georgia,serif;color:#ffe4ad}
+.hero-sheet small {color:#bfa37b}
+body .modal-backdrop .bag-grid {grid-template-columns:repeat(auto-fill,minmax(205px,1fr))}
+body .modal-backdrop .bag-card {border-image-source:url('/assets/ui/menu/Package38.png');gap:7px}
+.ability-icon,.gear-icon {width:33px;height:33px;object-fit:contain;vertical-align:middle;margin-right:7px;image-rendering:pixelated}
+body .panel-lifeskills .r-chip-grid {gap:8px}
+body .panel-kungfu section:nth-child(2) .r-row-title:before {content:'';background:url('/assets/ui/menu/spot.png') center/contain no-repeat;width:18px;height:18px}
+body .panel-kungfu section:nth-child(2) .done .r-row-title:before {background-image:url('/assets/ui/menu/spot_1.png')}
+body .panel-journal .r-panel-card>.r-stack {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+body .panel-save .save-slot {min-height:94px;display:grid;grid-template-columns:76px 1fr auto;background:#292016}
+.save-slot:before {content:'';width:72px;height:63px;background:url('/assets/ui/menu/SaveSlot_InValid.png') center/contain no-repeat}
+.save-slot.full:before {background-image:url('/assets/ui/menu/SaveSlot_Valid.png')}
+.rel-tools {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.rel-tools input {padding:6px 11px;min-width:210px;flex:1;cursor:text}
+.rel-tools small {color:#e9c582}
+#rel-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(355px,100%),1fr));max-height:calc(94vh - 285px);overflow-y:auto;min-height:130px;gap:10px;padding-right:6px}
+#rel-list .rel-info {min-width:0}
+#rel-list .rel-avatar {align-self:start;height:93px;object-fit:contain;background:#20170f}
+#rel-list .rel-foot {gap:12px;align-items:center}
+#rel-list details {color:#bfae94;font-size:13px;line-height:1.6}
+#rel-list summary {cursor:pointer;color:#ecd49e}
+#rel-list .current-slot {color:#ffe397;font-weight:700}
+#rel-list .current-slot:before {content:'◆ ';font-size:9px}
+body .modal-backdrop .worldmap-side {max-height:58vh;overflow:auto}
+body .modal-backdrop .wm-gate-btn {color:#e7d3af}
+body .modal-backdrop .dialogue-card {align-self:end;margin-bottom:4vh}
+body .modal-backdrop .dlg-body {background:transparent}
+body .modal-backdrop .dlg-choice {padding:9px 13px}
+body .modal-backdrop .combat-card {overflow:auto;max-height:95vh}
+body .modal-backdrop #cbt-grid {background:#322719;border-color:#85633e}
+body .modal-backdrop .cbt-cell:not(.moveable,.targetable,.selected) {border-color:#705737}
+body .r-title-actions button {background:url('/assets/ui/menu/TitleButton.png') center/100% 100%;border:none;border-radius:0;color:#ffe4ad;min-height:58px;min-width:204px}
+body .r-create-screen :is(.r-box,.r-row-card,.r-preview-portrait,.r-preview-sprite,.r-btn-secondary) {background:#30261c;border-color:#725735;color:#efdbb8;border-radius:2px}
+body .r-create-screen .r-btn-primary {background:url('/assets/ui/menu/Button_4.png') center/100% 100%;color:#291b12;border:none;border-radius:0}
+@media(max-width:900px) {
+ #char-overlay .char-grid,body .panel-journal .r-panel-card>.r-stack,body .modal-backdrop .r-two-col,body .modal-backdrop .worldmap-layout {grid-template-columns:1fr}
+ .hero-sheet img {height:135px}
+ #game-tabs button {font-size:13px;min-height:40px}
+ body .modal-backdrop :is(.char-card,.relations-card,.worldmap-card,.r-panel-card,.dialogue-card,.combat-card) {border-width:11px;padding:6px}
+ body .panel-save .save-slot {grid-template-columns:1fr}
+ .save-slot:before {display:none}
+ .modal-header .modal-sub {display:none}
+ body .modal-backdrop .char-tabs,.char-head-actions {flex-wrap:wrap}
+}
+#game-tabs button {flex:1 0 82px;font-family:"Times New Roman",serif;font-size:16px}
+body .modal-backdrop h2,body .modal-backdrop h3,body .modal-backdrop .hero-sheet strong {font-family:"Times New Roman",serif}
+body .modal-backdrop .gear-icon {width:36px;height:36px}
+.look-grid,.book-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+.look-grid .r-box {text-align:center}
+.look-grid .look-image {width:100%;height:clamp(155px,32vh,295px);object-fit:contain}
+.look-grid .look-sprite {height:68px;display:block;margin:14px auto;image-rendering:pixelated}
+.book-grid {grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));overflow:auto;max-height:calc(94vh - 255px);min-height:175px}
+.book-grid .book-image {float:left;width:59px;height:74px;object-fit:contain;margin:0 12px 6px 0}
+.book-grid p {font-size:13px;line-height:1.5}
+.book-grid small {display:block;margin-top:7px;color:#d8b977}
+.book-grid .complete {background:#344327}
+body .modal-backdrop .r-tag {align-self:center}
+#game-tabs {scrollbar-width:thin;scrollbar-color:#82633b #241a0d}
+@media(max-width:1130px) {#game-tabs button{font-size:14px;min-height:37px}}
+@media(max-width:740px){#game-tabs{top:5px}body .modal-backdrop:not(#dialogue-overlay,#combat-overlay){padding-top:54px}}

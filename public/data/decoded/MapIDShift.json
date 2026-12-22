@@ -1,0 +1,13 @@
+{
+  "__type": "System.Collections.Generic.Dictionary`2[[System.String",
+  "comparer": {
+    "__type": "System.Collections.Generic.GenericEqualityComparer`1[[System.String"
+  },
+  "__items": [
+    {
+      "__type": "null",
+      "$k": "",
+      "$v": "<ref:1>"
+    }
+  ]
+}

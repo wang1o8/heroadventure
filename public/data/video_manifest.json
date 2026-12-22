@@ -1,0 +1,106 @@
+{
+  "bundle": "video_assets_all.bundle",
+  "objectCounts": {
+    "VideoClip": 12,
+    "TextAsset": 14,
+    "AssetBundle": 1
+  },
+  "videos": [
+    {
+      "name": "M20500-night",
+      "originalPath": "Assets/_Artwork/Video/M20500-night.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 19.92,
+      "hasExternal": true
+    },
+    {
+      "name": "DLC1AfterCreatePlayer",
+      "originalPath": "Assets/_Artwork/Video/DLC1AfterCreatePlayer.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 28.12,
+      "hasExternal": true
+    },
+    {
+      "name": "M20100-day",
+      "originalPath": "Assets/_Artwork/Video/M20100-day.mp4",
+      "width": 0,
+      "height": 0,
+      "duration": 19.96,
+      "hasExternal": true
+    },
+    {
+      "name": "M20100-night",
+      "originalPath": "Assets/_Artwork/Video/M20100-night.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 19.92,
+      "hasExternal": true
+    },
+    {
+      "name": "M20400-night",
+      "originalPath": "Assets/_Artwork/Video/M20400-night.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 19.92,
+      "hasExternal": true
+    },
+    {
+      "name": "AfterCreatePlayer",
+      "originalPath": "Assets/_Artwork/Video/AfterCreatePlayer.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 38.32,
+      "hasExternal": true
+    },
+    {
+      "name": "M20500-day",
+      "originalPath": "Assets/_Artwork/Video/M20500-day.mp4",
+      "width": 0,
+      "height": 0,
+      "duration": 19.96,
+      "hasExternal": true
+    },
+    {
+      "name": "M20300-day",
+      "originalPath": "Assets/_Artwork/Video/M20300-day.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 19.92,
+      "hasExternal": true
+    },
+    {
+      "name": "M20200-night",
+      "originalPath": "Assets/_Artwork/Video/M20200-night.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 19.92,
+      "hasExternal": true
+    },
+    {
+      "name": "M20200-day",
+      "originalPath": "Assets/_Artwork/Video/M20200-day.mp4",
+      "width": 0,
+      "height": 0,
+      "duration": 19.96,
+      "hasExternal": true
+    },
+    {
+      "name": "M20400-day",
+      "originalPath": "Assets/_Artwork/Video/M20400-day.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 19.92,
+      "hasExternal": true
+    },
+    {
+      "name": "M20300-night",
+      "originalPath": "Assets/_Artwork/Video/M20300-night.m4v",
+      "width": 0,
+      "height": 0,
+      "duration": 19.92,
+      "hasExternal": true
+    }
+  ]
+}

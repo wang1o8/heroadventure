@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Đại Hiệp Lập Chí Truyện · Web RPG 2.5D</title>
+  </head>
+  <body>
+    <div id="game-root"></div>
+    <div id="react-root"></div>
+
+    <nav id="game-tabs" aria-label="Menu giang hồ">
+      <button data-menu="stats">Nhân vật</button>
+      <button data-menu="bag">Túi đồ</button>
+      <button data-menu="appearance">Dịch dung</button>
+      <button data-menu="kungfu">Võ công</button>
+      <button data-menu="life">Năng lực</button>
+      <button data-menu="relations">Quan hệ</button>
+      <button data-menu="quests">Nhiệm vụ</button>
+      <button data-menu="journal">Ký sự</button>
+      <button data-menu="achievements">Thành tựu</button>
+      <button data-menu="handbook">Đồ giám</button>
+      <button data-menu="shop">Cửa hàng</button>
+      <button data-menu="map">Bản đồ</button>
+      <button data-menu="save">Lưu / Tải</button>
+    </nav>
+    <!-- HUD Overlay -->
+    <div class="party-hud">
+      <button id="hud-portrait" title="Nhân vật (I)" aria-label="Nhân vật"><img id="hero-face" alt=""></button>
+      <div class="hud-vitals">
+        <div><strong id="hud-name"></strong> <small id="hud-level"></small></div>
+        <span id="hud-hp" title="Sinh lực tối đa"></span>
+        <span id="hud-mp" title="Nội lực tối đa"></span>
+      </div>
+    </div>
+    <nav class="right-icons" aria-label="Nhân vật và hành trang">
+      <button id="btn-character" title="Nhân vật (I)"><img src="./assets/ui/icon_juese.png" alt=""><span>Nhân vật</span></button>
+      <button id="btn-bag" title="Túi đồ"><img src="./assets/ui/icon_wupin.png" alt=""><span>Túi đồ</span></button>
+    </nav>
+    <div class="map-tools">
+      <button id="btn-worldmap" title="Đại bản đồ (M)"><img src="./assets/ui/ui_ditu.png" alt="Đại bản đồ"></button>
+      <button id="mini-toggle" aria-controls="minimap-wrap" aria-expanded="false" title="Tiểu bản đồ"><img src="./assets/ui/Button_Map.png" alt="Tiểu bản đồ"></button>
+      <details id="camera-panel">
+        <summary title="Camera và công cụ" aria-label="Camera và công cụ"><img src="./assets/ui/ui_shezhi.png" alt=""></summary>
+        <div class="camera-controls">
+          <select id="map-select" aria-label="Chọn bản đồ"></select>
+          <span id="coord-badge"></span><span id="fps-badge"></span>
+          <div class="action-buttons">
+        <button id="btn-collision" class="btn" title="Hiện/ẩn lưới va chạm (C)">Va chạm: Tắt</button>
+        <button id="btn-ghost" class="btn" title="Bật/tắt xuyên vật (G)">Xuyên vật: Tắt</button>
+        <button id="btn-follow" class="btn" title="Bám theo nhân vật (F)">Bám</button>
+        <button id="btn-fit" class="btn" title="Xem toàn cảnh (R)">Toàn cảnh</button>
+        <div class="zoom-group">
+          <button id="btn-zoom-out" class="btn btn-icon" title="Thu nhỏ">−</button>
+          <span id="zoom-badge" class="zoom-text">100%</span>
+          <button id="btn-zoom-in" class="btn btn-icon" title="Phóng to">+</button>
+        </div>
+      </div>
+          <small>WASD di chuyển · Shift chạy · E tương tác<br>F bám nhân vật · R toàn cảnh · C va chạm</small>
+        </div>
+      </details>
+    </div>
+    <div class="extras"><button id="btn-relations" title="Quan hệ (P)">Quan hệ</button><button id="btn-combat" title="Chiến đấu (B)">Chiến đấu</button></div>
+    <!-- Gateway Prompt -->
+    <button id="gateway-prompt" class="gateway-prompt" hidden>
+      <span class="key-cap">E</span>
+      <span id="gateway-prompt-text">Qua cửa</span>
+    </button>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- Minimap -->
+    <div class="minimap-wrap" id="minimap-wrap" hidden>
+      <canvas id="minimap" width="168" height="168"></canvas>
+      <div class="minimap-title" id="minimap-title">Tiểu Đồ</div>
+    </div>
+
+    <!-- Legend when Collision debug is ON -->
+    <aside id="debug-legend" class="debug-legend" hidden>
+      <h3>Lưới va chạm (Debug)</h3>
+      <div><span class="swatch sw-block"></span> _Block (Tilemap)</div>
+      <div><span class="swatch sw-wall"></span> Wall / WallCorner</div>
+      <div><span class="swatch sw-bld"></span> Building / Static</div>
+      <div><span class="swatch sw-obj"></span> InteractiveObject</div>
+      <div><span class="swatch sw-gate"></span> Gateway / Cửa mở</div>
+      <div><span class="swatch sw-path"></span> Đường tìm A*</div>
+    </aside>
+
+    <!-- Bottom Controls Bar -->
+    <footer class="hud-bottom" hidden>
+      <span id="status-text">Đang khởi tạo...</span>
+      <div class="hints">
+        <span><kbd>WASD</kbd> Di chuyển</span>
+        <span><kbd>Shift</kbd> Chạy</span>
+        <span><kbd>Click</kbd> A* / Nói chuyện</span>
+        <span><kbd>E</kbd> Tương tác</span>
+        <span><kbd>M</kbd> Thế giới</span>
+        <span><kbd>P</kbd> Quan hệ</span>
+        <span><kbd>B</kbd> Chiến đấu</span>
+        <span><kbd>I</kbd> Túi/NV</span>
+        <span><kbd>C</kbd> Va chạm</span>
+      </div>
+    </footer>
+
+    <!-- Phase 2: Branching Dialogue Modal -->
+    <div id="dialogue-overlay" class="modal-backdrop" hidden>
+      <div class="dialogue-card">
+        <div class="dlg-portrait-wrap">
+          <img id="dlg-portrait" src="" alt="Chân dung NPC" />
+        </div>
+        <div class="dlg-body">
+          <div class="dlg-header">
+            <div>
+              <h2 id="dlg-name">NPC</h2>
+              <div id="dlg-title" class="dlg-sub">Danh hiệu</div>
+            </div>
+            <button id="dlg-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+          </div>
+          <div class="dlg-favor-row">
+            <span id="dlg-rank" class="dlg-rank">Sơ giao</span>
+            <div class="favor-bar">
+              <div id="dlg-favor-fill" class="favor-fill"></div>
+            </div>
+            <span id="dlg-favor-text" class="dlg-favor-num">0 / 100</span>
+          </div>
+          <p id="dlg-text" class="dlg-text"></p>
+          <div id="dlg-choices" class="dlg-choices"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 2: Interactive World Map Modal -->
+    <div id="worldmap-overlay" class="modal-backdrop" hidden>
+      <div class="worldmap-card">
+        <div class="modal-header">
+          <div>
+            <h2>Thiên Hạ Địa Đồ</h2>
+            <p class="modal-sub">Chọn thành trấn để dịch chuyển nhanh hoặc tra tuyến cửa giữa 449 cảnh</p>
+          </div>
+          <button id="wm-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+        </div>
+        <div class="worldmap-layout">
+          <div class="worldmap-canvas-wrap">
+            <img src="./assets/worldmap.jpg" alt="Bản đồ thế giới" />
+            <div id="worldmap-pins" class="worldmap-pins"></div>
+          </div>
+          <aside class="worldmap-side">
+            <h3>Cổng tại bản đồ hiện tại</h3>
+            <div id="wm-gate-list" class="wm-gate-list"></div>
+            <h3>Tìm đường</h3>
+            <select id="wm-route-target"></select>
+            <p id="wm-route-info" class="wm-route-info"></p>
+          </aside>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 2: Relations Roster Modal -->
+    <div id="relations-overlay" class="modal-backdrop" hidden>
+      <div class="relations-card">
+        <div class="modal-header">
+          <div>
+            <h2>Giang Hồ Quan Hệ Phổ</h2>
+            <p class="modal-sub">Lịch trình và hảo cảm</p>
+          </div>
+          <button id="rel-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+        </div>
+        <div class="rel-tools">
+          <input id="rel-search" type="search" autocomplete="off" placeholder="Tên, bản đồ hoặc mã NPC" aria-label="Tìm nhân vật">
+          <button class="btn" data-filter="all">Tất cả</button>
+          <button class="btn" data-filter="calendar">Lịch hoạt động</button>
+          <button class="btn" data-filter="met">Đã gặp</button>
+          <button class="btn" data-filter="party">Đồng đội</button>
+          <small id="rel-count"></small>
+        </div>
+        <div id="rel-list" class="rel-list"></div>
+      </div>
+    </div>
+
+    <!-- Phase 3: Turn-based Tactical Combat Arena -->
+    <div id="combat-overlay" class="modal-backdrop" hidden>
+      <div class="combat-card">
+        <div class="combat-header">
+          <div>
+            <h2 id="cbt-title">Chiến Trường</h2>
+            <div class="cbt-meta">
+              <span id="cbt-round" class="pill">Hiệp 1</span>
+              <select id="cbt-encounter-select" aria-label="Chọn trận đấu"></select>
+            </div>
+          </div>
+          <div class="cbt-head-actions">
+            <button id="cbt-mute" class="btn">Âm: Bật</button>
+            <button id="cbt-restart" class="btn">Đánh lại</button>
+            <button id="cbt-close" class="btn btn-icon" title="Rút lui (Esc)">×</button>
+          </div>
+        </div>
+
+        <div id="cbt-turn-strip" class="cbt-turn-strip"></div>
+
+        <div class="combat-body">
+          <div class="combat-arena">
+            <div id="cbt-grid" class="cbt-grid"></div>
+            <div id="cbt-result" class="cbt-result" hidden>
+              <h3 id="cbt-result-title"></h3>
+              <p id="cbt-result-sub"></p>
+            </div>
+          </div>
+          <aside class="combat-side">
+            <h3>Chiến báo</h3>
+            <div id="cbt-log" class="cbt-log"></div>
+          </aside>
+        </div>
+
+        <div class="combat-footer">
+          <div id="cbt-hero-stats" class="cbt-hero-stats"></div>
+          <div class="cbt-skill-row">
+            <div id="cbt-skills" class="cbt-skills"></div>
+            <button id="cbt-end-turn" class="btn btn-accent">Kết thúc lượt (Space)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 4: Character, Inventory, Quests & Save/Load Modal -->
+    <div id="char-overlay" class="modal-backdrop" hidden>
+      <div class="char-card">
+        <div class="modal-header">
+          <div>
+            <h2>Hành Nang & Nhiệm Vụ</h2>
+            <p class="modal-sub">Trang bị, hành trang và nhiệm vụ</p>
+          </div>
+          <div class="char-head-actions">
+            <button id="btn-save-game" class="btn btn-accent">Lưu game</button>
+            <button id="btn-reset-save" class="btn">Đặt lại</button>
+            <button id="char-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+          </div>
+        </div>
+        <div class="char-tabs">
+          <button class="btn char-tab active" data-tab="stats">Nhân vật & Trang bị</button>
+          <button class="btn char-tab" data-tab="bag">Túi đồ</button>
+          <button class="btn char-tab" data-tab="quests">Nhiệm vụ</button>
+        </div>
+        <div id="char-content" class="char-content"></div>
+      </div>
+    </div>
+
+    <!-- Loading Screen -->
+    <div id="loading-overlay" class="loading-overlay">
+      <div class="loading-card">
+        <div class="loading-seal">劍</div>
+        <h2 id="loading-title">Đang nạp cảnh giới...</h2>
+        <p id="loading-detail">Chuẩn bị tài nguyên 2.5D Isometric</p>
+        <div class="loading-bar"><div id="loading-bar-fill"></div></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
