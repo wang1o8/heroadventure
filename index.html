@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Đại Hiệp Lập Chí Truyện · Web RPG 2.5D</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2323180f'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='%23f2c968' font-family='serif'%3E%E5%8A%8D%3C/text%3E%3C/svg%3E" />
   </head>
   <body>
     <div id="game-root"></div>
@@ -12,17 +13,13 @@
     <nav id="game-tabs" aria-label="Menu giang hồ">
       <button data-menu="stats">Nhân vật</button>
       <button data-menu="bag">Túi đồ</button>
-      <button data-menu="appearance">Dịch dung</button>
       <button data-menu="kungfu">Võ công</button>
+      <button data-menu="meridian">Kinh mạch</button>
       <button data-menu="life">Năng lực</button>
       <button data-menu="relations">Quan hệ</button>
-      <button data-menu="quests">Nhiệm vụ</button>
       <button data-menu="journal">Ký sự</button>
-      <button data-menu="achievements">Thành tựu</button>
-      <button data-menu="handbook">Đồ giám</button>
-      <button data-menu="shop">Cửa hàng</button>
       <button data-menu="map">Bản đồ</button>
-      <button data-menu="save">Lưu / Tải</button>
+      <button data-menu="save">Hệ thống</button>
     </nav>
     <!-- HUD Overlay -->
     <div class="party-hud">
@@ -70,10 +67,18 @@
     <!-- Toast Notification -->
     <div id="toast" class="toast" hidden></div>
 
-    <!-- Minimap -->
+    <!-- Authentic SceneNameIndicatorUI Vietnamese Calligraphy Banner -->
+    <div id="scene-title-banner" class="scene-title-banner" hidden>
+      <img id="scene-title-img" alt="" />
+      <span id="scene-title-text"></span>
+    </div>
+
+    <!-- Minimap (Colored Area Preview + Live Radar) -->
     <div class="minimap-wrap" id="minimap-wrap" hidden>
-      <canvas id="minimap" width="168" height="168"></canvas>
+      <img id="minimap-color-img" class="minimap-color-img" alt="" hidden />
+      <canvas id="minimap" width="184" height="148"></canvas>
       <div class="minimap-title" id="minimap-title">Tiểu Đồ</div>
+      <button id="minimap-expand" class="minimap-expand" type="button" title="Mở Bản đồ khu vực đầy đủ">Phóng to ↗</button>
     </div>
 
     <!-- Legend when Collision debug is ON -->
@@ -130,25 +135,30 @@
       </div>
     </div>
 
-    <!-- Phase 2: Interactive World Map Modal -->
+    <!-- Phase 2: Authentic 3-Tier World Map & Colored Area Minimap Modal -->
     <div id="worldmap-overlay" class="modal-backdrop" hidden>
-      <div class="worldmap-card">
+      <div class="worldmap-card orig-menu-shell">
         <div class="modal-header">
           <div>
-            <h2>Thiên Hạ Địa Đồ</h2>
-            <p class="modal-sub">Chọn thành trấn để dịch chuyển nhanh hoặc tra tuyến cửa giữa 449 cảnh</p>
+            <h2>Thiên Hạ Địa Đồ · Khu Vực Lớn & Tiểu Đồ</h2>
+            <p class="modal-sub">Di chuyển trên bản đồ khu vực lớn (8 vùng), xem tiểu bản đồ có màu kèm địa điểm hoặc tra tuyến 449 cảnh</p>
           </div>
-          <button id="wm-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+          <div class="r-panel-head-right">
+            <div id="wm-mode-tabs" class="wm-mode-tabs">
+              <button type="button" class="btn btn-sm active" data-mode="region">Khu vực lớn</button>
+              <button type="button" class="btn btn-sm" data-mode="area">Bản đồ khu vực</button>
+              <button type="button" class="btn btn-sm" data-mode="continent">Đại lục toàn đồ</button>
+            </div>
+            <button id="wm-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+          </div>
         </div>
         <div class="worldmap-layout">
-          <div class="worldmap-canvas-wrap">
-            <img src="./assets/worldmap.jpg" alt="Bản đồ thế giới" />
-            <div id="worldmap-pins" class="worldmap-pins"></div>
-          </div>
+          <div id="wm-stage" class="worldmap-stage"></div>
           <aside class="worldmap-side">
+            <div id="wm-preview-box" class="wm-preview-box"></div>
             <h3>Cổng tại bản đồ hiện tại</h3>
             <div id="wm-gate-list" class="wm-gate-list"></div>
-            <h3>Tìm đường</h3>
+            <h3>Tìm đường (449 cảnh)</h3>
             <select id="wm-route-target"></select>
             <p id="wm-route-info" class="wm-route-info"></p>
           </aside>
@@ -156,25 +166,29 @@
       </div>
     </div>
 
-    <!-- Phase 2: Relations Roster Modal -->
+    <!-- Phase 2: Relations Roster Modal (UIMenuPanel/UIRelation 2-column layout) -->
     <div id="relations-overlay" class="modal-backdrop" hidden>
-      <div class="relations-card">
+      <div class="relations-card orig-menu-shell">
         <div class="modal-header">
           <div>
             <h2>Giang Hồ Quan Hệ Phổ</h2>
-            <p class="modal-sub">Lịch trình và hảo cảm</p>
+            <p class="modal-sub">Thế lực, lịch trình hoạt động, hảo cảm và chiêu mộ đồng đội</p>
           </div>
           <button id="rel-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
         </div>
-        <div class="rel-tools">
-          <input id="rel-search" type="search" autocomplete="off" placeholder="Tên, bản đồ hoặc mã NPC" aria-label="Tìm nhân vật">
-          <button class="btn" data-filter="all">Tất cả</button>
-          <button class="btn" data-filter="calendar">Lịch hoạt động</button>
-          <button class="btn" data-filter="met">Đã gặp</button>
-          <button class="btn" data-filter="party">Đồng đội</button>
-          <small id="rel-count"></small>
+        <div class="orig-split-book">
+          <aside class="r-box orig-book-left">
+            <div class="orig-book-list" id="rel-faction-list"></div>
+          </aside>
+          <section class="orig-book-right">
+            <div class="orig-right-banner" id="rel-right-banner">Tất cả giang hồ</div>
+            <div class="rel-tools" style="margin:10px 0">
+              <input id="rel-search" type="search" autocomplete="off" placeholder="Tìm theo tên, bản đồ hoặc mã NPC" aria-label="Tìm nhân vật">
+              <small id="rel-count"></small>
+            </div>
+            <div id="rel-list" class="rel-list"></div>
+          </section>
         </div>
-        <div id="rel-list" class="rel-list"></div>
       </div>
     </div>
 

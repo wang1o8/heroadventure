@@ -2,11 +2,54 @@ import type { DialogueChoice, NpcDef } from '../types';
 import { getPortraitUrl } from '../core/portraitResolver';
 import { RelationStore } from '../core/relations';
 
+export interface CarriageRouteOption {
+  mapId: string;
+  name: string;
+  fare: number;
+  hours: number;
+  region: string;
+  unlocked: boolean;
+}
+
+export type DialogueActionKind =
+  | 'story'
+  | 'trade'
+  | 'barter'
+  | 'gift'
+  | 'consult'
+  | 'spar'
+  | 'attack'
+  | 'pacify'
+  | 'invite'
+  | 'bonds'
+  | 'faction'
+  | 'auction'
+  | 'gamble'
+  | 'riddle'
+  | 'competition'
+  | 'pickpocket'
+  | 'acupoint'
+  | 'poison'
+  | 'ambush';
+
 export interface DialogueCallbacks {
   onFavorChanged: (npc: NpcDef, delta: number, nextTotal: number) => void;
-  onAction: (npc: NpcDef, action: 'gift' | 'consult' | 'spar' | 'invite' | 'steal') => void;
+  onAction: (npc: NpcDef, action: DialogueActionKind) => void;
   onFlag: (flag: string) => void;
   onClose: () => void;
+  getNpcStoryCount?: (npc: NpcDef) => number;
+  isMerchant?: (npc: NpcDef) => boolean;
+  isCarriageDriver?: (npc: NpcDef) => boolean;
+  canBarter?: (npc: NpcDef) => boolean;
+  canBond?: (npc: NpcDef) => boolean;
+  isFactionRep?: (npc: NpcDef) => boolean;
+  isAuctionHost?: (npc: NpcDef) => boolean;
+  isGambler?: (npc: NpcDef) => boolean;
+  isRiddleHost?: (npc: NpcDef) => boolean;
+  isCompetitionHost?: (npc: NpcDef) => boolean;
+  isStealthActive?: () => boolean;
+  getCarriageRoutes?: (npc: NpcDef) => CarriageRouteOption[];
+  onCarriageTravel?: (route: CarriageRouteOption) => void;
 }
 
 export class DialogueUI {
@@ -52,11 +95,63 @@ export class DialogueUI {
     this.relations.markMet(npc.id);
     this.portrait.src = getPortraitUrl(npc.portraitId);
     this.nameEl.textContent = npc.name;
-    this.titleEl.textContent = `${npc.title} · ${npc.faction}`;
+    const hostile = this.relations.isHostile(npc.id);
+    const roleTag = hostile
+      ? '⚔ Thù Địch'
+      : this.callbacks.isCarriageDriver?.(npc)
+        ? 'Xa Phu Dịch Trạm'
+        : this.callbacks.isMerchant?.(npc)
+          ? 'Thương Nhân'
+          : npc.title;
+    this.titleEl.textContent = `${roleTag} · ${npc.faction}`;
     this.updateFavorBar(npc);
     this.ensureActionBar(npc);
     this.backdrop.hidden = false;
-    this.showNode(npc.greetingNode);
+    if (hostile) {
+      this.choicesEl.replaceChildren();
+      this.startTyping('Hừ! Ngươi còn dám vác mặt tới trước mặt ta sao?! Nộp 100 Bạc tạ lỗi hoặc đỡ chiêu!');
+    } else if (this.callbacks.isStealthActive?.()) {
+      this.choicesEl.replaceChildren();
+      this.startTyping(`(Đang Tiềm hành tiếp cận ${npc.name} — chọn thao tác Ám hành bên dưới hoặc trò chuyện bình thường.)`);
+      const talkBtn = document.createElement('button');
+      talkBtn.className = 'dlg-choice';
+      talkBtn.textContent = '💬 Lộ diện trò chuyện';
+      talkBtn.addEventListener('click', () => this.showNode(npc.greetingNode));
+      this.choicesEl.appendChild(talkBtn);
+    } else {
+      this.showNode(npc.greetingNode);
+    }
+  }
+
+  private showCarriageMenu(npc: NpcDef): void {
+    const routes = this.callbacks.getCarriageRoutes?.(npc) ?? [];
+    this.startTyping('Thiếu hiệp muốn thuê xe ngựa đi nơi nào? Thuê xe ngựa không tốn Thể lực, chỉ trả tiền xe theo lộ trình.');
+    this.choicesEl.replaceChildren();
+    for (const r of routes) {
+      const btn = document.createElement('button');
+      btn.className = 'dlg-choice carriage-choice';
+      const label = document.createElement('span');
+      label.textContent = `🐎 ${r.name} (${r.region})`;
+      btn.appendChild(label);
+      const badge = document.createElement('small');
+      badge.className = r.unlocked ? 'delta-pos' : 'delta-neg';
+      badge.textContent = r.unlocked ? `${r.fare} Bạc · ${r.hours} canh giờ` : '🔒 Chưa mở lộ trình';
+      btn.appendChild(badge);
+      if (!r.unlocked) {
+        btn.disabled = true;
+      } else {
+        btn.addEventListener('click', () => {
+          this.close();
+          this.callbacks.onCarriageTravel?.(r);
+        });
+      }
+      this.choicesEl.appendChild(btn);
+    }
+    const back = document.createElement('button');
+    back.className = 'dlg-choice';
+    back.textContent = '← Quay lại trò chuyện';
+    back.addEventListener('click', () => this.showNode(npc.greetingNode));
+    this.choicesEl.appendChild(back);
   }
 
   private ensureActionBar(npc: NpcDef): void {
@@ -67,28 +162,89 @@ export class DialogueUI {
       bar.style.display = 'flex';
       bar.style.flexWrap = 'wrap';
       bar.style.gap = '6px';
-      bar.style.marginTop = '4px';
+      bar.style.marginTop = '8px';
       this.choicesEl.parentElement?.appendChild(bar);
     }
     bar.replaceChildren();
-    const actions: Array<{ id: 'gift' | 'consult' | 'spar' | 'invite' | 'steal'; label: string }> = [
-      { id: 'gift', label: '🎁 Tặng quà (10 Bạc)' },
-      { id: 'consult', label: '📖 Thỉnh giáo' },
-      { id: 'spar', label: '⚔️ Luận bàn' },
-      { id: 'invite', label: '🤝 Mời/Rời đội' },
-      { id: 'steal', label: '🕶️ Điểm huyệt / Ám thủ' },
-    ];
-    for (const act of actions) {
-      if (act.id==='invite' && npc.id.startsWith('resident_')) continue;
+
+    const hostile = this.relations.isHostile(npc.id);
+    const stealth = Boolean(this.callbacks.isStealthActive?.());
+    const storyCount = this.callbacks.getNpcStoryCount?.(npc) ?? 0;
+    const isMerch = this.callbacks.isMerchant?.(npc) ?? false;
+    const isCab = this.callbacks.isCarriageDriver?.(npc) ?? false;
+
+    const addBtn = (id: DialogueActionKind, label: string, cls = 'btn btn-sm', closes = false) => {
       const b = document.createElement('button');
-      b.className = 'btn btn-sm';
-      b.textContent = act.label;
+      b.className = cls;
+      b.textContent = label;
       b.addEventListener('click', () => {
-        this.callbacks.onAction(npc, act.id);
-        if (act.id === 'spar') this.close();
-        else this.updateFavorBar(npc);
+        if (closes) this.close();
+        this.callbacks.onAction(npc, id);
+        if (!closes) this.updateFavorBar(npc);
       });
+      bar!.appendChild(b);
+    };
+
+    if (hostile) {
+      addBtn('pacify', '🕊 Bồi thường hòa giải (100 Bạc)', 'btn btn-sm btn-accent', false);
+      addBtn('attack', '🔥 Giao chiến ngay!', 'btn btn-sm btn-crimson', true);
+      return;
+    }
+
+    if (stealth) {
+      addBtn('pickpocket', '🖐 Móc túi (Ám thủ)', 'btn btn-sm btn-accent', true);
+      addBtn('acupoint', '👆 Điểm huyệt', 'btn btn-sm btn-accent', true);
+      addBtn('poison', '☠ Hạ độc', 'btn btn-sm', true);
+      addBtn('ambush', '🗡 Đột kích (Đánh úp)', 'btn btn-sm btn-crimson', true);
+    }
+
+    if (storyCount > 0) {
+      addBtn('story', `★ Sự kiện cốt truyện (${storyCount})`, 'btn btn-sm btn-accent', true);
+    }
+
+    if (isCab) {
+      const b = document.createElement('button');
+      b.className = 'btn btn-sm btn-accent';
+      b.textContent = '🐎 Thuê Xe Ngựa';
+      b.addEventListener('click', () => this.showCarriageMenu(npc));
       bar.appendChild(b);
+    }
+
+    if (isMerch) {
+      addBtn('trade', '🛒 Giao dịch (Thương quán)', 'btn btn-sm btn-accent', true);
+    }
+    if (this.callbacks.canBarter?.(npc) ?? !npc.id.startsWith('resident_')) {
+      addBtn('barter', '⚖ Đổi vật phẩm 1-1', 'btn btn-sm', true);
+    }
+    if (this.callbacks.isFactionRep?.(npc)) {
+      addBtn('faction', '⛩ Môn Phái / Thế Lực', 'btn btn-sm btn-accent', true);
+    }
+    if (this.callbacks.isAuctionHost?.(npc)) {
+      addBtn('auction', '🏛 Đấu Giá Hội', 'btn btn-sm btn-accent', true);
+    }
+    if (this.callbacks.isGambler?.(npc)) {
+      addBtn('gamble', '🎲 Sòng Bạc Tài Xỉu', 'btn btn-sm btn-accent', true);
+    }
+    if (this.callbacks.isRiddleHost?.(npc)) {
+      addBtn('riddle', '🏮 Đố Vui Hoa Đăng', 'btn btn-sm btn-accent', true);
+    }
+    if (this.callbacks.isCompetitionHost?.(npc)) {
+      addBtn('competition', '🏆 Lôi Đài Tỷ Võ', 'btn btn-sm btn-accent', true);
+    }
+
+    addBtn('gift', '🎁 Tặng quà', 'btn btn-sm', true);
+    addBtn('consult', '📜 Thỉnh giáo võ học', 'btn btn-sm', false);
+    addBtn('spar', '⚔ Luận bàn', 'btn btn-sm', true);
+    if (!npc.id.startsWith('resident_')) {
+      addBtn('invite', '🤝 Mời/Rời đội', 'btn btn-sm', false);
+    }
+    if (this.callbacks.canBond?.(npc) ?? false) {
+      addBtn('bonds', '💞 Kết Duyên / Kết Bái', 'btn btn-sm', true);
+    }
+    if (!stealth) {
+      addBtn('pickpocket', '🖐 Móc túi', 'btn btn-sm', true);
+      addBtn('poison', '☠ Hạ độc', 'btn btn-sm', true);
+      addBtn('attack', '🔥 Tấn công', 'btn btn-sm btn-crimson', true);
     }
   }
 
@@ -117,7 +273,6 @@ export class DialogueUI {
       this.close();
       return;
     }
-
     this.renderChoices(node.choices);
     this.startTyping(node.text);
   }
@@ -136,7 +291,7 @@ export class DialogueUI {
       } else {
         this.textEl.textContent = this.fullText.slice(0, i);
       }
-    }, 18);
+    }, 16);
   }
 
   private finishTyping(): void {

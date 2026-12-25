@@ -1,0 +1,1157 @@
+import type { ScenarioVM } from './scenarioVM';
+
+export interface StoryCondition {
+  c: string;
+  neg?: number;
+  // Map / Area / World
+  mapId?: number;
+  totalMap?: boolean;
+  area?: string;
+  worldMapId?: number;
+  tagId?: string;
+  saveId?: number;
+  // NPC / Partner / Pet
+  npcId?: number;
+  prisoner?: number;
+  autoFunc?: number;
+  radius?: number;
+  any?: number;
+  val?: number;
+  mode?: number | 'predefined' | 'instant' | 'duel' | 'competition' | 'dlc_universal';
+  funcType?: number;
+  // Relations / Factions
+  count?: number;
+  noMeet?: number;
+  faction?: string;
+  // Player / Stats / Inventory
+  prop?: string;
+  cmp?: number;
+  pct?: number;
+  per?: number;
+  itemId?: string;
+  num?: number;
+  type?: number;
+  buffId?: string;
+  traitId?: string;
+  kungfuId?: string;
+  lv?: number;
+  // Flags / Story / Time / DLC / Battle
+  tag?: string;
+  storyId?: string;
+  start?: number;
+  end?: number;
+  month?: number;
+  day?: number;
+  dlc?: number;
+  res?: number;
+}
+
+export interface StoryChoice {
+  l: string;
+  to: string | null;
+  conds?: StoryCondition[];
+  ignoreCond?: number;
+}
+
+export interface StoryRandomBranch {
+  w: number;
+  to: string | null;
+  conds?: StoryCondition[];
+}
+
+export type StoryNodeType =
+  // Flow & Timing
+  | 'scen'
+  | 'choice'
+  | 'pass'
+  | 'random'
+  | 'timelimit'
+  | 'timelimit_cancel'
+  | 'timegrow'
+  | 'story_close'
+  | 'story_fail'
+  | 'story_timeout'
+  | 'step'
+  // Flags & Logs
+  | 'flag'
+  | 'unflag'
+  | 'tagnum'
+  | 'tip'
+  | 'note'
+  | 'hearsay'
+  | 'news'
+  | 'showlog'
+  // Economy / Items / Props
+  | 'money'
+  | 'item'
+  | 'item_select'
+  | 'recipe_unlock'
+  | 'prop'
+  | 'team_prop'
+  | 'hp'
+  | 'ep'
+  | 'exp'
+  | 'kf_exp'
+  | 'kungfu'
+  | 'buff'
+  | 'rep'
+  | 'avatar'
+  | 'portrait'
+  // NPCs / Relations / Factions
+  | 'rel'
+  | 'affection'
+  | 'party'
+  | 'force_dead'
+  | 'npc_dest'
+  | 'npc_home'
+  | 'npc_faction'
+  | 'npc_item'
+  | 'npc_money'
+  | 'npc_exp'
+  | 'faction'
+  | 'faction_fame'
+  | 'faction_func'
+  | 'faction_npc_prop'
+  | 'faction_unique_dead'
+  | 'restore_rel'
+  | 'bonds'
+  // World / Map / UI / Minigames
+  | 'mapicon'
+  | 'cab_icon'
+  | 'cab_cancel'
+  | 'tutorial'
+  | 'video'
+  | 'auction'
+  | 'sicbo'
+  | 'riddles'
+  | 'hunter'
+  // Combat & Endings
+  | 'fight'
+  | 'ending';
+
+export interface StoryNode {
+  t: StoryNodeType;
+  nx?: string | null;
+  conds?: StoryCondition[];
+  doResult?: number;
+  // scen & choice
+  k?: string;
+  l?: string;
+  ch?: StoryChoice[];
+  rand?: StoryRandomBranch[];
+  noSkip?: number;
+  // random
+  w?: number;
+  // timelimit
+  limit?: number;
+  unit?: number;
+  min?: number;
+  max?: number;
+  npcId?: number;
+  note?: boolean;
+  go?: string | null;
+  timeout?: string | null;
+  // story_close
+  target?: string;
+  // flag / tagnum / buff
+  tag?: string;
+  mode?: number | 'predefined' | 'instant' | 'duel' | 'competition' | 'dlc_universal';
+  v?: number;
+  pct?: boolean;
+  per?: number;
+  // tip / hearsay / news / showlog
+  m?: string;
+  newsType?: number;
+  // money / item / item_select / prop / kungfu / buff / avatar / portrait
+  type?: number;
+  id?: string;
+  items?: string[];
+  msg?: string;
+  sel?: number;
+  uid?: number;
+  vMode?: number;
+  kfId?: string;
+  lv?: number;
+  faction?: string;
+  state?: number;
+  buffId?: string;
+  avatar?: string;
+  portrait?: string;
+  // npc / faction
+  join?: boolean;
+  mapId?: string;
+  x?: number;
+  y?: number;
+  dir?: number;
+  jobId?: number;
+  quitType?: number;
+  keepVal?: boolean;
+  itemId?: string;
+  itemNum?: number;
+  // restore_rel / bonds
+  cost?: string | null;
+  cancel?: string | null;
+  // mapicon / cab_icon
+  worldMapId?: string;
+  show?: boolean;
+  instant?: boolean;
+  // tutorial / video / minigames / hunter
+  res?: string[];
+  prize?: string | null;
+  path?: string;
+  name?: string;
+  uiOut?: string | null;
+  break?: string | null;
+  compereDead?: string | null;
+  stealed?: string | null;
+  player?: string | null;
+  banker?: string | null;
+  group?: string;
+  count?: number;
+  // fight
+  b?: string;
+  aggId?: number;
+  noRetreat?: boolean;
+  healAfter?: boolean;
+  win?: string | null;
+  win1?: string | null;
+  win2?: string | null;
+  lose?: string | null;
+  escape?: string | null;
+  condWins?: Array<string | null>;
+  condLoses?: Array<string | null>;
+  selectTeamer?: number;
+  winHidden?: string | null;
+  loseHidden?: string | null;
+}
+
+export interface StoryFightRequest {
+  battleId: string;
+  mode: 'predefined' | 'instant' | 'duel' | 'competition' | 'dlc_universal';
+  storyId: string;
+  winNodeId: string | null;
+  loseNodeId: string | null;
+  escapeNodeId?: string | null;
+  npcUid?: number;
+  factionId?: string;
+  noRetreat?: boolean;
+  healAfter?: boolean;
+  selectTeamer?: boolean;
+}
+
+export interface StoryEvaluationContext {
+  scenario?: ScenarioVM;
+  flags: ReadonlySet<string>;
+  completedStories: ReadonlySet<string>;
+  closedStories?: ReadonlySet<string>;
+  timedOutStories?: ReadonlySet<string>;
+  currentMapId?: string;
+  currentWorldMapId?: string;
+  heroPos?: { a: number; b: number };
+  day?: number;
+  quarter?: number; // 0..95 (12 shichen * 8 ke)
+  gender?: number; // 0=male, 1=female
+  level?: number;
+  fame?: number;
+  silver?: number;
+  hp?: number;
+  maxHp?: number;
+  mp?: number;
+  maxMp?: number;
+  stamina?: number;
+  maxStamina?: number;
+  mood?: number;
+  maxMood?: number;
+  partyUids?: ReadonlySet<number>;
+  partyMaxSize?: number;
+  deadNpcUids?: ReadonlySet<number>;
+  mapNpcUids?: ReadonlySet<number>;
+  npcLocations?: ReadonlyMap<number, { mapId: string; a: number; b: number }>;
+  activePetUid?: number | null;
+  ownedPetUids?: ReadonlySet<number>;
+  activeBuffs?: ReadonlySet<string>;
+  activeTraits?: ReadonlySet<string>;
+  joinedFaction?: string | null;
+  eliminatedFactions?: ReadonlySet<string>;
+  lastBattleResult?: number; // 1=win, 0=lose
+  talkingNpcUid?: number | null;
+  isDlcMaskEnabled?: (mask: number) => boolean;
+  isWorldMapCityVisible?: (mapId: string) => boolean;
+  isBuildingBroken?: (saveId: number) => boolean;
+  getNpcRelation?: (npcUid: number) => number;
+  getNpcAffection?: (npcUid: number) => number;
+  getNpcMet?: (npcUid: number) => boolean;
+  getNpcAtFief?: (npcUid: number) => boolean;
+  getNpcBagItemCount?: (npcUid: number, itemId: string) => number;
+  getNpcMoney?: (npcUid: number) => number;
+  getFactionFame?: (factionId: string) => number;
+  getItemCount?: (itemId: string) => number;
+  hasEquippedItem?: (itemId: string) => boolean;
+  getKungfuLevel?: (kungfuId: string) => number;
+  getPropertyValue?: (propName: string, npcUid?: number) => number;
+  getPetRelation?: (npcUid: number) => number;
+}
+
+export interface StoryExecutionCallbacks {
+  onFlag?: (tag: string, add: boolean) => void;
+  onTagNum?: (tag: string, value: number, mode: number) => void;
+  onMoney?: (delta: number, type?: number) => void;
+  onItem?: (itemId: string, delta: number) => void;
+  onRecipeUnlock?: (itemId: string) => void;
+  onRelation?: (npcUid: number, delta: number, mode?: number, sel?: number) => void;
+  onAffection?: (npcUid: number, mode: number) => void;
+  onParty?: (npcUid: number, join: boolean, mode?: number) => void;
+  onExp?: (amount: number) => void;
+  onKungfuExp?: (amount: number) => void;
+  onKungfuChange?: (kfId: string, level: number, mode: number, npcUid: number) => void;
+  onBuffChange?: (buffId: string, add: boolean, mode: number, npcUid: number, faction?: string) => void;
+  onHpChange?: (delta: number, mode: number, npcUid: number, pct?: boolean, per?: number) => void;
+  onEpChange?: (delta: number, mode: number, npcUid: number, pct?: boolean, per?: number) => void;
+  onRepChange?: (delta: number) => void;
+  onProp?: (propName: string, delta: number, vMode?: number, npcUid?: number) => void;
+  onTeamProp?: (propName: string, delta: number) => void;
+  onAvatarChange?: (avatar: string, npcUid: number) => void;
+  onPortraitChange?: (portrait: string, npcUid: number) => void;
+  onForceNpcDead?: (npcUid: number, mode: number) => void;
+  onNpcDestination?: (npcUid: number, mapId: string, x: number, y: number) => void;
+  onNpcHome?: (npcUid: number, mapId: string, x: number, y: number, dir: number) => void;
+  onNpcFaction?: (npcUid: number, mode: number, jobId: number) => void;
+  onNpcItem?: (npcUid: number, itemId: string, delta: number, mode: number) => void;
+  onNpcMoney?: (npcUid: number, delta: number, mode: number, type: number) => void;
+  onNpcExp?: (npcUid: number, amount: number, mode: number) => void;
+  onFactionChange?: (faction: string, mode: number, quitType: number, keepVal: boolean) => void;
+  onFactionFame?: (faction: string, delta: number, mode: number) => void;
+  onFactionFunction?: (faction: string) => void;
+  onFactionNpcProp?: (node: StoryNode) => void;
+  onFactionUniqueDead?: (faction: string) => void;
+  onMapIcon?: (mapId: string, show: boolean) => void;
+  onCabIcon?: (iconId: string, show: boolean, instant?: boolean) => void;
+  onCabCancel?: () => void;
+  onTip?: (storyId: string, title: string, msg: string) => void;
+  onHearsay?: (key: string, msg: string) => void;
+  onNews?: (newsType: number, key: string, msg: string) => void;
+  onShowLog?: (key: string, msg: string) => void;
+  onTimeGrow?: (quarters: number) => void;
+  onTimeLimit?: (storyId: string, timeoutNodeId: string, limit: number, unit: number, note?: boolean) => void;
+  onTimeLimitCancel?: (storyId: string) => void;
+  onStoryClose?: (targetStoryId: string) => void;
+  onStoryFail?: (storyId: string) => void;
+  onStoryTimeout?: (storyId: string) => void;
+  onHunterState?: (state: number, storyId: string) => void;
+  onTutorial?: (resources: string[]) => void;
+  onVideo?: (videoPath: string) => void;
+  onRestoreRelation?: (onDone: (paid: boolean) => void) => void;
+  onShowBonds?: (npcUid: number, onDone: (success: boolean) => void) => void;
+  onAuction?: (name: string, onDone: (outcome: 'win' | 'break' | 'compereDead' | 'stealed' | 'lose' | 'uiOut') => void) => void;
+  onSicBo?: (name: string, onDone: (winner: 'player' | 'banker') => void) => void;
+  onSolveRiddles?: (group: string, count: number, onDone: (won: boolean) => void) => void;
+  onFightRequest?: (req: StoryFightRequest) => void;
+  onFight?: (battleName: string, req?: StoryFightRequest) => void;
+  onEnding?: (endingId: string) => void;
+}
+
+export function compareValue(actual: number, cmp: number, target: number): boolean {
+  switch (cmp) {
+    case 0:
+      return actual === target;
+    case 1:
+      return actual !== target;
+    case 2:
+      return actual > target;
+    case 3:
+      return actual >= target;
+    case 4:
+      return actual < target;
+    case 5:
+      return actual <= target;
+    default:
+      return actual >= target;
+  }
+}
+
+function cmpSymbol(cmp = 3): string {
+  switch (cmp) {
+    case 0:
+      return '=';
+    case 1:
+      return '≠';
+    case 2:
+      return '>';
+    case 3:
+      return '≥';
+    case 4:
+      return '<';
+    case 5:
+      return '≤';
+    default:
+      return '≥';
+  }
+}
+
+function checkAreaString(areaStr: string | undefined, mapId: string | undefined, heroPos?: { a: number; b: number }): boolean {
+  if (!areaStr) return true;
+  const parts = areaStr.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0) return true;
+  const reqMap = parts[0];
+  if (mapId && reqMap !== '0' && reqMap !== mapId) return false;
+  if (!heroPos || parts.length < 3) return true;
+  const hx = Math.round(heroPos.a);
+  const hy = Math.round(heroPos.b);
+  for (let i = 1; i + 1 < parts.length; i += 2) {
+    const px = Number(parts[i]);
+    const py = Number(parts[i + 1]);
+    if (px === hx && py === hy) return true;
+  }
+  return false;
+}
+
+function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): boolean {
+  switch (c.c) {
+    // --- Map / Area / World (6) ---
+    case 'EnterAreaCondition': {
+      const reqMap = c.mapId ? String(c.mapId) : '';
+      if (reqMap && reqMap !== '-1' && reqMap !== '0') {
+        if (ctx.currentMapId && ctx.currentMapId !== reqMap) return false;
+      }
+      if (!c.totalMap && c.area) {
+        return checkAreaString(c.area, ctx.currentMapId, ctx.heroPos);
+      }
+      return true;
+    }
+    case 'WorldMapAreaCondition': {
+      const reqWm = c.worldMapId ? String(c.worldMapId) : '';
+      if (reqWm && reqWm !== '0' && ctx.currentWorldMapId && ctx.currentWorldMapId !== reqWm) {
+        return false;
+      }
+      return true;
+    }
+    case 'WorldMapCityVisibleCondition': {
+      const mid = c.mapId ? String(c.mapId) : '';
+      if (!mid) return true;
+      return ctx.isWorldMapCityVisible ? ctx.isWorldMapCityVisible(mid) : true;
+    }
+    case 'ClickBuildingCondition': {
+      return c.tagId ? ctx.flags.has(`clicked_${c.tagId}`) || ctx.flags.has(c.tagId) : true;
+    }
+    case 'CheckBuildingBrokenCondition': {
+      return c.saveId !== undefined && ctx.isBuildingBroken ? ctx.isBuildingBroken(c.saveId) : false;
+    }
+    case 'CabPassIconCondition': {
+      const mid = c.mapId ? String(c.mapId) : '';
+      return mid ? ctx.flags.has(`cab_${mid}`) || ctx.flags.has(`visited_${mid}`) : true;
+    }
+
+    // --- NPC / Partner / Pet (13) ---
+    case 'TalkToNpcCondition': {
+      if (ctx.talkingNpcUid && c.npcId) return ctx.talkingNpcUid === c.npcId;
+      return c.npcId ? ctx.flags.has(`talked_uid_${c.npcId}`) || true : true;
+    }
+    case 'CloseToNpcCondition': {
+      if (!c.npcId || !ctx.heroPos || !ctx.npcLocations) return true;
+      const loc = ctx.npcLocations.get(c.npcId);
+      if (!loc || (ctx.currentMapId && loc.mapId !== ctx.currentMapId)) return false;
+      const r = Math.max(1, c.radius ?? 2);
+      const dist = Math.hypot(loc.a - ctx.heroPos.a, loc.b - ctx.heroPos.b);
+      return dist <= r + 0.5;
+    }
+    case 'NpcDeadCondition': {
+      if (!c.npcId) return false;
+      return ctx.deadNpcUids?.has(c.npcId) ?? ctx.flags.has(`npc_dead_${c.npcId}`);
+    }
+    case 'NpcAtMapCondition': {
+      if (!c.npcId) return false;
+      if (ctx.mapNpcUids) return ctx.mapNpcUids.has(c.npcId);
+      const loc = ctx.npcLocations?.get(c.npcId);
+      return Boolean(loc && (!ctx.currentMapId || loc.mapId === ctx.currentMapId));
+    }
+    case 'NpcSightInCondition': {
+      if (!c.npcId) return true;
+      return ctx.mapNpcUids ? ctx.mapNpcUids.has(c.npcId) : true;
+    }
+    case 'NpcSwimCondition': {
+      return c.npcId ? ctx.flags.has(`npc_swim_${c.npcId}`) : false;
+    }
+    case 'HavePartnerCondition':
+    case 'IsJoinedTeamCondition': {
+      if (!c.npcId) return false;
+      return ctx.partyUids?.has(c.npcId) ?? false;
+    }
+    case 'StangerNameCondition': {
+      if (!c.npcId) return false;
+      const met = ctx.getNpcMet ? ctx.getNpcMet(c.npcId) : ctx.flags.has(`met_${c.npcId}`);
+      return !met;
+    }
+    case 'CheckNpcAtFiefCondition': {
+      if (!c.npcId) return false;
+      return ctx.getNpcAtFief ? ctx.getNpcAtFief(c.npcId) : ctx.flags.has(`fief_npc_${c.npcId}`);
+    }
+    case 'PetStateCondition': {
+      if (c.any) return (ctx.ownedPetUids?.size ?? 0) > 0 || Boolean(ctx.activePetUid);
+      return c.npcId ? (ctx.ownedPetUids?.has(c.npcId) ?? ctx.activePetUid === c.npcId) : false;
+    }
+    case 'PetRelationCondition': {
+      const rel = c.npcId && ctx.getPetRelation ? ctx.getPetRelation(c.npcId) : 0;
+      return rel >= (c.val ?? 0);
+    }
+    case 'TriggerNpcFunctionCondition': {
+      return c.npcId ? ctx.talkingNpcUid === c.npcId || !ctx.talkingNpcUid : true;
+    }
+
+    // --- Relations / Factions (5) ---
+    case 'RelationCondition': {
+      const target = c.val ?? 0;
+      if (c.mode === 3) {
+        return (ctx.partyUids?.size ?? 0) >= (c.count ?? 0);
+      }
+      if (c.mode === 2) {
+        const uids = [...(ctx.partyUids ?? [])];
+        return uids.length > 0 && uids.every((u) => (ctx.getNpcRelation ? ctx.getNpcRelation(u) : 0) >= target);
+      }
+      const rel = c.npcId && ctx.getNpcRelation ? ctx.getNpcRelation(c.npcId) : 0;
+      return rel >= target;
+    }
+    case 'AffectionCondition': {
+      const aff = c.npcId && ctx.getNpcAffection ? ctx.getNpcAffection(c.npcId) : 0;
+      return aff >= (c.val ?? 0);
+    }
+    case 'HaveFactionCondition': {
+      const targetFac = c.faction ?? '';
+      if (!targetFac) return Boolean(ctx.joinedFaction);
+      return ctx.joinedFaction === targetFac || ctx.flags.has(`faction_${targetFac}`);
+    }
+    case 'FactionFameCondition': {
+      const fac = c.faction ?? '';
+      const fame = ctx.getFactionFame ? ctx.getFactionFame(fac) : 0;
+      return fame >= (c.val ?? 0);
+    }
+    case 'FactionElimatedCondition': {
+      const fac = c.faction ?? '';
+      return ctx.eliminatedFactions?.has(fac) ?? ctx.flags.has(`faction_eliminated_${fac}`);
+    }
+
+    // --- Player / Stats / Inventory (14) ---
+    case 'CharacterPropertyCondition': {
+      const val = ctx.getPropertyValue ? ctx.getPropertyValue(c.prop ?? '', c.npcId) : resolveDefaultProp(c.prop ?? '', ctx);
+      return compareValue(val, c.cmp ?? 3, c.val ?? 0);
+    }
+    case 'CharacterCurPropertyCondition': {
+      const val = ctx.getPropertyValue ? ctx.getPropertyValue(c.prop ?? '', c.npcId) : resolveDefaultProp(c.prop ?? '', ctx);
+      if (c.pct && c.per !== undefined) {
+        const maxVal = resolveMaxProp(c.prop ?? '', ctx);
+        const ratio = maxVal > 0 ? val / maxVal : 0;
+        return compareValue(ratio, c.cmp ?? 3, c.per);
+      }
+      return compareValue(val, c.cmp ?? 3, c.val ?? 0);
+    }
+    case 'TeamPropertyCondition': {
+      const val = ctx.getPropertyValue ? ctx.getPropertyValue(c.prop ?? '', 0) : resolveDefaultProp(c.prop ?? '', ctx);
+      return compareValue(val, c.cmp ?? 3, c.val ?? 0);
+    }
+    case 'CheckSexCondition': {
+      return (ctx.gender ?? 0) === (c.val ?? 0);
+    }
+    case 'HaveItemInBagCondition': {
+      if (!c.itemId) return false;
+      const cnt = ctx.getItemCount ? ctx.getItemCount(c.itemId) : 0;
+      return cnt >= (c.num ?? 1);
+    }
+    case 'HaveEquipCondition': {
+      if (!c.itemId) return false;
+      return ctx.hasEquippedItem ? ctx.hasEquippedItem(c.itemId) : false;
+    }
+    case 'HaveMoneyCondition': {
+      return (ctx.silver ?? 0) >= (c.num ?? 0);
+    }
+    case 'HaveBuffCondition': {
+      if (!c.buffId) return false;
+      return ctx.activeBuffs?.has(c.buffId) ?? ctx.flags.has(`buff_${c.buffId}`);
+    }
+    case 'HaveTraitCondition': {
+      if (!c.traitId) return false;
+      return ctx.activeTraits?.has(c.traitId) ?? ctx.flags.has(`trait_${c.traitId}`);
+    }
+    case 'KungfuLevelCondition': {
+      if (!c.kungfuId) return false;
+      const lv = ctx.getKungfuLevel ? ctx.getKungfuLevel(c.kungfuId) : 0;
+      return lv >= (c.lv ?? 1);
+    }
+    case 'RepLevelCondition': {
+      const fame = ctx.fame ?? 0;
+      return fame >= (c.lv ?? 0);
+    }
+    case 'HaveArraySpaceCondition': {
+      const cur = ctx.partyUids?.size ?? 0;
+      const max = ctx.partyMaxSize ?? 5;
+      return max - cur >= (c.num ?? 1);
+    }
+    case 'HaveNpcBagItemCondition': {
+      if (!c.npcId || !c.itemId) return false;
+      const cnt = ctx.getNpcBagItemCount ? ctx.getNpcBagItemCount(c.npcId, c.itemId) : 0;
+      return cnt >= (c.num ?? 1);
+    }
+    case 'HaveNpcMoneyCondition': {
+      if (!c.npcId) return false;
+      const m = ctx.getNpcMoney ? ctx.getNpcMoney(c.npcId) : 0;
+      return m >= (c.num ?? 0);
+    }
+
+    // --- Flags / Story / Time / DLC / Battle (10) ---
+    case 'CheckStringCondition': {
+      return c.tag ? ctx.flags.has(c.tag) : false;
+    }
+    case 'CheckTagNumCondition': {
+      const val = c.tag ? (ctx.scenario?.getTagNum(c.tag) ?? 0) : 0;
+      return compareValue(val, c.cmp ?? 0, c.val ?? 0);
+    }
+    case 'HaveStoryFinishCondition': {
+      return c.storyId ? ctx.completedStories.has(c.storyId) : false;
+    }
+    case 'HaveStoryCloseAfterOpenCondition': {
+      return c.storyId ? (ctx.closedStories?.has(c.storyId) ?? ctx.completedStories.has(c.storyId)) : false;
+    }
+    case 'HaveStoryTimeOutCondition': {
+      return c.storyId ? (ctx.timedOutStories?.has(c.storyId) ?? ctx.flags.has(`timeout_${c.storyId}`)) : false;
+    }
+    case 'BetweenClockCondition': {
+      const q = ctx.quarter ?? 32;
+      const s = c.start ?? 0;
+      const e = c.end ?? 96;
+      if (s <= e) return q >= s && q < e;
+      return q >= s || q < e;
+    }
+    case 'LunarCalendarCondition': {
+      const day = Math.max(1, ctx.day ?? 1);
+      const lunarMonth = Math.floor(((day - 1) % 360) / 30) + 1;
+      const lunarDay = ((day - 1) % 30) + 1;
+      if (c.month && c.month > 0 && lunarMonth !== c.month) return false;
+      if (c.day && c.day > 0 && lunarDay !== c.day) return false;
+      return true;
+    }
+    case 'GameDayPassCondition': {
+      return (ctx.day ?? 1) >= (c.num ?? 1);
+    }
+    case 'HaveDlcCondition': {
+      if (!c.dlc) return true;
+      return ctx.isDlcMaskEnabled ? ctx.isDlcMaskEnabled(c.dlc) : true;
+    }
+    case 'CommonBattleResultCondition': {
+      return (ctx.lastBattleResult ?? 1) === (c.res ?? 1);
+    }
+    default:
+      return true;
+  }
+}
+
+function resolveDefaultProp(prop: string, ctx: StoryEvaluationContext): number {
+  if (!prop) return 0;
+  if (prop.includes('名声级别') || prop.includes('名声')) return ctx.fame ?? 0;
+  if (prop === '等级') return ctx.level ?? 1;
+  if (prop === '生命' || prop === '当前生命') return ctx.hp ?? ctx.maxHp ?? 100;
+  if (prop === '内力' || prop === '内力上限') return ctx.mp ?? ctx.maxMp ?? 50;
+  if (prop.includes('体力')) return ctx.stamina ?? 100;
+  if (prop.includes('心情')) return ctx.mood ?? 100;
+  return 0;
+}
+
+function resolveMaxProp(prop: string, ctx: StoryEvaluationContext): number {
+  if (prop.includes('生命')) return ctx.maxHp ?? 100;
+  if (prop.includes('内力')) return ctx.maxMp ?? 100;
+  if (prop.includes('体力')) return ctx.maxStamina ?? 100;
+  if (prop.includes('心情')) return ctx.maxMood ?? 100;
+  return 100;
+}
+
+export function evaluateCondition(cond: StoryCondition, ctx: StoryEvaluationContext): boolean {
+  const raw = evalSingleCondition(cond, ctx);
+  return cond.neg ? !raw : raw;
+}
+
+export function evaluateConditions(
+  conds: StoryCondition[] | undefined,
+  ctx: StoryEvaluationContext,
+): boolean {
+  if (!conds || conds.length === 0) return true;
+  return conds.every((c) => evaluateCondition(c, ctx));
+}
+
+/**
+ * Generates human-readable Vietnamese tooltips for locked choice conditions in StoryEventModal.
+ */
+export function describeCondition(c: StoryCondition): string {
+  const prefix = c.neg ? 'Không ' : '';
+  switch (c.c) {
+    case 'CheckStringCondition':
+      return `${prefix}có cờ: ${c.tag ?? ''}`;
+    case 'CheckTagNumCondition':
+      return `${prefix}${c.tag ?? 'Biến'} ${cmpSymbol(c.cmp)} ${c.val ?? 0}`;
+    case 'HaveItemInBagCondition':
+      return `${prefix}có vật phẩm #${c.itemId ?? '?'} ×${c.num ?? 1}`;
+    case 'HaveMoneyCondition':
+      return `${prefix}đủ ${c.num ?? 0} Bạc`;
+    case 'CharacterPropertyCondition':
+    case 'CharacterCurPropertyCondition':
+    case 'TeamPropertyCondition':
+      return `${prefix}${c.prop ?? 'Thuộc tính'} ${cmpSymbol(c.cmp)} ${c.pct ? `${Math.round((c.per ?? 0) * 100)}%` : (c.val ?? 0)}`;
+    case 'RelationCondition':
+      return `${prefix}hảo cảm NPC #${c.npcId ?? '?'} ≥ ${c.val ?? 0}`;
+    case 'HavePartnerCondition':
+    case 'IsJoinedTeamCondition':
+      return `${prefix}có đồng đội #${c.npcId ?? '?'}`;
+    case 'HaveFactionCondition':
+      return `${prefix}thuộc môn phái ${c.faction || '?'}`;
+    case 'FactionFameCondition':
+      return `${prefix}danh vọng ${c.faction || 'môn phái'} ≥ ${c.val ?? 0}`;
+    case 'KungfuLevelCondition':
+      return `${prefix}võ công #${c.kungfuId ?? '?'} ≥ Tầng ${c.lv ?? 1}`;
+    case 'RepLevelCondition':
+      return `${prefix}danh vọng ≥ ${c.lv ?? 0}`;
+    case 'BetweenClockCondition':
+      return `${prefix}trong khung giờ (${c.start ?? 0}–${c.end ?? 96} khắc)`;
+    case 'LunarCalendarCondition':
+      return `${prefix}ngày âm lịch ${c.day || '*'}/${c.month || '*'}`;
+    case 'HaveStoryFinishCondition':
+      return `${prefix}hoàn thành tuyến ${c.storyId ?? ''}`;
+    case 'HaveArraySpaceCondition':
+      return `${prefix}còn ít nhất ${c.num ?? 1} chỗ trống trong đội`;
+    case 'HaveDlcCondition':
+      return `${prefix}kích hoạt DLC (mask ${c.dlc ?? 0})`;
+    default:
+      return `${prefix}${c.c}`;
+  }
+}
+
+export function describeFailedConditions(
+  conds: StoryCondition[] | undefined,
+  ctx: StoryEvaluationContext,
+): string[] {
+  if (!conds || conds.length === 0) return [];
+  const out: string[] = [];
+  for (const c of conds) {
+    if (!evaluateCondition(c, ctx)) {
+      out.push(describeCondition(c));
+    }
+  }
+  return out;
+}
+
+export function pickWeightedRandomBranch(
+  branches: StoryRandomBranch[],
+  ctx: StoryEvaluationContext,
+): StoryRandomBranch | null {
+  const valid = branches.filter((b) => evaluateConditions(b.conds, ctx));
+  if (valid.length === 0) return null;
+  const total = valid.reduce((acc, b) => acc + Math.max(1, b.w || 1), 0);
+  let r = Math.random() * total;
+  for (const b of valid) {
+    r -= Math.max(1, b.w || 1);
+    if (r <= 0) return b;
+  }
+  return valid[valid.length - 1];
+}
+
+export interface NodeExecStepResult {
+  nextNodeId: string | null;
+  notice?: string;
+  suspendReason?:
+    | 'fight'
+    | 'ending'
+    | 'item_select'
+    | 'auction'
+    | 'sicbo'
+    | 'riddles'
+    | 'bonds'
+    | 'restore_rel'
+    | 'tutorial'
+    | 'video';
+  fightRequest?: StoryFightRequest;
+}
+
+/**
+ * Executes a non-dialogue/non-choice StoryNode action/flow node against ScenarioVM + callbacks.
+ */
+export function executeActionNode(
+  node: StoryNode,
+  storyId: string,
+  storyTitle: string,
+  ctx: StoryEvaluationContext,
+  cb: StoryExecutionCallbacks,
+): NodeExecStepResult {
+  switch (node.t) {
+    case 'pass': {
+      if (node.conds && !evaluateConditions(node.conds, ctx)) {
+        return { nextNodeId: null };
+      }
+      if (node.rand && node.rand.length > 0) {
+        const picked = pickWeightedRandomBranch(node.rand, ctx);
+        return { nextNodeId: picked?.to ?? node.nx ?? null };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'random': {
+      if (node.conds && !evaluateConditions(node.conds, ctx)) {
+        return { nextNodeId: null };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'step': {
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'timelimit': {
+      const timeoutId = node.timeout ?? '';
+      ctx.scenario?.registerTimer(
+        storyId,
+        timeoutId,
+        node.limit ?? 1,
+        node.unit ?? 0,
+        ctx.day ?? 1,
+        ctx.quarter ?? 0,
+        Boolean(node.note),
+      );
+      cb.onTimeLimit?.(storyId, timeoutId, node.limit ?? 1, node.unit ?? 0, node.note);
+      return { nextNodeId: node.go ?? node.nx ?? null };
+    }
+    case 'timelimit_cancel': {
+      ctx.scenario?.cancelTimer(storyId);
+      cb.onTimeLimitCancel?.(storyId);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'timegrow': {
+      const q = node.v ?? 1;
+      cb.onTimeGrow?.(q);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'story_close': {
+      cb.onStoryClose?.(node.target || storyId);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'story_fail': {
+      cb.onStoryFail?.(storyId);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'story_timeout': {
+      ctx.scenario?.setFlag(`timeout_${storyId}`);
+      cb.onStoryTimeout?.(storyId);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'flag': {
+      if (node.tag) {
+        ctx.scenario?.setFlag(node.tag);
+        cb.onFlag?.(node.tag, true);
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'unflag': {
+      if (node.tag) {
+        ctx.scenario?.removeFlag(node.tag);
+        cb.onFlag?.(node.tag, false);
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'tagnum': {
+      if (node.tag) {
+        const mode = Number(node.mode ?? 0);
+        let val = node.v ?? 0;
+        if (node.pct && node.per !== undefined) {
+          const cur = ctx.scenario?.getTagNum(node.tag) ?? 0;
+          val = Math.floor(cur * node.per);
+        }
+        if (mode === 1) ctx.scenario?.setTagNum(node.tag, val);
+        else ctx.scenario?.addTagNum(node.tag, val);
+        cb.onTagNum?.(node.tag, val, mode);
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'tip': {
+      if (node.m) {
+        cb.onTip?.(storyId, storyTitle, node.m);
+        return { nextNodeId: node.nx ?? null, notice: `Ký sự: ${node.m.slice(0, 56)}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'note': {
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'hearsay': {
+      if (node.m) {
+        cb.onHearsay?.(node.k ?? storyId, node.m);
+        return { nextNodeId: node.nx ?? null, notice: `Tin đồn: ${node.m.slice(0, 50)}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'news': {
+      if (node.m) {
+        cb.onNews?.(node.newsType ?? 0, node.k ?? storyId, node.m);
+        return { nextNodeId: node.nx ?? null, notice: `Báo giang hồ: ${node.m.slice(0, 48)}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'showlog': {
+      if (node.m) {
+        cb.onShowLog?.(node.k ?? storyId, node.m);
+        return { nextNodeId: node.nx ?? null, notice: node.m.slice(0, 60) };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'money': {
+      let delta = node.v ?? 0;
+      if (node.pct && node.per !== undefined) {
+        delta = Math.floor((ctx.silver ?? 0) * node.per);
+      }
+      if (delta !== 0) {
+        cb.onMoney?.(delta, node.type);
+        return { nextNodeId: node.nx ?? null, notice: `${delta > 0 ? '+' : ''}${delta} Bạc` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'item': {
+      if (node.id && node.id !== '0') {
+        const v = node.v ?? 1;
+        cb.onItem?.(node.id, v);
+        return {
+          nextNodeId: node.nx ?? null,
+          notice: `${v > 0 ? 'Nhận' : 'Mất'} vật phẩm #${node.id} (×${Math.abs(v)})`,
+        };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'item_select': {
+      return { nextNodeId: node.nx ?? null, suspendReason: 'item_select' };
+    }
+    case 'recipe_unlock': {
+      if (node.id && node.id !== '0') {
+        cb.onRecipeUnlock?.(node.id);
+        return { nextNodeId: node.nx ?? null, notice: `Mở khóa công thức #${node.id}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'prop': {
+      if (node.k && node.v !== undefined) {
+        cb.onProp?.(node.k, node.v, node.vMode, node.uid);
+        return {
+          nextNodeId: node.nx ?? null,
+          notice: `${node.k} ${node.v > 0 && (node.vMode ?? 0) === 0 ? '+' : ''}${node.v}`,
+        };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'team_prop': {
+      if (node.k && node.v !== undefined) {
+        cb.onTeamProp?.(node.k, node.v);
+        cb.onProp?.(node.k, node.v, 0, 0);
+        return { nextNodeId: node.nx ?? null, notice: `${node.k} ${node.v > 0 ? '+' : ''}${node.v}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'hp': {
+      cb.onHpChange?.(node.v ?? 0, Number(node.mode ?? 0), node.uid ?? 0, node.pct, node.per);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'ep': {
+      cb.onEpChange?.(node.v ?? 0, Number(node.mode ?? 0), node.uid ?? 0, node.pct, node.per);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'exp': {
+      if (node.v) {
+        cb.onExp?.(node.v);
+        return { nextNodeId: node.nx ?? null, notice: `+${node.v} Kinh nghiệm` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'kf_exp': {
+      if (node.v) {
+        cb.onKungfuExp?.(node.v);
+        cb.onExp?.(node.v);
+        return { nextNodeId: node.nx ?? null, notice: `+${node.v} Kinh nghiệm võ học` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'kungfu': {
+      if (node.kfId) {
+        cb.onKungfuChange?.(node.kfId, node.lv ?? 1, Number(node.mode ?? 0), node.uid ?? 0);
+        return { nextNodeId: node.nx ?? null, notice: `Lĩnh ngộ võ học #${node.kfId} (Tầng ${node.lv ?? 1})` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'buff': {
+      if (node.buffId) {
+        cb.onBuffChange?.(node.buffId, (node.state ?? 1) === 0 || (node.state ?? 1) === 1, Number(node.mode ?? 0), node.uid ?? 0, node.faction);
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'rep': {
+      if (node.v) {
+        cb.onRepChange?.(node.v);
+        cb.onProp?.('名声', node.v, 0, 0);
+        return { nextNodeId: node.nx ?? null, notice: `Danh vọng ${node.v > 0 ? '+' : ''}${node.v}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'avatar': {
+      if (node.avatar) cb.onAvatarChange?.(node.avatar, node.uid ?? 0);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'portrait': {
+      if (node.portrait) cb.onPortraitChange?.(node.portrait, node.uid ?? 0);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'rel': {
+      if ((node.uid || node.sel === 1) && node.v !== undefined) {
+        cb.onRelation?.(node.uid ?? 0, node.v, Number(node.mode ?? 0), node.sel);
+        return { nextNodeId: node.nx ?? null, notice: `Hảo cảm ${node.v > 0 ? '+' : ''}${node.v}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'affection': {
+      if (node.uid) cb.onAffection?.(node.uid, Number(node.mode ?? 0));
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'party': {
+      if (node.uid) {
+        cb.onParty?.(node.uid, Boolean(node.join), Number(node.mode ?? 0));
+        return {
+          nextNodeId: node.nx ?? null,
+          notice: node.join ? 'Đồng đội gia nhập!' : 'Đồng đội tạm rời!',
+        };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'force_dead': {
+      if (node.uid) {
+        ctx.scenario?.setFlag(`npc_dead_${node.uid}`);
+        cb.onForceNpcDead?.(node.uid, Number(node.mode ?? 0));
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'npc_dest': {
+      if (node.uid && node.mapId) cb.onNpcDestination?.(node.uid, node.mapId, node.x ?? 0, node.y ?? 0);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'npc_home': {
+      if (node.uid && node.mapId) cb.onNpcHome?.(node.uid, node.mapId, node.x ?? 0, node.y ?? 0, node.dir ?? 0);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'npc_faction': {
+      if (node.uid) cb.onNpcFaction?.(node.uid, Number(node.mode ?? 0), node.jobId ?? 0);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'npc_item': {
+      if (node.uid && node.id) cb.onNpcItem?.(node.uid, node.id, node.v ?? 1, Number(node.mode ?? 0));
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'npc_money': {
+      if (node.uid) cb.onNpcMoney?.(node.uid, node.v ?? 0, Number(node.mode ?? 0), node.type ?? 0);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'npc_exp': {
+      if (node.uid && node.v) cb.onNpcExp?.(node.uid, node.v, Number(node.mode ?? 0));
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'faction': {
+      if (node.faction) {
+        const fMode = Number(node.mode ?? 0);
+        cb.onFactionChange?.(node.faction, fMode, node.quitType ?? 0, Boolean(node.keepVal));
+        return {
+          nextNodeId: node.nx ?? null,
+          notice: fMode === 0 ? `Gia nhập 【${node.faction}】` : `Rời khỏi 【${node.faction}】`,
+        };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'faction_fame': {
+      if (node.faction) {
+        cb.onFactionFame?.(node.faction, node.v ?? 0, Number(node.mode ?? 0));
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'faction_func': {
+      if (node.faction) cb.onFactionFunction?.(node.faction);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'faction_npc_prop': {
+      cb.onFactionNpcProp?.(node);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'faction_unique_dead': {
+      if (node.faction) {
+        ctx.scenario?.setFlag(`faction_eliminated_${node.faction}`);
+        cb.onFactionUniqueDead?.(node.faction);
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'restore_rel': {
+      return { nextNodeId: node.cancel ?? null, suspendReason: 'restore_rel' };
+    }
+    case 'bonds': {
+      return { nextNodeId: node.lose ?? null, suspendReason: 'bonds' };
+    }
+    case 'mapicon': {
+      if (node.id) {
+        cb.onMapIcon?.(node.id, Boolean(node.show));
+        if (node.show) return { nextNodeId: node.nx ?? null, notice: `Mở địa điểm bản đồ #${node.id}` };
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'cab_icon': {
+      if (node.id) {
+        if (node.show) ctx.scenario?.setFlag(`cab_${node.id}`);
+        else ctx.scenario?.removeFlag(`cab_${node.id}`);
+        cb.onCabIcon?.(node.id, Boolean(node.show), node.instant);
+      }
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'cab_cancel': {
+      cb.onCabCancel?.();
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'tutorial': {
+      if (node.res && node.res.length > 0) {
+        cb.onTutorial?.(node.res);
+      }
+      return { nextNodeId: node.nx ?? node.prize ?? null };
+    }
+    case 'video': {
+      if (node.path) cb.onVideo?.(node.path);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'auction': {
+      return { nextNodeId: node.uiOut ?? node.win ?? null, suspendReason: 'auction' };
+    }
+    case 'sicbo': {
+      return { nextNodeId: node.player ?? node.banker ?? null, suspendReason: 'sicbo' };
+    }
+    case 'riddles': {
+      return { nextNodeId: node.win ?? node.lose ?? null, suspendReason: 'riddles' };
+    }
+    case 'hunter': {
+      cb.onHunterState?.(node.state ?? 0, storyId);
+      return { nextNodeId: node.nx ?? null };
+    }
+    case 'fight': {
+      const req: StoryFightRequest = {
+        battleId: node.b || storyId,
+        mode:
+          node.mode === 'instant' ||
+          node.mode === 'duel' ||
+          node.mode === 'competition' ||
+          node.mode === 'dlc_universal'
+            ? node.mode
+            : 'predefined',
+        storyId,
+        winNodeId: node.win ?? null,
+        loseNodeId: node.lose ?? null,
+        escapeNodeId: node.escape ?? null,
+        npcUid: node.uid,
+        factionId: node.faction,
+        noRetreat: node.noRetreat,
+        healAfter: node.healAfter,
+        selectTeamer: Boolean(node.selectTeamer),
+      };
+      return { nextNodeId: null, suspendReason: 'fight', fightRequest: req };
+    }
+    case 'ending': {
+      return { nextNodeId: node.nx ?? null, suspendReason: 'ending' };
+    }
+    default:
+      return { nextNodeId: node.nx ?? null };
+  }
+}

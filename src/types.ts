@@ -160,6 +160,9 @@ export interface NpcDef {
   name: string;
   title: string;
   faction: string;
+  factionId?: number;
+  isWildBeast?: boolean;
+  isBandit?: boolean;
   mapId: string;
   a: number;
   b: number;

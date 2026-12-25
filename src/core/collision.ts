@@ -1,4 +1,4 @@
-import type { MapData, WorldBounds } from '../types';
+import type { DoorData, MapData, WorldBounds } from '../types';
 import { cellKey, gridToWorld, keyToCell, worldToGrid } from './isoMath';
 
 /**
@@ -24,6 +24,12 @@ export class CollisionGrid {
     minY: Infinity,
     maxY: -Infinity,
   };
+
+  private readonly doorsBySaveId = new Map<number, DoorData>();
+  private readonly doorBlockedOverrides = new Map<number, boolean>();
+  private readonly cellWalkableOverrides = new Map<number, boolean>();
+  private readonly baseGround = new Set<number>();
+  private readonly baseBlocks = new Map<number, number>();
 
   constructor(map: MapData) {
     this.build(map);
@@ -85,7 +91,6 @@ export class CollisionGrid {
       const k = cellKey(ga, gb);
 
       if (/^Wall(\d*|Corner\d*|Thing)$/i.test(label)) {
-        // Known multi-slice moon-gate / archway center tiles left open by Unity (_Block == 0)
         const isOpenArch =
           !explicitBlocks.has(k) &&
           (/(door|men|gongmen|arch)/i.test(spriteName) || /qiang57\.10_chx_R_[234]/i.test(spriteName));
@@ -93,7 +98,6 @@ export class CollisionGrid {
           this.addBlock(ga, gb, BLOCK_WALL);
         }
       } else if (/^Building(Static)?$/i.test(label)) {
-        // Only block building footprint tiles that actually sit on Ground
         if (this.ground.has(k)) {
           this.addBlock(ga, gb, BLOCK_BUILDING);
         }
@@ -104,7 +108,7 @@ export class CollisionGrid {
     for (const obj of blockers) {
       for (let dx = 0; dx < obj.w; dx++) {
         for (let dy = 0; dy < obj.h; dy++) {
-          if (obj.passPos?.some(p => p.x === dx && p.y === dy)) continue;
+          if (obj.passPos?.some((p) => p.x === dx && p.y === dy)) continue;
           this.addBlock(obj.x + dx, obj.y + dy, BLOCK_OBJECT);
         }
       }
@@ -113,16 +117,22 @@ export class CollisionGrid {
     // Unity stores walkable offsets within arch and gate footprints.
     for (const obj of blockers) {
       for (const p of obj.passPos ?? []) {
-        const k = cellKey(obj.x+p.x, obj.y+p.y);
-        if (this.ground.has(k) && !explicitBlocks.has(k) && !((this.blocks.get(k) ?? 0) & BLOCK_OBJECT)) this.blocks.delete(k);
+        const k = cellKey(obj.x + p.x, obj.y + p.y);
+        if (this.ground.has(k) && !explicitBlocks.has(k) && !((this.blocks.get(k) ?? 0) & BLOCK_OBJECT)) {
+          this.blocks.delete(k);
+        }
       }
     }
+
     // Door coordinates were resolved against the sibling InteractiveObject at export.
     for (const door of doors) {
+      if (door.saveId) {
+        this.doorsBySaveId.set(door.saveId, door);
+      }
       for (const pt of door.passPos) {
-        if (!this.ground.has(cellKey(pt.x,pt.y)) && pt.x === 0 && pt.y === 0) continue;
+        if (!this.ground.has(cellKey(pt.x, pt.y)) && pt.x === 0 && pt.y === 0) continue;
         if (!door.open) {
-          this.addBlock(pt.x,pt.y,BLOCK_OBJECT);
+          this.addBlock(pt.x, pt.y, BLOCK_OBJECT);
           continue;
         }
         this.addGround(pt.x, pt.y);
@@ -139,7 +149,11 @@ export class CollisionGrid {
       this.gateways.add(k);
     }
 
-    // Compute world bounds from tile bounds (generous top margin so tall roofs/pagodas never clip)
+    // Snapshot base static geometry so dynamic overrides can revert cleanly
+    for (const k of this.ground) this.baseGround.add(k);
+    for (const [k, v] of this.blocks.entries()) this.baseBlocks.set(k, v);
+
+    // Compute world bounds from tile bounds
     if (Number.isFinite(this.bounds.minA)) {
       const { minA, maxA, minB, maxB } = this.bounds;
       const corners = [
@@ -162,6 +176,52 @@ export class CollisionGrid {
     }
   }
 
+  /**
+   * Dynamically opens/closes a map Door by saveId (for MapDoorNode) and updates live collision cells.
+   */
+  setDoorBlocked(doorId: number, blocked: boolean): void {
+    this.doorBlockedOverrides.set(doorId, blocked);
+    const door = this.doorsBySaveId.get(doorId);
+    if (!door) return;
+    for (const pt of door.passPos) {
+      if (!this.baseGround.has(cellKey(pt.x, pt.y)) && pt.x === 0 && pt.y === 0) continue;
+      this.setCellWalkable(pt.x, pt.y, !blocked);
+    }
+  }
+
+  isDoorBlocked(doorId: number): boolean {
+    if (this.doorBlockedOverrides.has(doorId)) {
+      return Boolean(this.doorBlockedOverrides.get(doorId));
+    }
+    const door = this.doorsBySaveId.get(doorId);
+    return door ? !door.open : false;
+  }
+
+  /**
+   * Dynamically toggles walkability of a specific grid tile (MapBuildingMoveNode / MapBuildingHpNode / dynamic obstacles).
+   */
+  setCellWalkable(x: number, y: number, walkable: boolean): void {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const k = cellKey(rx, ry);
+    this.cellWalkableOverrides.set(k, walkable);
+    if (walkable) {
+      this.addGround(rx, ry);
+      this.blocks.delete(k);
+    } else {
+      this.addBlock(rx, ry, BLOCK_OBJECT);
+    }
+  }
+
+  resetDynamicOverrides(): void {
+    this.doorBlockedOverrides.clear();
+    this.cellWalkableOverrides.clear();
+    this.ground.clear();
+    this.blocks.clear();
+    for (const k of this.baseGround) this.ground.add(k);
+    for (const [k, v] of this.baseBlocks.entries()) this.blocks.set(k, v);
+  }
+
   isInsideBounds(a: number, b: number, pad = 0.5): boolean {
     return (
       a >= this.bounds.minA - pad &&
@@ -174,13 +234,13 @@ export class CollisionGrid {
   isWalkable(a: number, b: number, ghost = false): boolean {
     if (ghost) return this.isInsideBounds(a, b, 1.5);
     const k = cellKey(a, b);
+    const ov = this.cellWalkableOverrides.get(k);
+    if (ov !== undefined) return ov;
     return this.ground.has(k) && !this.blocks.has(k);
   }
 
   isCellWalkable(a: number, b: number, ghost = false): boolean {
-    if (ghost) return this.isInsideBounds(a, b, 1.5);
-    const k = cellKey(a, b);
-    return this.ground.has(k) && !this.blocks.has(k);
+    return this.isWalkable(a, b, ghost);
   }
 
   getBlockReason(a: number, b: number): number {
@@ -188,17 +248,17 @@ export class CollisionGrid {
   }
 
   /**
-   * Returns the nearest walkable tile to (prefA, prefB) that has at least one walkable neighbor.
+   * Returns all tiles reachable from (a, b) using 4-directional flood fill.
    */
   reachableFrom(a: number, b: number): Set<number> {
     const cells = new Set<number>();
-    if (!this.isWalkable(a,b)) return cells;
-    cells.add(cellKey(a,b));
-    // Diagonal movement requires both orthogonal neighbors, so four directions suffice.
+    if (!this.isWalkable(a, b)) return cells;
+    cells.add(cellKey(a, b));
     for (const key of cells) {
-      const [x,y] = keyToCell(key);
-      for (const next of [cellKey(x+1,y),cellKey(x-1,y),cellKey(x,y+1),cellKey(x,y-1)]) {
-        if (this.ground.has(next) && !this.blocks.has(next)) cells.add(next);
+      const [x, y] = keyToCell(key);
+      for (const next of [cellKey(x + 1, y), cellKey(x - 1, y), cellKey(x, y + 1), cellKey(x, y - 1)]) {
+        const [nx, ny] = keyToCell(next);
+        if (this.isWalkable(nx, ny)) cells.add(next);
       }
     }
     return cells;
@@ -207,7 +267,7 @@ export class CollisionGrid {
   findNearestWalkable(prefA: number, prefB: number, allowed = this.ground): [number, number] {
     const ra = Math.round(prefA);
     const rb = Math.round(prefB);
-    if (allowed.has(cellKey(ra,rb)) && this.isWalkable(ra, rb) && this.hasWalkableNeighbor(ra, rb)) {
+    if (allowed.has(cellKey(ra, rb)) && this.isWalkable(ra, rb) && this.hasWalkableNeighbor(ra, rb)) {
       return [ra, rb];
     }
 
@@ -215,8 +275,8 @@ export class CollisionGrid {
     let bestScore = Infinity;
 
     for (const k of allowed) {
-      if (this.blocks.has(k)) continue;
       const [a, b] = keyToCell(k);
+      if (!this.isWalkable(a, b)) continue;
       const distSq = (a - ra) * (a - ra) + (b - rb) * (b - rb);
       const penalty = this.hasWalkableNeighbor(a, b) ? 0 : 1e6;
       const score = distSq + penalty;

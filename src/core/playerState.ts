@@ -1,4 +1,16 @@
 export type EquipSlot = 'weapon' | 'armor' | 'accessory';
+export type PetEquipSlot = 'pet_weapon' | 'pet_armor' | 'pet_amulet';
+export type BagCategory = 'all' | 'equipment' | 'consumable' | 'book' | 'material' | 'map' | 'other';
+export type ItemCategory =
+  | 'consumable'
+  | 'hidden_weapon'
+  | 'poison'
+  | 'equipment'
+  | 'manual'
+  | 'pet_gear'
+  | 'antique'
+  | 'material'
+  | 'quest';
 
 export interface StatBonus {
   maxHp?: number;
@@ -10,15 +22,67 @@ export interface StatBonus {
 
 export interface ItemDef {
   id: string;
+  uid?: number;
+  rawName?: string;
   name: string;
-  type: 'consumable' | 'equipment';
+  type: 'consumable' | 'equipment' | 'book' | 'material' | 'map' | 'other';
+  category?: BagCategory;
+  fullCategory?: ItemCategory;
   slot?: EquipSlot;
-  rarity: 'common' | 'rare' | 'epic';
+  petSlot?: PetEquipSlot;
+  rarity: 'common' | 'rare' | 'epic' | 'legendary';
+  rarityTier?: number; // 0..4 (Item_0..Item_4)
   icon: string;
   image?: string;
   desc: string;
   price: number;
   bonus: StatBonus;
+  stackable?: boolean;
+  unitName?: string;
+  typeFlags?: number;
+  useableInBattle?: boolean;
+  useableInRoaming?: boolean;
+  favTags?: string[];
+  equipBonus?: Record<string, number>;
+  equipRequire?: Record<string, number>;
+  equipBuff?: string[];
+  hidWepKungfu?: string;
+  consumeEffect?: string[];
+  isHiddenWeapon?: boolean;
+  isPoison?: boolean;
+  isPetGear?: boolean;
+  kungfuLearn?: string;
+}
+
+export interface RawFullItem {
+  id: string | number;
+  uid?: number;
+  rawName?: string;
+  name: string;
+  desc?: string;
+  type?: string;
+  category?: string;
+  rarity?: string | number;
+  rarityTier?: number;
+  price?: number;
+  icon?: string;
+  image?: string | null;
+  stackable?: boolean;
+  unitName?: string;
+  typeFlags?: number;
+  useableInBattle?: boolean;
+  useableInRoaming?: boolean;
+  bonus?: StatBonus;
+  favTags?: string[];
+  slot?: string;
+  equipBonus?: Record<string, number>;
+  equipRequire?: Record<string, number>;
+  equipBuff?: string[];
+  hidWepKungfu?: string;
+  consumeEffect?: string[];
+  isHiddenWeapon?: boolean;
+  isPoison?: boolean;
+  kungfuLearn?: string;
 }
 
 export interface QuestDef {
@@ -58,13 +122,65 @@ export interface SavedPlayerPayload {
 
 const SAVE_KEY = 'hero_wuxia_save_v1';
 
+const TIER_TO_RARITY: Array<ItemDef['rarity']> = ['common', 'common', 'rare', 'epic', 'legendary'];
+
+function classifyFullCategory(raw: RawFullItem, isPetGear: boolean, bagCat: BagCategory): ItemCategory {
+  if (raw.isHiddenWeapon || raw.hidWepKungfu) return 'hidden_weapon';
+  if (raw.isPoison) return 'poison';
+  if (isPetGear) return 'pet_gear';
+  if (raw.kungfuLearn || bagCat === 'book') return 'manual';
+  if (bagCat === 'equipment') return 'equipment';
+  if (bagCat === 'consumable') return 'consumable';
+  if (bagCat === 'material') return 'material';
+  const tags = raw.favTags ?? [];
+  if (tags.some((t) => /古董|字画|宝物|奇珍|首饰/.test(t)) || /cổ|ngọc|tranh|đỉnh|lư|bảo/i.test(raw.name)) {
+    return 'antique';
+  }
+  if (bagCat === 'map' || /lệnh|thư|tin|bản đồ|chìa|tín vật/i.test(raw.name)) {
+    return 'quest';
+  }
+  return 'antique';
+}
+
+function normalizeEquipBonusToStatBonus(
+  rawBonus: StatBonus | undefined,
+  equipBonus: Record<string, number> | undefined,
+  tier: number,
+  isEquip: boolean,
+  isCons: boolean,
+  slot: EquipSlot | undefined,
+): StatBonus {
+  if (rawBonus && (rawBonus.maxHp || rawBonus.maxMp || rawBonus.atk || rawBonus.def || rawBonus.spd)) {
+    return { ...rawBonus };
+  }
+  if (equipBonus && Object.keys(equipBonus).length > 0) {
+    const out: StatBonus = {};
+    if (equipBonus['生命'] || equipBonus['生命上限']) out.maxHp = equipBonus['生命'] ?? equipBonus['生命上限'];
+    if (equipBonus['内力'] || equipBonus['内力上限']) out.maxMp = equipBonus['内力'] ?? equipBonus['内力上限'];
+    if (equipBonus['攻击']) out.atk = equipBonus['攻击'];
+    if (equipBonus['防御']) out.def = equipBonus['防御'];
+    if (equipBonus['集气速度'] || equipBonus['轻功']) out.spd = Math.round((equipBonus['集气速度'] ?? equipBonus['轻功'] ?? 0) / 10);
+    if (out.maxHp || out.maxMp || out.atk || out.def || out.spd) return out;
+  }
+  const scale = tier + 1;
+  if (isEquip) {
+    if (slot === 'weapon') return { atk: 4 * scale, spd: tier >= 2 ? 1 : 0 };
+    if (slot === 'armor') return { def: 3 * scale, maxHp: 18 * scale };
+    return { maxMp: 12 * scale, spd: scale, atk: tier };
+  }
+  if (isCons) {
+    return { maxHp: 8 * scale, maxMp: 5 * scale };
+  }
+  return {};
+}
+
 export class PlayerState {
   name = 'Vô Danh Thiếu Hiệp';
   charId = '100';
   traitName = 'Kiếm Đạo Kỳ Tài';
   level = 1;
   exp = 0;
-  silver = 120;
+  silver = 360;
   baseStats: Required<StatBonus> = {
     maxHp: 220,
     maxMp: 100,
@@ -77,8 +193,8 @@ export class PlayerState {
     armor: 'arm_cloth',
   };
   inventory: InventoryEntry[] = [
-    { itemId: 'pill_heal_s', qty: 2 },
-    { itemId: 'pill_mp_s', qty: 1 },
+    { itemId: 'pill_heal_s', qty: 3 },
+    { itemId: 'pill_mp_s', qty: 2 },
   ];
   completedConditions = new Set<string>();
   claimedQuests = new Set<string>();
@@ -87,12 +203,199 @@ export class PlayerState {
   lastB = 16;
 
   private itemsById = new Map<string, ItemDef>();
+  private itemsByRawName = new Map<string, ItemDef>();
   private quests: QuestDef[] = [];
+  private catalogLoaded = false;
+
+  onLevelUp?: (levelsGained: number) => void;
+  onSaved?: () => void;
 
   init(items: ItemDef[], quests: QuestDef[]): void {
-    this.itemsById = new Map(items.map((i) => [i.id, i]));
+    for (const i of items) {
+      const normalized: ItemDef = {
+        ...i,
+        category: i.category ?? (i.type === 'equipment' ? 'equipment' : i.type === 'consumable' ? 'consumable' : 'other'),
+        rarityTier: i.rarityTier ?? (i.rarity === 'legendary' ? 4 : i.rarity === 'epic' ? 3 : i.rarity === 'rare' ? 2 : 1),
+      };
+      this.itemsById.set(normalized.id, normalized);
+      if (normalized.rawName) this.itemsByRawName.set(normalized.rawName, normalized);
+      this.itemsByRawName.set(normalized.name, normalized);
+    }
     this.quests = quests;
     this.load();
+  }
+
+  async loadItemCatalog(url = './data/items_full.json'): Promise<ItemDef[]> {
+    if (this.catalogLoaded && this.itemsById.size >= 2000) {
+      return this.getAllItems();
+    }
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return this.getAllItems();
+      const rawList = (await res.json()) as RawFullItem[];
+      if (Array.isArray(rawList)) {
+        this.registerFullItems(rawList);
+        this.catalogLoaded = true;
+      }
+    } catch {
+      // Fallback to already registered items (e.g., offline or unit test environment)
+    }
+    return this.getAllItems();
+  }
+
+  registerFullItems(rawList: RawFullItem[]): void {
+    for (const raw of rawList) {
+      const id = String(raw.id);
+      const tier = Math.max(
+        0,
+        Math.min(
+          4,
+          typeof raw.rarityTier === 'number'
+            ? raw.rarityTier
+            : typeof raw.rarity === 'number'
+              ? raw.rarity
+              : raw.rarity === 'legendary'
+                ? 4
+                : raw.rarity === 'epic'
+                  ? 3
+                  : raw.rarity === 'rare'
+                    ? 2
+                    : 1,
+        ),
+      );
+      const isPetGear =
+        raw.slot === 'pet_weapon' ||
+        raw.slot === 'pet_armor' ||
+        raw.slot === 'pet_amulet';
+      const petSlot: PetEquipSlot | undefined = isPetGear ? (raw.slot as PetEquipSlot) : undefined;
+      const heroSlot: EquipSlot | undefined =
+        raw.slot === 'weapon' || raw.slot === 'armor' || raw.slot === 'accessory'
+          ? raw.slot
+          : undefined;
+
+      const rawType = raw.type ?? 'other';
+      const bagCat: BagCategory =
+        raw.category === 'equipment' ||
+        raw.category === 'consumable' ||
+        raw.category === 'book' ||
+        raw.category === 'material' ||
+        raw.category === 'map' ||
+        raw.category === 'other'
+          ? raw.category
+          : rawType === 'equipment' || rawType === 'consumable' || rawType === 'book' || rawType === 'material' || rawType === 'map'
+            ? rawType
+            : 'other';
+
+      const isEquip = bagCat === 'equipment' && !isPetGear;
+      const isCons = bagCat === 'consumable';
+      const inferredSlot: EquipSlot | undefined =
+        heroSlot ??
+        (isEquip
+          ? /giáp|áo|y |bào|khải|cẩm|khố/i.test(raw.name)
+            ? 'armor'
+            : /ngọc|hương|nhẫn|bội|phù|vòng|trâm|túi|chuỗi/i.test(raw.name)
+              ? 'accessory'
+              : 'weapon'
+          : undefined);
+
+      const fullCategory = classifyFullCategory(raw, isPetGear, bagCat);
+      const normalizedType: ItemDef['type'] =
+        bagCat === 'equipment'
+          ? 'equipment'
+          : bagCat === 'consumable'
+            ? 'consumable'
+            : bagCat === 'book'
+              ? 'book'
+              : bagCat === 'material'
+                ? 'material'
+                : bagCat === 'map'
+                  ? 'map'
+                  : 'other';
+
+      const item: ItemDef = {
+        id,
+        uid: raw.uid,
+        rawName: raw.rawName,
+        name: raw.name,
+        type: normalizedType,
+        category: bagCat,
+        fullCategory,
+        slot: inferredSlot,
+        petSlot,
+        rarity: TIER_TO_RARITY[tier] ?? 'common',
+        rarityTier: tier,
+        icon: raw.icon ?? '📦',
+        image: raw.image ?? undefined,
+        desc: raw.desc || 'Vật phẩm giang hồ.',
+        price: Math.max(5, raw.price ?? 50),
+        bonus: normalizeEquipBonusToStatBonus(raw.bonus, raw.equipBonus, tier, isEquip, isCons, inferredSlot),
+        stackable: raw.stackable,
+        unitName: raw.unitName,
+        typeFlags: raw.typeFlags,
+        useableInBattle: raw.useableInBattle,
+        useableInRoaming: raw.useableInRoaming,
+        favTags: raw.favTags,
+        equipBonus: raw.equipBonus,
+        equipRequire: raw.equipRequire,
+        equipBuff: raw.equipBuff,
+        hidWepKungfu: raw.hidWepKungfu,
+        consumeEffect: raw.consumeEffect,
+        isHiddenWeapon: Boolean(raw.isHiddenWeapon || raw.hidWepKungfu),
+        isPoison: Boolean(raw.isPoison),
+        isPetGear,
+        kungfuLearn: raw.kungfuLearn,
+      };
+
+      // Full item catalog overwrites sparse handbook stub if present, while preserving starter string IDs like wpn_qingfeng
+      this.itemsById.set(id, item);
+      if (raw.rawName) this.itemsByRawName.set(raw.rawName, item);
+      this.itemsByRawName.set(raw.name, item);
+    }
+  }
+
+  registerHandbookItems(hbItems: Array<{ id: number; name: string; image: string | null; price: number; desc: string; rarity?: number; category?: string }>): void {
+    for (const h of hbItems) {
+      const id = String(h.id);
+      if (this.itemsById.has(id)) continue;
+      const tier = Math.max(0, Math.min(4, h.rarity ?? 0));
+      const cat = (h.category as BagCategory) || 'other';
+      const isEquip = cat === 'equipment';
+      const isCons = cat === 'consumable';
+      const lower = h.name.toLowerCase();
+      let slot: EquipSlot | undefined;
+      if (isEquip) {
+        if (/giáp|áo|y |bào|khải|cẩm|khố/.test(lower)) slot = 'armor';
+        else if (/ngọc|hương|nhẫn|bội|phù|vòng|trâm|túi|chuỗi/.test(lower)) slot = 'accessory';
+        else slot = 'weapon';
+      }
+      const scale = tier + 1;
+      const bonus: StatBonus = isEquip
+        ? slot === 'weapon'
+          ? { atk: 4 * scale, spd: tier >= 2 ? 1 : 0 }
+          : slot === 'armor'
+            ? { def: 3 * scale, maxHp: 18 * scale }
+            : { maxMp: 12 * scale, spd: scale, atk: tier }
+        : isCons
+          ? { maxHp: 8 * scale, maxMp: 5 * scale }
+          : {};
+      const item: ItemDef = {
+        id,
+        name: h.name,
+        type: isEquip ? 'equipment' : isCons ? 'consumable' : (cat === 'book' || cat === 'material' || cat === 'map' ? cat : 'other'),
+        category: cat,
+        fullCategory: isEquip ? 'equipment' : isCons ? 'consumable' : cat === 'book' ? 'manual' : cat === 'material' ? 'material' : 'antique',
+        slot,
+        rarity: TIER_TO_RARITY[tier] ?? 'common',
+        rarityTier: tier,
+        icon: '📦',
+        image: h.image ?? undefined,
+        desc: h.desc || 'Vật phẩm giang hồ.',
+        price: Math.max(15, h.price || 50),
+        bonus,
+      };
+      this.itemsById.set(id, item);
+      this.itemsByRawName.set(item.name, item);
+    }
   }
 
   get expToNext(): number {
@@ -100,7 +403,138 @@ export class PlayerState {
   }
 
   getItem(id: string): ItemDef | undefined {
-    return this.itemsById.get(id);
+    return this.itemsById.get(id) ?? this.itemsByRawName.get(id);
+  }
+
+  getItemByRawName(rawOrName: string): ItemDef | undefined {
+    return this.itemsByRawName.get(rawOrName) ?? this.itemsById.get(rawOrName);
+  }
+
+  getAllItems(): ItemDef[] {
+    return Array.from(this.itemsById.values());
+  }
+
+  getItemsByCategory(category: ItemCategory | BagCategory): ItemDef[] {
+    if (category === 'all') return this.getAllItems();
+    return this.getAllItems().filter(
+      (it) => it.fullCategory === category || it.category === category || it.type === category,
+    );
+  }
+
+  getItemsByRarity(tier: number): ItemDef[] {
+    return this.getAllItems().filter((it) => (it.rarityTier ?? 0) === tier);
+  }
+
+  getItemsMatchingFavTag(favTag: string): ItemDef[] {
+    if (!favTag) return [];
+    const low = favTag.toLowerCase();
+    return this.getAllItems().filter(
+      (it) =>
+        it.favTags?.some((t) => t === favTag || t.toLowerCase() === low) ||
+        it.name.toLowerCase().includes(low),
+    );
+  }
+
+  rollRarityLoot(options?: {
+    minTier?: number;
+    maxTier?: number;
+    category?: ItemCategory | BagCategory;
+    count?: number;
+    rng?: () => number;
+  }): ItemDef[] {
+    const minTier = options?.minTier ?? 0;
+    const maxTier = options?.maxTier ?? 4;
+    const count = Math.max(1, options?.count ?? 1);
+    const rng = options?.rng ?? Math.random;
+    let pool = options?.category ? this.getItemsByCategory(options.category) : this.getAllItems();
+    pool = pool.filter((it) => {
+      const t = it.rarityTier ?? 0;
+      return t >= minTier && t <= maxTier && it.price > 0;
+    });
+    if (pool.length === 0) pool = this.getAllItems();
+    if (pool.length === 0) return [];
+
+    // Weight lower tiers higher than legendary unless minTier forces high tier
+    const tierWeights = [40, 32, 18, 8, 2];
+    const out: ItemDef[] = [];
+    for (let i = 0; i < count; i++) {
+      let totalW = 0;
+      for (const it of pool) {
+        totalW += tierWeights[Math.max(0, Math.min(4, it.rarityTier ?? 0))];
+      }
+      let roll = rng() * totalW;
+      let picked = pool[0];
+      for (const it of pool) {
+        roll -= tierWeights[Math.max(0, Math.min(4, it.rarityTier ?? 0))];
+        if (roll <= 0) {
+          picked = it;
+          break;
+        }
+      }
+      out.push(picked);
+    }
+    return out;
+  }
+
+  getItemQty(itemId: string): number {
+    return this.inventory.find((e) => e.itemId === itemId)?.qty ?? 0;
+  }
+
+  hasItem(itemId: string, minQty = 1): boolean {
+    return this.getItemQty(itemId) >= minQty;
+  }
+
+  getPoisonItems(): Array<{ item: ItemDef; qty: number }> {
+    const out: Array<{ item: ItemDef; qty: number }> = [];
+    for (const entry of this.inventory) {
+      const item = this.getItem(entry.itemId);
+      if (!item || entry.qty <= 0) continue;
+      if (item.isPoison || item.fullCategory === 'poison') {
+        out.push({ item, qty: entry.qty });
+      }
+    }
+    return out;
+  }
+
+  getHiddenWeapons(): Array<{ item: ItemDef; qty: number }> {
+    const out: Array<{ item: ItemDef; qty: number }> = [];
+    for (const entry of this.inventory) {
+      const item = this.getItem(entry.itemId);
+      if (!item || entry.qty <= 0) continue;
+      if (item.isHiddenWeapon || item.fullCategory === 'hidden_weapon' || Boolean(item.hidWepKungfu)) {
+        out.push({ item, qty: entry.qty });
+      }
+    }
+    return out;
+  }
+
+  getPetGearItems(): Array<{ item: ItemDef; qty: number }> {
+    const out: Array<{ item: ItemDef; qty: number }> = [];
+    for (const entry of this.inventory) {
+      const item = this.getItem(entry.itemId);
+      if (!item || entry.qty <= 0) continue;
+      if (item.isPetGear || item.fullCategory === 'pet_gear' || Boolean(item.petSlot)) {
+        out.push({ item, qty: entry.qty });
+      }
+    }
+    return out;
+  }
+
+  findBagItemsByTag(tag: string): Array<{ item: ItemDef; qty: number }> {
+    const low = tag.toLowerCase();
+    const out: Array<{ item: ItemDef; qty: number }> = [];
+    for (const entry of this.inventory) {
+      const item = this.getItem(entry.itemId);
+      if (!item || entry.qty <= 0) continue;
+      if (
+        item.favTags?.some((t) => t === tag || t.toLowerCase() === low) ||
+        item.rawName === tag ||
+        item.name.toLowerCase().includes(low)
+      ) {
+        out.push({ item, qty: entry.qty });
+      }
+    }
+    return out;
   }
 
   getAllQuests(): QuestDef[] {
@@ -135,6 +569,7 @@ export class PlayerState {
       this.baseStats.def += 2;
       this.baseStats.spd += 1;
     }
+    if (levelsGained > 0) this.onLevelUp?.(levelsGained);
     this.save();
     return levelsGained;
   }
@@ -145,17 +580,41 @@ export class PlayerState {
   }
 
   addItem(itemId: string, qty = 1): void {
-    const existing = this.inventory.find((e) => e.itemId === itemId);
+    if (qty <= 0) return;
+    const resolved = this.getItem(itemId);
+    const key = resolved?.id ?? itemId;
+    const existing = this.inventory.find((e) => e.itemId === key);
     if (existing) existing.qty += qty;
-    else this.inventory.push({ itemId, qty });
+    else this.inventory.push({ itemId: key, qty });
     this.save();
+  }
+
+  removeItem(itemId: string, qty = 1): boolean {
+    if (qty <= 0) return true;
+    const resolved = this.getItem(itemId);
+    const entry = this.inventory.find((e) => e.itemId === itemId || (resolved && e.itemId === resolved.id));
+    if (!entry || entry.qty < qty) return false;
+    entry.qty -= qty;
+    if (entry.qty <= 0) {
+      this.inventory = this.inventory.filter((e) => e !== entry);
+    }
+    this.save();
+    return true;
+  }
+
+  sellItem(itemId: string): { sold: boolean; gain: number; name: string } {
+    const item = this.itemsById.get(itemId);
+    if (!item) return { sold: false, gain: 0, name: '' };
+    if (!this.removeItem(itemId, 1)) return { sold: false, gain: 0, name: item.name };
+    const gain = Math.max(5, Math.round(item.price * 0.6));
+    this.addSilver(gain);
+    return { sold: true, gain, name: item.name };
   }
 
   useConsumable(itemId: string): boolean {
     const item = this.itemsById.get(itemId);
     if (!item || item.type !== 'consumable') return false;
-    const entry = this.inventory.find((e) => e.itemId === itemId);
-    if (!entry || entry.qty <= 0) return false;
+    if (!this.removeItem(itemId, 1)) return false;
 
     this.baseStats.maxHp += item.bonus.maxHp ?? 0;
     this.baseStats.maxMp += item.bonus.maxMp ?? 0;
@@ -163,27 +622,15 @@ export class PlayerState {
     this.baseStats.def += item.bonus.def ?? 0;
     this.baseStats.spd += item.bonus.spd ?? 0;
 
-    entry.qty--;
-    if (entry.qty <= 0) {
-      this.inventory = this.inventory.filter((e) => e.itemId !== itemId);
-    }
     this.save();
     return true;
   }
 
   equipItem(itemId: string): boolean {
     const item = this.itemsById.get(itemId);
-    if (!item || item.type !== 'equipment' || !item.slot) return false;
-    const entry = this.inventory.find((e) => e.itemId === itemId);
-    if (!entry || entry.qty <= 0) return false;
+    if (!item || item.type !== 'equipment' || !item.slot || item.isPetGear) return false;
+    if (!this.removeItem(itemId, 1)) return false;
 
-    // Remove 1 from bag
-    entry.qty--;
-    if (entry.qty <= 0) {
-      this.inventory = this.inventory.filter((e) => e.itemId !== itemId);
-    }
-
-    // Return previous equipped item to bag
     const prev = this.equipment[item.slot];
     if (prev) this.addItem(prev, 1);
 
@@ -199,6 +646,18 @@ export class PlayerState {
     this.addItem(cur, 1);
     this.save();
     return true;
+  }
+
+  sortInventory(): void {
+    this.inventory.sort((a, b) => {
+      const ia = this.itemsById.get(a.itemId);
+      const ib = this.itemsById.get(b.itemId);
+      const ra = ia?.rarityTier ?? 0;
+      const rb = ib?.rarityTier ?? 0;
+      if (rb !== ra) return rb - ra;
+      return (ia?.name ?? a.itemId).localeCompare(ib?.name ?? b.itemId, 'vi');
+    });
+    this.save();
   }
 
   markCondition(type: 'talk_npc' | 'win_encounter', targetId: string): void {
@@ -237,8 +696,6 @@ export class PlayerState {
       return false;
     }
   }
-
-  onSaved?: () => void;
 
   save(mapId?: string, a?: number, b?: number): void {
     if (mapId) this.lastMapId = mapId;
@@ -294,18 +751,22 @@ export class PlayerState {
   }
 
   reset(): void {
-    localStorage.removeItem(SAVE_KEY);
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // ignore in non-browser test env
+    }
     this.name = 'Vô Danh Thiếu Hiệp';
     this.charId = '100';
     this.traitName = 'Kiếm Đạo Kỳ Tài';
     this.level = 1;
     this.exp = 0;
-    this.silver = 120;
+    this.silver = 360;
     this.baseStats = { maxHp: 220, maxMp: 100, atk: 42, def: 12, spd: 14 };
     this.equipment = { weapon: 'wpn_qingfeng', armor: 'arm_cloth' };
     this.inventory = [
-      { itemId: 'pill_heal_s', qty: 2 },
-      { itemId: 'pill_mp_s', qty: 1 },
+      { itemId: 'pill_heal_s', qty: 3 },
+      { itemId: 'pill_mp_s', qty: 2 },
     ];
     this.completedConditions.clear();
     this.claimedQuests.clear();

@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite } from 'pixi.js';
 import type { GatewayData, GridPoint } from '../types';
 import { CollisionGrid } from '../core/collision';
 import { gridToWorld } from '../core/isoMath';
-import { CharacterAnimator } from './animator';
+import { CharacterAnimator, type AnimAction } from './animator';
 
 export class HeroController {
   a = 0;
@@ -11,18 +11,28 @@ export class HeroController {
   y = 0;
 
   dir: 'Z' | 'B' = 'Z';
+  facingRight = true;
   side: 1 | -1 = 1;
   moving = false;
   running = false;
   ghost = false;
+  stealth = false;
+
+  /** Active mounted pet speed bonus percentage (e.g. +27 means 1.27x speed) */
+  mountSpeedBonus = 0;
+  mountedPetId: string | null = null;
+  mountedPetName: string | null = null;
 
   path: GridPoint[] = [];
   nearestGateway: GatewayData | null = null;
+  steppedGateway: GatewayData | null = null;
+  private spawnGateGuard = 0;
 
   readonly container = new Container();
   private readonly shadow = new Graphics();
   private readonly sprite = new Sprite();
   private readonly marker = new Graphics();
+  private readonly mountBadge = new Graphics();
   readonly animator = new CharacterAnimator('100');
 
   constructor() {
@@ -38,7 +48,38 @@ export class HeroController {
       .fill({ color: 0xf4cf76 })
       .stroke({ color: 0x3b2313, width: 1.2 });
 
-    this.container.addChild(this.shadow, this.sprite, this.marker);
+    // Subtle mount speed aura ring on ground when riding a pet mount
+    this.mountBadge
+      .ellipse(0, 0, 21, 8.5)
+      .stroke({ color: 0x7be8b5, width: 1.6, alpha: 0.75 });
+    this.mountBadge.visible = false;
+
+    this.container.addChild(this.shadow, this.mountBadge, this.sprite, this.marker);
+  }
+
+  setMountedPet(pet: { id: string; name: string; speedBonus: number } | null): void {
+    if (!pet) {
+      this.mountedPetId = null;
+      this.mountedPetName = null;
+      this.mountSpeedBonus = 0;
+      this.mountBadge.visible = false;
+      return;
+    }
+    this.mountedPetId = pet.id;
+    this.mountedPetName = pet.name;
+    this.mountSpeedBonus = Math.max(0, pet.speedBonus);
+    this.mountBadge.visible = !this.stealth && this.mountSpeedBonus > 0;
+  }
+
+  setMountSpeedBonus(speedBonusPct: number): void {
+    this.mountSpeedBonus = Math.max(0, speedBonusPct);
+    this.mountBadge.visible = !this.stealth && this.mountSpeedBonus > 0;
+  }
+
+  getEffectiveSpeedPx(shiftPressed: boolean): number {
+    if (this.stealth) return 115;
+    const base = shiftPressed ? 310 : 185;
+    return base * (1 + this.mountSpeedBonus / 100);
   }
 
   async loadSprites(charId = '100'): Promise<void> {
@@ -53,7 +94,7 @@ export class HeroController {
     if (tex) this.sprite.texture = tex;
   }
 
-  place(a: number, b: number): void {
+  place(a: number, b: number, protectGateSec = 0): void {
     this.a = a;
     this.b = b;
     const [wx, wy] = gridToWorld(a, b);
@@ -61,6 +102,14 @@ export class HeroController {
     this.y = wy;
     this.container.position.set(wx, wy);
     this.container.zIndex = wy * 100 + 2;
+    if (protectGateSec > 0) this.spawnGateGuard = protectGateSec;
+  }
+
+  setStealth(on: boolean): void {
+    this.stealth = on;
+    this.sprite.alpha = on ? 0.7 : 1;
+    this.sprite.tint = on ? 0x99b8ff : 0xffffff;
+    this.mountBadge.visible = !on && this.mountSpeedBonus > 0;
   }
 
   setPath(path: GridPoint[]): void {
@@ -71,6 +120,19 @@ export class HeroController {
     this.path = [];
   }
 
+  setStoryFacing(dir: 'Z' | 'B', facingRight: boolean): void {
+    this.dir = dir;
+    this.facingRight = facingRight;
+    this.side = dir === 'Z' ? (facingRight ? 1 : -1) : (facingRight ? -1 : 1);
+    this.sprite.scale.x = this.side;
+  }
+
+  sampleStoryFrame(dt: number, action: AnimAction): void {
+    this.animator.setState(this.dir, action);
+    const tex = this.animator.sample(dt, 1.15);
+    if (tex) this.sprite.texture = tex;
+  }
+
   update(
     dt: number,
     inputDx: number,
@@ -79,8 +141,9 @@ export class HeroController {
     collision: CollisionGrid,
     gateways: GatewayData[],
   ): void {
-    this.running = shiftPressed;
-    const speedPx = shiftPressed ? 310 : 185;
+    this.running = shiftPressed && !this.stealth;
+    const speedPx = this.getEffectiveSpeedPx(shiftPressed);
+    if (this.spawnGateGuard > 0) this.spawnGateGuard = Math.max(0, this.spawnGateGuard - dt);
     let moved = false;
 
     if (inputDx !== 0 || inputDy !== 0) {
@@ -109,10 +172,8 @@ export class HeroController {
         }
       }
 
-      // Normalize facing for 2.5D isometric sprites (base sprite faces left; flipX when moving right).
-      // Pressing UP (inputDy < 0) shows back ('B'), DOWN (inputDy > 0) shows front ('Z').
       if (inputDx !== 0) {
-        this.side = inputDx > 0 ? -1 : 1;
+        this.facingRight = inputDx > 0;
       }
       if (inputDy !== 0) {
         this.dir = inputDy < 0 ? 'B' : 'Z';
@@ -139,34 +200,41 @@ export class HeroController {
           budget = 0;
         }
 
-        // Match diagonal isometric facing consistently with WASD movement
-        if (Math.abs(dx) > 0.5) this.side = dx > 0 ? -1 : 1;
+        if (Math.abs(dx) > 0.5) this.facingRight = dx > 0;
         if (Math.abs(dy) > 0.5) this.dir = dy < 0 ? 'B' : 'Z';
         moved = true;
       }
     }
 
     this.moving = moved;
-    // Apply horizontal flip cleanly via scale.x while keeping sprite anchored at feet (0.5, 0.96)
+    this.side = this.dir === 'Z' ? (this.facingRight ? 1 : -1) : (this.facingRight ? -1 : 1);
     this.sprite.scale.x = this.side;
     this.marker.y = Math.sin(performance.now() * 0.005) * 2.5;
 
-    // Drive peaceful town AnimationClip: 'stand1' when idle (stand2 is combat stance!), 'walk' when moving
+    const animMult = moved
+      ? (shiftPressed ? 1.85 : 1.25) * (1 + Math.min(0.6, this.mountSpeedBonus / 150))
+      : 1.0;
     this.animator.setState(this.dir, moved ? 'walk' : 'stand1');
-    const tex = this.animator.sample(dt, moved ? (shiftPressed ? 1.85 : 1.25) : 1.0);
+    const tex = this.animator.sample(dt, animMult);
     if (tex) this.sprite.texture = tex;
 
-    // Detect closest gateway within interaction radius
     let best: GatewayData | null = null;
     let bestDistSq = 2.6;
+    let stepped: GatewayData | null = null;
+    let steppedDistSq = 0.95;
     for (const g of gateways) {
-      if (!g.enabled) continue;
+      if (!g.enabled || g.targetMapId === '0') continue;
       const d = (this.a - g.x) ** 2 + (this.b - g.y) ** 2;
       if (d < bestDistSq) {
         bestDistSq = d;
         best = g;
       }
+      if (this.spawnGateGuard <= 0 && moved && d < steppedDistSq) {
+        steppedDistSq = d;
+        stepped = g;
+      }
     }
     this.nearestGateway = best;
+    this.steppedGateway = stepped;
   }
 }

@@ -1,0 +1,870 @@
+import {
+  evaluateConditions,
+  executeActionNode,
+  type StoryChoice,
+  type StoryCondition,
+  type StoryEvaluationContext,
+  type StoryExecutionCallbacks,
+  type StoryFightRequest,
+  type StoryNode,
+} from './stateMachineEvaluator';
+
+export type {
+  StoryChoice,
+  StoryCondition,
+  StoryEvaluationContext,
+  StoryExecutionCallbacks,
+  StoryFightRequest,
+  StoryNode,
+};
+
+export interface DialogStep {
+  t:
+    | 'talk'
+    | 'emote'
+    | 'bars'
+    | 'fade'
+    | 'shake'
+    | 'cam'
+    | 'cam_scale'
+    | 'spawn'
+    | 'copy_role'
+    | 'despawn'
+    | 'move'
+    | 'jump'
+    | 'dir'
+    | 'anim'
+    | 'fx'
+    | 'map'
+    | 'ow'
+    | 'bgm'
+    | 'sfx'
+    | 'schedule'
+    | 'stealth'
+    | 'visible'
+    | 'door'
+    | 'gateway'
+    | 'misc_vis'
+    | 'bld_hp'
+    | 'bld_move'
+    | 'light'
+    | 'head_name'
+    | 'revert_name'
+    | 'flock_scare'
+    | 'weather_rain'
+    | 'weather_snow'
+    | 'end';
+  uid?: number;
+  tempId?: number;
+  n?: string;
+  p?: string;
+  m?: string | number; // text for talk, mode for fade/cam/copy_role/revert_name
+  st?: number; // TalkMessageNode showType (0=normal, 1=narration, 2=monologue, 4=banner)
+  face?: string;
+  noImg?: number;
+  mode?: number;
+  e?: string; // emote key or fx name
+  on?: number | boolean; // bars/stealth/visible/door/light/weather 1/0 or bool
+  s?: number; // fade duration sec
+  sec?: number; // bld_move duration
+  d?: number; // shake duration or dir 0..3
+  str?: number; // shake strength
+  r?: number; // cam_scale ratio
+  fast?: number;
+  dash?: number;
+  auto?: number;
+  target?: number;
+  sp?: string; // spriteId for spawn
+  a?: string; // animation clip name
+  id?: string | number;
+  map?: string;
+  area?: string;
+  x?: number;
+  y?: number;
+  dir?: number;
+  cmd?: number;
+  lock?: number;
+  show?: number;
+  box?: number;
+  miscId?: number;
+  boxId?: number;
+  broken?: number;
+  ani?: number;
+  power?: number;
+  instant?: boolean;
+  delay?: number;
+  pics?: string[];
+  texts?: string[];
+  clear?: number;
+}
+
+export interface ScenarioData {
+  s: DialogStep[];
+  npcs?: number[];
+  map?: string;
+}
+
+export interface MasterStoryGraph {
+  id: string;
+  title: string;
+  start: string;
+  maps: string[];
+  npcs: number[];
+  req: string[];
+  forbid: string[];
+  scens: string[];
+  nodes: Record<string, StoryNode>;
+  headless?: boolean;
+  openConds?: StoryCondition[];
+  playConds?: StoryCondition[];
+  exitConds?: StoryCondition[];
+  repeat?: boolean;
+  forceFinish?: boolean;
+  minTimeDiv?: number;
+}
+
+export type MainStoryCategoryId =
+  | 'main_court'
+  | 'regions_cities'
+  | 'sects_factions'
+  | 'partners_pets'
+  | 'side_dynamic'
+  | 'dlc_routes';
+
+export interface StoryCategoryDef {
+  id: MainStoryCategoryId;
+  title: string;
+  desc: string;
+}
+
+export interface StoryChapterNode {
+  id: string;
+  title: string;
+  category: MainStoryCategoryId;
+  order: number;
+  dlcRequired?: 'dlc1' | 'dlc2' | 'dlc3' | 'dlc4' | 'dlc5';
+  stories: string[];
+}
+
+export interface CompiledStoryChapters {
+  categories: StoryCategoryDef[];
+  chapters: StoryChapterNode[];
+}
+
+export interface StoryGroupDef {
+  id: string;
+  name?: string;
+  category?: MainStoryCategoryId;
+  order?: number;
+  count: number;
+  stories: string[];
+}
+
+export interface StoryIndex {
+  totalBundles: number;
+  totalScenarioGraphs: number;
+  totalDialogueLines: number;
+  totalMasterStories: number;
+  dialogBuckets: number;
+  graphBuckets: number;
+  byMap: Record<string, string[]>;
+  byNpc: Record<string, string[]>;
+  global?: string[];
+  storyGroups: StoryGroupDef[];
+  storyMeta: Record<string, [number, string]>; // storyId -> [graphBucket, shortTitle]
+}
+
+export interface StoryJournalEntry {
+  storyId: string;
+  title: string;
+  text: string;
+  day: number;
+}
+
+export interface ActiveStoryRecord {
+  id: string;
+  title: string;
+  groupName: string;
+  mapId?: string;
+  tip: string;
+  dayStarted: number;
+  completed: boolean;
+}
+
+export interface StoryTrackerGoal {
+  groupName: string;
+  storyId: string;
+  title: string;
+  hint: string;
+  mapId?: string;
+}
+
+export interface ChapterProgressInfo {
+  chapterId: string;
+  total: number;
+  completed: number;
+  percent: number;
+  nextStoryId: string | null;
+}
+
+/** Canonical opening & city auto-trigger order matching authentic Hero's Adventure progression */
+const CANONICAL_MAP_AUTO_ORDER: Record<string, string[]> = {
+  '5006': ['Role1-1'],
+  '1301': ['Role1-2', 'Role1-2-3', 'Role1-2-4', 'Role1-3', 'M1301-2'],
+  '1400': ['Role1-6', 'M1400-1'],
+  '1100': ['Main10099-1', 'M1100-1', 'Wish-1'],
+  '20100': ['M20100-0', 'M20100-1'],
+  '20200': ['M20200-0', 'M20200-1'],
+  '20300': ['M20300-0', 'M20300-1'],
+  '20400': ['M20400-0', 'M20400-1'],
+  '20500': ['M20500-1', 'M20500-2'],
+};
+
+/** Fallback friendly Vietnamese titles for canonical opening stories whose raw ID is used as title */
+const FRIENDLY_STORY_TITLES: Record<string, { title: string; hint: string; mapId: string }> = {
+  'Role1-1': {
+    title: 'Mở Màn · Rừng Rậm Giao Chiến (Quan vs Đạo)',
+    hint: 'Chứng kiến Lạc Thiên Tuyết (Thần Bộ Môn) giao đấu Hoa Thanh Thanh (Yến Tử Ổ) tại Rừng Phục Kích và chọn phe ứng cứu.',
+    mapId: '5006',
+  },
+  'Role1-2': {
+    title: 'Phá Miếu Dưỡng Thương',
+    hint: 'Đưa người bị thương về Miếu Hoang chữa trị và nghe chuyện giang hồ.',
+    mapId: '1301',
+  },
+  'Role1-2-3': {
+    title: 'Phá Miếu · Trói Lạc Thiên Tuyết',
+    hint: 'Xử lý tình huống với nữ bổ khoái Thần Bộ Môn tại Miếu Hoang.',
+    mapId: '1301',
+  },
+  'Role1-2-4': {
+    title: 'Phá Miếu · Trói Đệ Tử Yến Tử Ổ',
+    hint: 'Xử lý tình huống với đệ tử Yến Tử Ổ tại Miếu Hoang.',
+    mapId: '1301',
+  },
+  'Role1-3': {
+    title: 'Giang Hồ Đêm Thứ Nhất',
+    hint: 'Nghỉ đêm tại Miếu Hoang và chuẩn bị cho hành trình ngày mai.',
+    mapId: '1301',
+  },
+  'Role1-4': {
+    title: 'Rừng Cây Kiếm Thức Ăn',
+    hint: 'Ra Mê Tung Lâm hái quả mọng mang về Miếu Hoang.',
+    mapId: '1400',
+  },
+  'Role1-6': {
+    title: 'Rời Mê Tung Lâm · Tiến Về Vô Danh Thôn',
+    hint: 'Rời khỏi Mê Tung Lâm để tới Vô Danh Tiểu Thôn bắt đầu hành tẩu.',
+    mapId: '1400',
+  },
+  'Main10099-1': {
+    title: 'Kỳ Duyên Yến Ca Hành tại Vô Danh Thôn',
+    hint: 'Gặp gỡ lão tiền bối Yến Ca Hành tại Vô Danh Tiểu Thôn để nhận chỉ điểm võ học.',
+    mapId: '1100',
+  },
+  'M1100-1': {
+    title: 'Thôn Nhỏ Mật Thám',
+    hint: 'Dạo quanh Vô Danh Tiểu Thôn, làm quen dân làng và điều tra mật thám.',
+    mapId: '1100',
+  },
+  'Wish-1': {
+    title: 'Tiểu Hà Mễ Lập Chí',
+    hint: 'Rèn luyện bản thân, nâng cao danh vọng và khám phá các đại thành Trung Nguyên.',
+    mapId: '1100',
+  },
+};
+
+/** Pure-JS RFC 1321 MD5 matching Python hashlib.md5(key.lower().encode('utf-8')) */
+function md5First32(str: string): number {
+  const bytes = new TextEncoder().encode(str.toLowerCase());
+  const len = bytes.length;
+  const bitLen = len * 8;
+  const padLen = ((len + 8) >>> 6) * 64 + 64;
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes);
+  buf[len] = 0x80;
+  const view = new DataView(buf.buffer);
+  view.setUint32(padLen - 8, bitLen >>> 0, true);
+  view.setUint32(padLen - 4, Math.floor(bitLen / 0x100000000), true);
+
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+
+  const S = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+  ];
+  const K = new Uint32Array(64);
+  for (let i = 0; i < 64; i++) {
+    K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
+  }
+
+  const M = new Uint32Array(16);
+  for (let off = 0; off < padLen; off += 64) {
+    for (let j = 0; j < 16; j++) M[j] = view.getUint32(off + j * 4, true);
+    let A = a0;
+    let B = b0;
+    let C = c0;
+    let D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F: number;
+      let g: number;
+      if (i < 16) {
+        F = (B & C) | (~B & D);
+        g = i;
+      } else if (i < 32) {
+        F = (D & B) | (~D & C);
+        g = (5 * i + 1) & 15;
+      } else if (i < 48) {
+        F = B ^ C ^ D;
+        g = (3 * i + 5) & 15;
+      } else {
+        F = C ^ (B | ~D);
+        g = (7 * i) & 15;
+      }
+      const sum = (A + F + K[i] + M[g]) >>> 0;
+      const rot = ((sum << S[i]) | (sum >>> (32 - S[i]))) >>> 0;
+      A = D;
+      D = C;
+      C = B;
+      B = (B + rot) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0;
+    b0 = (b0 + B) >>> 0;
+    c0 = (c0 + C) >>> 0;
+    d0 = (d0 + D) >>> 0;
+  }
+  const b1 = a0 & 0xff;
+  const b2 = (a0 >>> 8) & 0xff;
+  const b3 = (a0 >>> 16) & 0xff;
+  const b4 = (a0 >>> 24) & 0xff;
+  return ((b1 << 24) | (b2 << 16) | (b3 << 8) | b4) >>> 0;
+}
+
+function isContextObj(arg: ReadonlySet<string> | StoryEvaluationContext): arg is StoryEvaluationContext {
+  return !(arg instanceof Set) && typeof (arg as StoryEvaluationContext).flags === 'object';
+}
+
+export class StoryEngine {
+  index: StoryIndex | null = null;
+  chaptersData: CompiledStoryChapters | null = null;
+  completedStories = new Set<string>();
+  closedStories = new Set<string>();
+  timedOutStories = new Set<string>();
+  activeStories = new Map<string, ActiveStoryRecord>();
+  watchedVideos = new Set<string>();
+  hearsayLogs: Array<{ key: string; text: string; day: number }> = [];
+  newsLogs: Array<{ newsType: number; key: string; text: string; day: number }> = [];
+  journalLogs: StoryJournalEntry[] = [];
+  pendingFight: StoryFightRequest | null = null;
+
+  private readonly dialogCache = new Map<number, Record<string, ScenarioData>>();
+  private readonly graphCache = new Map<number, Record<string, MasterStoryGraph>>();
+  private readonly storyToGroup = new Map<string, string>();
+  private readonly chaptersById = new Map<string, StoryChapterNode>();
+
+  async init(): Promise<void> {
+    try {
+      const [idxRes, chRes] = await Promise.all([
+        fetch('./data/story/story_index.json'),
+        fetch('./data/story/story_chapters.json'),
+      ]);
+      if (idxRes.ok) {
+        this.index = (await idxRes.json()) as StoryIndex;
+        this.storyToGroup.clear();
+        for (const g of this.index.storyGroups ?? []) {
+          const gName = g.name || g.id;
+          for (const sid of g.stories) {
+            if (!this.storyToGroup.has(sid)) this.storyToGroup.set(sid, gName);
+          }
+        }
+      }
+      if (chRes.ok) {
+        this.chaptersData = (await chRes.json()) as CompiledStoryChapters;
+        this.chaptersById.clear();
+        for (const ch of this.chaptersData.chapters ?? []) {
+          this.chaptersById.set(ch.id, ch);
+          for (const sid of ch.stories) {
+            if (!this.storyToGroup.has(sid)) this.storyToGroup.set(sid, ch.title);
+          }
+        }
+      }
+    } catch {
+      this.index = null;
+      this.chaptersData = null;
+    }
+  }
+
+  reset(): void {
+    this.completedStories.clear();
+    this.closedStories.clear();
+    this.timedOutStories.clear();
+    this.activeStories.clear();
+    this.watchedVideos.clear();
+    this.hearsayLogs = [];
+    this.newsLogs = [];
+    this.journalLogs = [];
+    this.pendingFight = null;
+  }
+
+  getCategories(): StoryCategoryDef[] {
+    return this.chaptersData?.categories ?? [];
+  }
+
+  getAllChapters(): StoryChapterNode[] {
+    return this.chaptersData?.chapters ?? [];
+  }
+
+  getChaptersByCategory(categoryId?: MainStoryCategoryId): StoryChapterNode[] {
+    const all = this.getAllChapters();
+    if (!categoryId) return all;
+    return all
+      .filter((c) => c.category === categoryId)
+      .slice()
+      .sort((a, b) => a.order - b.order);
+  }
+
+  getChapterProgress(chapterId: string): ChapterProgressInfo {
+    const ch = this.chaptersById.get(chapterId);
+    if (!ch || ch.stories.length === 0) {
+      return { chapterId, total: 0, completed: 0, percent: 0, nextStoryId: null };
+    }
+    let completed = 0;
+    let nextStoryId: string | null = null;
+    for (const sid of ch.stories) {
+      if (this.completedStories.has(sid)) {
+        completed++;
+      } else if (!nextStoryId) {
+        nextStoryId = sid;
+      }
+    }
+    const total = ch.stories.length;
+    return {
+      chapterId,
+      total,
+      completed,
+      percent: total === 0 ? 0 : Math.round((completed / total) * 100),
+      nextStoryId,
+    };
+  }
+
+  async getScenario(key: string): Promise<ScenarioData | null> {
+    if (!this.index || !key) return null;
+    const b = md5First32(key) % this.index.dialogBuckets;
+    let shard = this.dialogCache.get(b);
+    if (!shard) {
+      const res = await fetch(`./data/story/dialogs/b${String(b).padStart(2, '0')}.json`);
+      if (!res.ok) return null;
+      shard = (await res.json()) as Record<string, ScenarioData>;
+      this.dialogCache.set(b, shard);
+    }
+    if (shard[key]) return shard[key];
+    const lower = key.toLowerCase();
+    for (const [k, v] of Object.entries(shard)) {
+      if (k.toLowerCase() === lower) return v;
+    }
+    return null;
+  }
+
+  async getStoryGraph(storyId: string): Promise<MasterStoryGraph | null> {
+    if (!this.index || !storyId) return null;
+    const meta = this.index.storyMeta[storyId];
+    const b = meta ? meta[0] : md5First32(storyId) % this.index.graphBuckets;
+    let shard = this.graphCache.get(b);
+    if (!shard) {
+      const res = await fetch(`./data/story/graphs/g${String(b).padStart(2, '0')}.json`);
+      if (!res.ok) return null;
+      shard = (await res.json()) as Record<string, MasterStoryGraph>;
+      this.graphCache.set(b, shard);
+    }
+    return shard[storyId] ?? null;
+  }
+
+  getMapStoryIds(mapId: string): string[] {
+    if (!this.index) return [];
+    return this.index.byMap[mapId] ?? [];
+  }
+
+  getNpcStoryIds(npcUid: number | undefined): string[] {
+    if (!this.index || !npcUid) return [];
+    return this.index.byNpc[String(npcUid)] ?? [];
+  }
+
+  getStoryGroupName(storyId: string): string {
+    return this.storyToGroup.get(storyId) ?? 'Sự Kiện Giang Hồ';
+  }
+
+  getStoryTitle(storyId: string): string {
+    const friendly = FRIENDLY_STORY_TITLES[storyId];
+    if (friendly) return friendly.title;
+    return this.index?.storyMeta[storyId]?.[1] ?? storyId;
+  }
+
+  markVideoWatched(videoId: string): void {
+    if (videoId) this.watchedVideos.add(videoId);
+  }
+
+  markStarted(story: MasterStoryGraph, day: number): void {
+    const existing = this.activeStories.get(story.id);
+    if (existing) {
+      existing.completed = false;
+      return;
+    }
+    const friendly = FRIENDLY_STORY_TITLES[story.id];
+    this.activeStories.set(story.id, {
+      id: story.id,
+      title: friendly?.title ?? (story.title || this.getStoryTitle(story.id)),
+      groupName: this.getStoryGroupName(story.id),
+      mapId: friendly?.mapId ?? story.maps[0],
+      tip: friendly?.hint ?? `Đang diễn tiến tuyến 【${story.title || story.id}】.`,
+      dayStarted: day,
+      completed: false,
+    });
+  }
+
+  markCompleted(storyId: string, day = 1): void {
+    this.completedStories.add(storyId);
+    const rec = this.activeStories.get(storyId);
+    if (rec) {
+      rec.completed = true;
+    } else {
+      const friendly = FRIENDLY_STORY_TITLES[storyId];
+      this.activeStories.set(storyId, {
+        id: storyId,
+        title: this.getStoryTitle(storyId),
+        groupName: this.getStoryGroupName(storyId),
+        mapId: friendly?.mapId,
+        tip: friendly?.hint ?? 'Đã hoàn tất sự kiện.',
+        dayStarted: day,
+        completed: true,
+      });
+    }
+  }
+
+  markClosed(storyId: string): void {
+    if (storyId) this.closedStories.add(storyId);
+  }
+
+  markTimedOut(storyId: string): void {
+    if (storyId) this.timedOutStories.add(storyId);
+  }
+
+  addHearsay(key: string, text: string, day: number): void {
+    if (!text) return;
+    if (!this.hearsayLogs.some((h) => h.key === key && h.text === text)) {
+      this.hearsayLogs.unshift({ key, text, day });
+      if (this.hearsayLogs.length > 100) this.hearsayLogs.pop();
+    }
+  }
+
+  addNews(newsType: number, key: string, text: string, day: number): void {
+    if (!text) return;
+    if (!this.newsLogs.some((n) => n.key === key && n.text === text)) {
+      this.newsLogs.unshift({ newsType, key, text, day });
+      if (this.newsLogs.length > 80) this.newsLogs.pop();
+    }
+  }
+
+  addJournalTip(storyId: string, title: string, text: string, day: number): void {
+    if (!text) return;
+    if (!this.journalLogs.some((l) => l.storyId === storyId && l.text === text)) {
+      this.journalLogs.unshift({ storyId, title, text, day });
+      if (this.journalLogs.length > 120) this.journalLogs.pop();
+    }
+    const rec = this.activeStories.get(storyId);
+    if (rec) {
+      rec.tip = text;
+    } else {
+      this.activeStories.set(storyId, {
+        id: storyId,
+        title: title || this.getStoryTitle(storyId),
+        groupName: this.getStoryGroupName(storyId),
+        tip: text,
+        dayStarted: day,
+        completed: this.completedStories.has(storyId),
+      });
+    }
+  }
+
+  setPendingFight(req: StoryFightRequest | null): void {
+    this.pendingFight = req;
+  }
+
+  /**
+   * Resolves the next StoryNode ID to resume after a StoryFightRequest finishes.
+   */
+  resumeAfterFight(outcome: 'win' | 'lose' | 'escape'): { storyId: string; nextNodeId: string | null } | null {
+    const req = this.pendingFight;
+    this.pendingFight = null;
+    if (!req) return null;
+    const nextNodeId =
+      outcome === 'win'
+        ? req.winNodeId
+        : outcome === 'escape'
+          ? (req.escapeNodeId ?? req.loseNodeId)
+          : req.loseNodeId;
+    return { storyId: req.storyId, nextNodeId };
+  }
+
+  /**
+   * Check whether a StoryGraph's Unity conditions allow it to run right now.
+   * Accepts either legacy ReadonlySet<string> flags or full StoryEvaluationContext.
+   */
+  isGraphConditionMet(
+    g: MasterStoryGraph,
+    flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
+  ): boolean {
+    const ctx: StoryEvaluationContext = isContextObj(flagsOrCtx)
+      ? flagsOrCtx
+      : {
+          flags: flagsOrCtx,
+          completedStories: this.completedStories,
+          closedStories: this.closedStories,
+          timedOutStories: this.timedOutStories,
+        };
+
+    const reqOk = g.req.length === 0 || g.req.every((f) => ctx.flags.has(f));
+    const forbidOk = g.forbid.every((f) => !ctx.flags.has(f));
+    if (!reqOk || !forbidOk) return false;
+
+    if (g.exitConds && g.exitConds.length > 0 && evaluateConditions(g.exitConds, ctx)) {
+      return false;
+    }
+    if (g.playConds && g.playConds.length > 0) {
+      return evaluateConditions(g.playConds, ctx);
+    }
+    if (g.openConds && g.openConds.length > 0) {
+      return evaluateConditions(g.openConds, ctx);
+    }
+    return true;
+  }
+
+  /**
+   * Silently evaluates & executes a headless StoryGraph (`headless: true`, no `scen`/`choice` UI nodes)
+   * without opening StoryEventModal.
+   */
+  async executeHeadlessGraph(
+    graph: MasterStoryGraph,
+    ctx: StoryEvaluationContext,
+    cb: StoryExecutionCallbacks,
+  ): Promise<boolean> {
+    if (!this.isGraphConditionMet(graph, ctx)) return false;
+
+    this.markStarted(graph, ctx.day ?? 1);
+    let curId: string | null = graph.start;
+    let hops = 0;
+
+    while (curId && hops < 64) {
+      hops++;
+      const node: StoryNode | undefined = graph.nodes[curId];
+      if (!node) break;
+      if (node.t === 'scen' || node.t === 'choice') {
+        // Non-headless node reached unexpectedly: stop silent execution safely
+        return false;
+      }
+
+      const res = executeActionNode(node, graph.id, this.getStoryTitle(graph.id), ctx, {
+        ...cb,
+        onHearsay: (key, msg) => {
+          this.addHearsay(key, msg, ctx.day ?? 1);
+          cb.onHearsay?.(key, msg);
+        },
+        onNews: (newsType, key, msg) => {
+          this.addNews(newsType, key, msg, ctx.day ?? 1);
+          cb.onNews?.(newsType, key, msg);
+        },
+        onStoryClose: (targetId) => {
+          this.markClosed(targetId);
+          cb.onStoryClose?.(targetId);
+        },
+        onStoryTimeout: (sid) => {
+          this.markTimedOut(sid);
+          cb.onStoryTimeout?.(sid);
+        },
+      });
+
+      if (res.suspendReason === 'fight' && res.fightRequest) {
+        this.setPendingFight(res.fightRequest);
+        cb.onFightRequest?.(res.fightRequest);
+        cb.onFight?.(res.fightRequest.battleId, res.fightRequest);
+        return true;
+      }
+      if (res.suspendReason === 'ending') {
+        cb.onEnding?.(node.id || graph.id);
+        this.markCompleted(graph.id, ctx.day ?? 1);
+        return true;
+      }
+      curId = res.nextNodeId;
+    }
+
+    if (!graph.repeat) {
+      this.markCompleted(graph.id, ctx.day ?? 1);
+    }
+    return true;
+  }
+
+  /**
+   * Auto-trigger canonical storyline event when entering a map (runs once per storyId).
+   */
+  async getAutoTriggerStory(
+    mapId: string,
+    flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
+  ): Promise<MasterStoryGraph | null> {
+    const ordered = CANONICAL_MAP_AUTO_ORDER[mapId];
+    if (!ordered || ordered.length === 0) return null;
+    for (const sid of ordered) {
+      if (this.completedStories.has(sid)) continue;
+      const g = await this.getStoryGraph(sid);
+      if (!g) continue;
+      if (this.isGraphConditionMet(g, flagsOrCtx)) {
+        return g;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Pick the first runnable story for an NPC or Map that hasn't been completed yet.
+   */
+  async pickNextStory(
+    candidateIds: string[],
+    flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
+    ignoreCompleted = false,
+  ): Promise<MasterStoryGraph | null> {
+    for (const sid of candidateIds) {
+      if (!ignoreCompleted && this.completedStories.has(sid)) continue;
+      const g = await this.getStoryGraph(sid);
+      if (!g) continue;
+      if (this.isGraphConditionMet(g, flagsOrCtx)) return g;
+    }
+    return null;
+  }
+
+  /**
+   * Progressive primary objective for HUD .r-tracker & Ký Sự top banner.
+   */
+  getPrimaryTracker(flags: ReadonlySet<string>): StoryTrackerGoal {
+    if (!this.completedStories.has('Role1-1')) {
+      const m = FRIENDLY_STORY_TITLES['Role1-1'];
+      return { groupName: 'Chính Tuyến · Mở Màn', storyId: 'Role1-1', title: m.title, hint: m.hint, mapId: '5006' };
+    }
+    const templeBranch = flags.has('Role1-1绑架洛千雪')
+      ? 'Role1-2-3'
+      : flags.has('Role1-1绑架燕子窝弟子')
+        ? 'Role1-2-4'
+        : 'Role1-2';
+    if (
+      !this.completedStories.has(templeBranch) &&
+      !this.completedStories.has('Role1-2') &&
+      !this.completedStories.has('Role1-2-3') &&
+      !this.completedStories.has('Role1-2-4')
+    ) {
+      const m = FRIENDLY_STORY_TITLES[templeBranch];
+      return { groupName: 'Chính Tuyến · Phá Miếu', storyId: templeBranch, title: m.title, hint: m.hint, mapId: '1301' };
+    }
+    if (!this.completedStories.has('Role1-3')) {
+      const m = FRIENDLY_STORY_TITLES['Role1-3'];
+      return { groupName: 'Chính Tuyến · Phá Miếu', storyId: 'Role1-3', title: m.title, hint: m.hint, mapId: '1301' };
+    }
+    if (!this.completedStories.has('Main10099-1')) {
+      const m = FRIENDLY_STORY_TITLES['Main10099-1'];
+      return { groupName: 'Chính Tuyến · Vô Danh Tiểu Thôn', storyId: 'Main10099-1', title: m.title, hint: m.hint, mapId: '1100' };
+    }
+    for (const rec of this.activeStories.values()) {
+      if (!rec.completed) {
+        return {
+          groupName: rec.groupName,
+          storyId: rec.id,
+          title: rec.title,
+          hint: rec.tip,
+          mapId: rec.mapId,
+        };
+      }
+    }
+    const w = FRIENDLY_STORY_TITLES['Wish-1'];
+    return { groupName: 'Chính Tuyến Giang Hồ', storyId: 'Wish-1', title: w.title, hint: w.hint, mapId: '1100' };
+  }
+
+  /**
+   * Progressive Journal listing for the current map (max 12 relevant unlocked/completed items).
+   */
+  getProgressiveMapEvents(currentMapId: string): Array<{ id: string; title: string; groupName: string; done: boolean }> {
+    const rawIds = this.getMapStoryIds(currentMapId);
+    const canonicalFirst = CANONICAL_MAP_AUTO_ORDER[currentMapId] ?? [];
+    const merged: string[] = [];
+    const seen = new Set<string>();
+    for (const id of [...canonicalFirst, ...rawIds]) {
+      if (!seen.has(id) && this.index?.storyMeta[id]) {
+        seen.add(id);
+        merged.push(id);
+      }
+    }
+    return merged.slice(0, 12).map((id) => ({
+      id,
+      title: this.getStoryTitle(id),
+      groupName: this.getStoryGroupName(id),
+      done: this.completedStories.has(id),
+    }));
+  }
+
+  searchStories(query: string, limit = 60): Array<{ id: string; title: string; groupName: string; done: boolean }> {
+    if (!this.index) return [];
+    const q = query.trim().toLowerCase();
+    const out: Array<{ id: string; title: string; groupName: string; done: boolean }> = [];
+    for (const [id, [, title]] of Object.entries(this.index.storyMeta)) {
+      const disp = this.getStoryTitle(id);
+      const grp = this.getStoryGroupName(id);
+      if (
+        q &&
+        !id.toLowerCase().includes(q) &&
+        !title.toLowerCase().includes(q) &&
+        !disp.toLowerCase().includes(q) &&
+        !grp.toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+      out.push({ id, title: disp, groupName: grp, done: this.completedStories.has(id) });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  exportSnapshot() {
+    return {
+      completedStories: [...this.completedStories],
+      closedStories: [...this.closedStories],
+      timedOutStories: [...this.timedOutStories],
+      activeStories: [...this.activeStories.values()],
+      watchedVideos: [...this.watchedVideos],
+      hearsayLogs: this.hearsayLogs,
+      newsLogs: this.newsLogs,
+      journalLogs: this.journalLogs,
+    };
+  }
+
+  importSnapshot(snap?: {
+    completedStories?: string[];
+    closedStories?: string[];
+    timedOutStories?: string[];
+    activeStories?: ActiveStoryRecord[];
+    watchedVideos?: string[];
+    hearsayLogs?: Array<{ key: string; text: string; day: number }>;
+    newsLogs?: Array<{ newsType: number; key: string; text: string; day: number }>;
+    journalLogs?: StoryJournalEntry[];
+  }): void {
+    this.reset();
+    if (!snap) return;
+    for (const id of snap.completedStories ?? []) this.completedStories.add(id);
+    for (const id of snap.closedStories ?? []) this.closedStories.add(id);
+    for (const id of snap.timedOutStories ?? []) this.timedOutStories.add(id);
+    for (const rec of snap.activeStories ?? []) this.activeStories.set(rec.id, rec);
+    for (const vid of snap.watchedVideos ?? []) this.watchedVideos.add(vid);
+    if (Array.isArray(snap.hearsayLogs)) this.hearsayLogs = snap.hearsayLogs;
+    if (Array.isArray(snap.newsLogs)) this.newsLogs = snap.newsLogs;
+    if (Array.isArray(snap.journalLogs)) this.journalLogs = snap.journalLogs;
+  }
+}

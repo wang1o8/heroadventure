@@ -1,9 +1,22 @@
 import { useEffect, useState } from 'react';
-import { deleteSaveSlot, listSaveSlots, type FullSaveSlot } from '../core/saveDB';
+import { getPortraitUrl } from '../core/portraitResolver';
+import { deleteSaveSlot, listSaveSlots, migrateSaveSlot, putSaveSlot, type FullSaveSlot } from '../core/saveDB';
 
 interface SaveModalProps {
   muted: boolean;
+  bgmVolume: number;
+  sfxVolume: number;
+  thumbnails: Record<string, string>;
+  fiefUnlocked?: boolean;
+  onOpenAchievements?: () => void;
+  onOpenHandbook?: () => void;
+  onOpenFief?: () => void;
+  onOpenCloudSave?: () => void;
+  onOpenMods?: () => void;
+  onOpenTutorial?: () => void;
   onToggleMute: () => void;
+  onBgmVolume: (v: number) => void;
+  onSfxVolume: (v: number) => void;
   onSaveSlot: (slotId: number) => Promise<void>;
   onLoadSlot: (slot: FullSaveSlot) => void;
   onClose: () => void;
@@ -11,12 +24,25 @@ interface SaveModalProps {
 
 export function SaveModal({
   muted,
+  bgmVolume,
+  sfxVolume,
+  thumbnails,
+  fiefUnlocked = false,
+  onOpenAchievements,
+  onOpenHandbook,
+  onOpenFief,
+  onOpenCloudSave,
+  onOpenMods,
+  onOpenTutorial,
   onToggleMute,
+  onBgmVolume,
+  onSfxVolume,
   onSaveSlot,
   onLoadSlot,
   onClose,
 }: SaveModalProps) {
   const [slots, setSlots] = useState<FullSaveSlot[]>([]);
+  const [statusMsg, setStatusMsg] = useState('');
 
   const refresh = () => {
     void listSaveSlots().then(setSlots);
@@ -26,71 +52,199 @@ export function SaveModal({
     refresh();
   }, []);
 
-  const slotIds = [1, 2, 3];
+  const slotIds = [1, 2, 3, 4, 5, 6];
+
+  const handleExport = (slot: FullSaveSlot) => {
+    const blob = new Blob([JSON.stringify(slot, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `heroadventure-slot${slot.slotId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const parsed = migrateSaveSlot(JSON.parse(String(reader.result)) as FullSaveSlot);
+        if (!parsed.player || !parsed.mapId) throw new Error('Sai định dạng file lưu');
+        parsed.slotId = Math.max(1, Math.min(6, parsed.slotId || 1));
+        await putSaveSlot(parsed);
+        refresh();
+        setStatusMsg(`Đã nhập thành công vào Ô #${parsed.slotId}!`);
+      } catch (err) {
+        setStatusMsg(`Lỗi nhập file: ${String(err)}`);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   return (
     <div className="modal-backdrop panel-save" onClick={onClose}>
-      <div className="r-panel-card r-narrow" onClick={(e) => e.stopPropagation()}>
+      <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2>Lưu và tải tiến trình</h2>
-            <p className="modal-sub">Lưu toàn bộ chỉ số, võ công, kinh mạch, cường hóa, hảo cảm và cốt truyện</p>
+            <h2>Hệ Thống · Lưu Trữ & Hồ Sơ Giang Hồ</h2>
+            <p className="modal-sub">6 ô lưu độc lập, thiết lập âm thanh, Thành tựu (163), Thiên Hạ Đồ Giám và DLC</p>
           </div>
-          <button className="btn btn-icon" onClick={onClose}>×</button>
+          <div className="r-panel-head-right">
+            {onOpenAchievements && (
+              <button className="btn btn-sm" onClick={onOpenAchievements}>🏆 Thành tựu</button>
+            )}
+            {onOpenHandbook && (
+              <button className="btn btn-sm" onClick={onOpenHandbook}>📖 Đồ giám</button>
+            )}
+            {onOpenFief && (
+              <button className="btn btn-sm" onClick={onOpenFief}>
+                {fiefUnlocked ? '🏡 Gia viên & DLC' : '🔒 Gia viên & DLC'}
+              </button>
+            )}
+            {onOpenCloudSave && (
+              <button className="btn btn-sm" onClick={onOpenCloudSave}>☁ Cloud Lưu</button>
+            )}
+            {onOpenMods && (
+              <button className="btn btn-sm" onClick={onOpenMods}>🧩 Mods</button>
+            )}
+            {onOpenTutorial && (
+              <button className="btn btn-sm" onClick={onOpenTutorial}>📘 Cẩm nang</button>
+            )}
+            <label className="btn btn-sm" style={{ display: 'inline-flex', alignItems: 'center' }}>
+              Nhập JSON
+              <input type="file" accept="application/json" hidden onChange={handleImport} />
+            </label>
+            <button className="btn btn-icon" onClick={onClose} aria-label="Đóng">×</button>
+          </div>
         </div>
 
-        <div className="r-stack">
-          {slotIds.map((id) => {
-            const data = slots.find((s) => s.slotId === id);
-            return (
-              <div key={id} className={data ? "r-row-card save-slot full" : "r-row-card save-slot"}>
-                <div>
-                  <strong>Ô Lưu #{id}</strong>
-                  {data ? (
-                    <div className="r-muted" style={{ fontSize: 12 }}>
-                      {data.heroName} · Lv.{data.level} · {data.mapName} · Ngày {data.day} · {data.savedAt}
+        {statusMsg && <p className="r-muted" style={{ marginBottom: 10 }}>{statusMsg}</p>}
+
+        <div className="r-two-col orig-save-layout">
+          <section className="r-box">
+            <h3>Hồ Sơ Lưu Trữ (6 Ô)</h3>
+            <div className="r-stack">
+              {slotIds.map((id) => {
+                const data = slots.find((s) => s.slotId === id);
+                const thumb = data ? thumbnails[data.mapId] : undefined;
+                return (
+                  <div key={id} className={data ? 'r-row-card save-slot full' : 'r-row-card save-slot'}>
+                    <div className="orig-save-preview">
+                      {data ? (
+                        <img
+                          src={thumb || getPortraitUrl(data.charId || data.player?.charId || '100')}
+                          alt=""
+                          className="orig-save-thumb"
+                        />
+                      ) : (
+                        <span className="orig-save-empty-num">#{id}</span>
+                      )}
                     </div>
-                  ) : (
-                    <div className="r-muted" style={{ fontSize: 12 }}>Trống</div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    className="btn btn-sm btn-accent"
-                    onClick={async () => {
-                      await onSaveSlot(id);
-                      refresh();
-                    }}
-                  >
-                    Lưu
-                  </button>
-                  {data && (
-                    <>
-                      <button className="btn btn-sm" onClick={() => onLoadSlot(data)}>
-                        Tải
-                      </button>
+                    <div>
+                      <strong>Ô Lưu #{id} {data ? `· ${data.heroName}` : ''}</strong>
+                      {data ? (
+                        <div className="r-muted" style={{ fontSize: 12 }}>
+                          Lv.{data.level} · {data.mapName} · Ngày {data.day} · {data.silver} Bạc<br />
+                          <small>{data.savedAt}</small>
+                        </div>
+                      ) : (
+                        <div className="r-muted" style={{ fontSize: 12 }}>Chưa có dữ liệu lưu</div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                       <button
-                        className="btn btn-sm"
+                        className="btn btn-sm btn-accent"
                         onClick={async () => {
-                          await deleteSaveSlot(id);
+                          await onSaveSlot(id);
                           refresh();
                         }}
                       >
-                        Xóa
+                        Lưu
                       </button>
-                    </>
-                  )}
+                      {data && (
+                        <>
+                          <button className="btn btn-sm" onClick={() => onLoadSlot(data)}>Tải</button>
+                          <button className="btn btn-sm" onClick={() => handleExport(data)} title="Xuất file JSON">Xuất</button>
+                          <button
+                            className="btn btn-sm"
+                            onClick={async () => {
+                              await deleteSaveSlot(id);
+                              refresh();
+                            }}
+                          >
+                            Xóa
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="r-box orig-settings-box">
+            <h3>Thiết Lập Âm Thanh & Hiển Thị</h3>
+            <div className="r-stack">
+              <div className="r-row-card">
+                <div>
+                  <strong>Âm thanh tổng</strong>
+                  <div className="r-muted" style={{ fontSize: 12 }}>Bật hoặc tắt toàn bộ nhạc nền và hiệu ứng</div>
+                </div>
+                <button className="btn btn-sm btn-accent" onClick={onToggleMute}>
+                  {muted ? 'Đang tắt âm' : 'Đang bật âm'}
+                </button>
+              </div>
+
+              <div className="r-row-card orig-slider-row">
+                <div className="orig-slider-head">
+                  <strong>Nhạc nền (BGM bản đồ)</strong>
+                  <span>{Math.round(bgmVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(bgmVolume * 100)}
+                  onChange={(e) => onBgmVolume(Number(e.target.value) / 100)}
+                />
+              </div>
+
+              <div className="r-row-card orig-slider-row">
+                <div className="orig-slider-head">
+                  <strong>Hiệu ứng âm thanh (SFX)</strong>
+                  <span>{Math.round(sfxVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(sfxVolume * 100)}
+                  onChange={(e) => onSfxVolume(Number(e.target.value) / 100)}
+                />
+              </div>
+
+              <div className="r-box" style={{ marginTop: 6 }}>
+                <h3>Phím Tắt Giang Hồ</h3>
+                <div className="orig-hotkey-list">
+                  <div><kbd>WASD</kbd><span>Di chuyển (Shift chạy)</span></div>
+                  <div><kbd>E</kbd><span>Nói chuyện / Qua cổng</span></div>
+                  <div><kbd>I</kbd><span>Nhân vật & Túi đồ</span></div>
+                  <div><kbd>K</kbd><span>Võ công tâm pháp</span></div>
+                  <div><kbd>V</kbd><span>Kinh mạch & Võ đạo</span></div>
+                  <div><kbd>N</kbd><span>Năng lực (25 kỹ năng)</span></div>
+                  <div><kbd>P</kbd><span>Quan hệ thế lực</span></div>
+                  <div><kbd>J</kbd><span>Ký sự · 15.789 Sự kiện · Video</span></div>
+                  <div><kbd>M</kbd><span>Đại bản đồ thế giới</span></div>
+                  <div><kbd>B</kbd><span>Đấu trường chiến đấu</span></div>
+                  <div><kbd>O</kbd><span>Hệ thống & Lưu / Tải</span></div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-
-        <div className="r-box" style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>Âm thanh (BGM & SFX)</span>
-          <button className="btn btn-sm" onClick={onToggleMute}>
-            {muted ? 'Đang tắt âm' : 'Đang bật âm'}
-          </button>
+            </div>
+          </section>
         </div>
       </div>
     </div>

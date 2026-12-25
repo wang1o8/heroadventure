@@ -8,8 +8,10 @@ import {
   CollisionGrid,
 } from '../core/collision';
 import { CameraController } from '../core/camera';
-import { computeSpriteMetrics, gridToWorld, keyToCell } from '../core/isoMath';
+import { cellKey, computeSpriteMetrics, gridToWorld, keyToCell } from '../core/isoMath';
 import { HeroController } from './hero';
+import type { FlockManager, WeatherManager } from './atmosphereSystem';
+import type { FowManager } from './fowManager';
 
 const CHUNK_SIZE = 1024;
 const CULL_MARGIN = 512;
@@ -42,30 +44,43 @@ interface WorldObjectItem {
 export class IsoWorldRenderer {
   readonly app = new Application();
   readonly worldRoot = new Container();
+  readonly skyLayer = new Container();
   readonly groundLayer = new Container();
+  readonly floorOverlayLayer = new Container();
   readonly pathOverlay = new Graphics();
   readonly debugLayer = new Graphics();
   readonly gatewayLayer = new Graphics();
   readonly entityLayer = new Container();
   readonly overheadLayer = new Container();
+  readonly fogLayer = new Graphics();
 
   private readonly imageCache = new Map<string, Promise<LoadedSpriteAsset | null>>();
   private chunkTextures: Texture[] = [];
   private worldObjects: WorldObjectItem[] = [];
   private activeDebug = false;
   private minimapCanvas: HTMLCanvasElement | null = null;
+  private fowManager: FowManager | null = null;
+  private activeMapId = '';
+  private weatherManager: WeatherManager | null = null;
+  private flockManager: FlockManager | null = null;
+  private lastFrameMs = performance.now();
 
   constructor(private readonly hero: HeroController) {
+    this.floorOverlayLayer.sortableChildren = true;
     this.entityLayer.sortableChildren = true;
     this.overheadLayer.sortableChildren = true;
-    // Exact 3-layer Unity render order: Ground -> Y-Sorted Entities/Walls -> Overhead/Roofs
+    this.fogLayer.eventMode = 'none';
+    // Exact Unity render order: Sky/Backdrop (so < 0) -> Ground (sl <= 1, 0 <= so < 100) -> Floor overlays (sl <= 1, so >= 100) -> Y-Sorted Entities/Walls (sl === 2) -> Overhead/Roofs (sl >= 3) -> Fog of War
     this.worldRoot.addChild(
+      this.skyLayer,
       this.groundLayer,
+      this.floorOverlayLayer,
       this.debugLayer,
       this.pathOverlay,
       this.gatewayLayer,
       this.entityLayer,
       this.overheadLayer,
+      this.fogLayer,
     );
   }
 
@@ -88,14 +103,41 @@ export class IsoWorldRenderer {
     this.minimapCanvas = canvas;
   }
 
+  setFowManager(fow: FowManager | null, mapId?: string): void {
+    this.fowManager = fow;
+    if (mapId) this.activeMapId = mapId;
+    if (fow && this.activeMapId) {
+      fow.revealAround(this.activeMapId, this.hero.a, this.hero.b, 6);
+    }
+  }
+
+  setAtmosphere(weather: WeatherManager | null, flocks: FlockManager | null): void {
+    if (this.flockManager && this.flockManager !== flocks) {
+      this.overheadLayer.removeChild(this.flockManager.layer);
+    }
+    if (this.weatherManager && this.weatherManager !== weather) {
+      this.app.stage.removeChild(this.weatherManager.layer);
+    }
+    this.weatherManager = weather;
+    this.flockManager = flocks;
+    if (flocks && !this.overheadLayer.children.includes(flocks.layer)) {
+      this.overheadLayer.addChild(flocks.layer);
+    }
+    if (weather && !this.app.stage.children.includes(weather.layer)) {
+      this.app.stage.addChild(weather.layer);
+    }
+  }
+
   setDebugCollision(enabled: boolean): void {
     this.activeDebug = enabled;
     this.debugLayer.visible = enabled;
   }
 
   private clearScene(): void {
-    // Clean up ground chunks
+    // Clean up sky & ground chunks
+    this.skyLayer.removeChildren();
     this.groundLayer.removeChildren();
+    this.floorOverlayLayer.removeChildren();
     for (const tex of this.chunkTextures) {
       tex.destroy(true);
     }
@@ -113,6 +155,7 @@ export class IsoWorldRenderer {
     this.debugLayer.clear();
     this.pathOverlay.clear();
     this.gatewayLayer.clear();
+    this.fogLayer.clear();
   }
 
   private loadAsset(
@@ -155,6 +198,7 @@ export class IsoWorldRenderer {
     collision: CollisionGrid,
     onProgress?: (pct: number, detail: string) => void,
   ): Promise<void> {
+    this.activeMapId = map.id;
     this.clearScene();
     onProgress?.(10, `Đang nạp ${map.refs.length} sprite...`);
 
@@ -179,8 +223,14 @@ export class IsoWorldRenderer {
     // Yield one frame so progress UI paints before chunk baking
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-    // 2. Split rows into Ground (sortingLayer <= 1) vs Y-Sorted World Objects (sortingLayer >= 2)
+    // 2. Split rows cleanly by exact Unity sortingLayer & sortingOrder:
+    //    - Sky/Backdrop (SKY_BOTTOM 'white' stretched backdrop or sl <= 1 with so < 0) -> skyLayer BEHIND ground
+    //    - Ground tiles & floor sprites (sl <= 1 && 0 <= so < 100) -> baked into 1024x1024 ground chunks
+    //    - Floor overlays (sl <= 1 && so >= 100, e.g. portal glow tiles, carpets) -> floorOverlayLayer ABOVE ground, BELOW entities
+    //    - Y-sorted world objects (sl === 2) -> entityLayer
+    //    - Overhead roofs & archway lintels (sl >= 3, e.g. pailou13.5, TopRoof) -> overheadLayer
     onProgress?.(68, 'Đang dựng địa hình (chunk cache)...');
+    const skyRows: DrawRow[] = [];
     const groundRows: DrawRow[] = [];
     const objectRows: DrawRow[] = [];
 
@@ -189,15 +239,35 @@ export class IsoWorldRenderer {
       const layer = map.layers[r[1]];
       if (!layer[1]) continue; // Skip hidden layers like _Block, _ShaftWay, inactive
       const label = layer[0];
-      if (r[8] <= 1 && label.startsWith('Ground')) {
+      const ref = map.refs[r[0]];
+      const isSkyBackdrop =
+        ref &&
+        ref[1] === 'white' &&
+        (Math.abs(r[4]) > 64 || Math.abs(r[7]) > 64 || r[9] < 0);
+
+      if (isSkyBackdrop) {
+        skyRows.push(r);
+      } else if (r[8] <= 1 && r[9] < 100 && (label.startsWith('Ground') || label === 'SpriteRenderer' || label === 'MiscRestored')) {
         groundRows.push(r);
       } else {
         objectRows.push(r);
       }
     }
 
+    // Render soft wuxia sky/mist backdrop BEHIND ground (never flat glaring white on top of ground!)
+    for (const r of skyRows) {
+      const [, , x, y, a, , , d] = r;
+      const w = Math.abs(a);
+      const h = Math.abs(d);
+      const g = new Graphics();
+      // Subtle warm parchment-mist mountain sky backdrop instead of blinding #ffffff
+      g.rect(x - w / 2, y - h / 2, w, h).fill({ color: 0x3b4d5a, alpha: 0.72 });
+      g.rect(x - w / 2, y - h / 2, w, h * 0.45).fill({ color: 0x5c7587, alpha: 0.45 });
+      this.skyLayer.addChild(g);
+    }
+
     // Bake ground into offscreen 1024x1024 chunk textures for ultra-high FPS
-    groundRows.sort((a,b) => a[8]-b[8] || a[9]-b[9]);
+    groundRows.sort((a, b) => a[8] - b[8] || a[9] - b[9]);
     this.bakeGroundChunks(groundRows, assets);
 
     // 3. Build Y-Sorted World Objects with EXACT transformed bounds (no clipping tall roofs/trees!)
@@ -257,8 +327,8 @@ export class IsoWorldRenderer {
         sp.zIndex = sl * 1e6 + so * 1000 + y * 0.1;
         this.overheadLayer.addChild(sp);
       } else if (sl <= 1) {
-        sp.zIndex = -1e8 + so * 10000 + y * 0.1;
-        this.entityLayer.addChild(sp);
+        sp.zIndex = so * 10000 + y * 0.1;
+        this.floorOverlayLayer.addChild(sp);
       } else {
         sp.zIndex = y * 100 + so * 0.01;
         this.entityLayer.addChild(sp);
@@ -277,12 +347,55 @@ export class IsoWorldRenderer {
       });
     }
 
+    // 3b. Fix 2.5D tabletop / altar elevation sorting:
+    // Props on 'MiscRestored' (e.g. Buddha statue foxiang2, incense burner xianglu3, candles, bowls)
+    // that sit physically ON TOP of a furniture/altar/table SpriteRenderer have smaller screen Y than
+    // the furniture's bottom pivot, which caused them to sort BEHIND the altar/table.
+    // Boost their zIndex to rest cleanly ON TOP of the supporting furniture while still staying behind
+    // any character walking in front of the furniture!
+    const furnitureList = this.worldObjects.filter(
+      (o) => o.row[8] === 2 && o.layerName === 'SpriteRenderer' && (o.maxY - o.minY) >= 24,
+    );
+    for (const item of this.worldObjects) {
+      if (item.row[8] !== 2 || item.layerName !== 'MiscRestored') continue;
+      const mx = item.row[2];
+      const my = item.row[3];
+      let supportY = -Infinity;
+      for (const f of furnitureList) {
+        const fy = f.row[3];
+        if (
+          fy > my &&
+          fy - my <= 120 &&
+          mx >= f.minX - 8 &&
+          mx <= f.maxX + 8 &&
+          my >= f.minY - 12 &&
+          my <= fy + 2
+        ) {
+          if (fy > supportY) supportY = fy;
+        }
+      }
+      if (supportY > -Infinity) {
+        // Sit right above supporting furniture (+18) while keeping relative front-to-back order (my)
+        item.sprite.zIndex = supportY * 100 + 18 + (my + 10000) * 0.001;
+      }
+    }
+
     // 4. Pre-build static Collision Debug overlay graphics
     this.buildCollisionDebug(collision);
     this.debugLayer.visible = this.activeDebug;
 
     // 5. Render initial minimap snapshot
     this.renderMinimapBase(collision);
+    if (this.fowManager && this.activeMapId) {
+      this.fowManager.revealAround(this.activeMapId, this.hero.a, this.hero.b, 7);
+    }
+    if (this.flockManager) {
+      this.overheadLayer.addChild(this.flockManager.layer);
+      this.flockManager.spawnForMap(collision.bounds);
+    }
+    if (this.weatherManager) {
+      this.weatherManager.applyBiomeForMap(map.id);
+    }
     onProgress?.(100, 'Hoàn tất!');
   }
 
@@ -520,6 +633,40 @@ export class IsoWorldRenderer {
         .fill({ color: 0xf4cf76, alpha: 0.9 })
         .stroke({ color: 0x3b2313, width: 1.5 });
     }
+
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameMs) / 1000));
+    this.lastFrameMs = now;
+
+    // Fog of War update & soft outer veil outside hero's explored tiles
+    this.fogLayer.clear();
+    if (this.fowManager && this.fowManager.enabled && this.activeMapId) {
+      this.fowManager.revealAround(this.activeMapId, this.hero.a, this.hero.b, 7);
+      const mask = this.fowManager.getExploredTileMask(this.activeMapId);
+      const ha = Math.round(this.hero.a);
+      const hb = Math.round(this.hero.b);
+      for (let da = -14; da <= 14; da++) {
+        for (let db = -14; db <= 14; db++) {
+          if (Math.abs(da) + Math.abs(db) < 7) continue;
+          const a = ha + da;
+          const b = hb + db;
+          if (mask.has(cellKey(a, b))) continue;
+          const [fx, fy] = gridToWorld(a, b);
+          if (fx < view.left || fx > view.right || fy < view.top || fy > view.bottom) continue;
+          this.fogLayer
+            .moveTo(fx - 28, fy)
+            .lineTo(fx, fy - 14)
+            .lineTo(fx + 28, fy)
+            .lineTo(fx, fy + 14)
+            .closePath()
+            .fill({ color: 0x0b0f0e, alpha: 0.48 });
+        }
+      }
+    }
+
+    // Ambient Flocks & Weather overlay
+    this.flockManager?.update(dt, hx, hy, camera);
+    this.weatherManager?.update(dt, sw, sh);
 
     // Update hero dot on minimap
     if (this.minimapCanvas && this.minimapBase && !this.minimapCanvas.parentElement?.hidden) {
