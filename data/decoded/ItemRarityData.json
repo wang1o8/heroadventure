@@ -1,0 +1,33 @@
+{
+  "__type": "System.Collections.Generic.Dictionary`2[[System.String",
+  "comparer": {
+    "__type": "System.Collections.Generic.GenericEqualityComparer`1[[System.String"
+  },
+  "__items": [
+    {
+      "__type": "null",
+      "$k": "Rarity0",
+      "$v": "<ref:1>"
+    },
+    {
+      "__type": "null",
+      "$k": "Rarity1",
+      "$v": "<ref:2>"
+    },
+    {
+      "__type": "null",
+      "$k": "Rarity2",
+      "$v": "<ref:3>"
+    },
+    {
+      "__type": "null",
+      "$k": "Rarity3",
+      "$v": "<ref:4>"
+    },
+    {
+      "__type": "null",
+      "$k": "Rarity4",
+      "$v": "<ref:5>"
+    }
+  ]
+}

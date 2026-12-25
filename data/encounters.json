@@ -1,0 +1,94 @@
+[
+  {
+    "id": "bandit_ambush",
+    "name": "Sơn Tặc Rừng Trúc",
+    "desc": "Nhóm sơn tặc chặn đường ngoài Vô Danh Tiểu Thôn.",
+    "rewardExp": 120,
+    "rewardSilver": 80,
+    "enemies": [
+      {
+        "id": "e_bandit_1",
+        "name": "Sơn Tặc Đao Thủ",
+        "sprite": "./assets/sprites/Z317_stand1_01.png",
+        "maxHp": 110,
+        "atk": 24,
+        "def": 8,
+        "spd": 11,
+        "moveRange": 2,
+        "attackRange": 1,
+        "gx": 5,
+        "gy": 1
+      },
+      {
+        "id": "e_bandit_2",
+        "name": "Sơn Tặc Lâu La",
+        "sprite": "./assets/sprites/Z317_stand1_01.png",
+        "maxHp": 90,
+        "atk": 20,
+        "def": 6,
+        "spd": 10,
+        "moveRange": 2,
+        "attackRange": 2,
+        "gx": 5,
+        "gy": 3
+      }
+    ]
+  },
+  {
+    "id": "shadow_assassins",
+    "name": "Hắc Y Sát Thủ",
+    "desc": "Hai thích khách áo đen phục kích trong hẻm Đại Lương.",
+    "rewardExp": 220,
+    "rewardSilver": 150,
+    "enemies": [
+      {
+        "id": "e_ass_1",
+        "name": "Ảnh Sát Thủ",
+        "sprite": "./assets/sprites/Z136_stand1_01.png",
+        "maxHp": 130,
+        "atk": 32,
+        "def": 10,
+        "spd": 15,
+        "moveRange": 3,
+        "attackRange": 1,
+        "gx": 5,
+        "gy": 0
+      },
+      {
+        "id": "e_ass_2",
+        "name": "Độc Châm Thủ",
+        "sprite": "./assets/sprites/Z136_stand1_01.png",
+        "maxHp": 115,
+        "atk": 27,
+        "def": 9,
+        "spd": 13,
+        "moveRange": 2,
+        "attackRange": 3,
+        "gx": 6,
+        "gy": 2
+      }
+    ]
+  },
+  {
+    "id": "sword_master_duel",
+    "name": "Luận Kiếm · Vân Kiếm Thu",
+    "desc": "So tài kiếm pháp với lãng khách kỳ cựu tại Đại Lương Thành.",
+    "rewardExp": 350,
+    "rewardSilver": 260,
+    "enemies": [
+      {
+        "id": "e_boss_van",
+        "name": "Vân Kiếm Thu",
+        "sprite": "./assets/sprites/Z103_stand1_01.png",
+        "maxHp": 240,
+        "atk": 38,
+        "def": 14,
+        "spd": 16,
+        "moveRange": 3,
+        "attackRange": 2,
+        "gx": 5,
+        "gy": 2
+      }
+    ]
+  }
+]

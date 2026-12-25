@@ -1,0 +1,628 @@
+{
+  "roles": {
+    "slash": "2008",
+    "pierce": "2006",
+    "heavy_slash": "183",
+    "fire": "20",
+    "crimson": "68",
+    "thunder": "152",
+    "ice": "73",
+    "qi_wave": "122",
+    "gold": "543",
+    "shield": "113",
+    "palm": "94",
+    "heal": "542",
+    "poison": "12",
+    "dark": "119",
+    "crit": "582"
+  },
+  "sequences": {
+    "2008": {
+      "category": "steel_slash",
+      "rgb": [
+        188,
+        249,
+        254
+      ],
+      "width": 159,
+      "height": 234,
+      "frames": [
+        "./assets/vfx/vfx_2008_01.png",
+        "./assets/vfx/vfx_2008_02.png",
+        "./assets/vfx/vfx_2008_03.png",
+        "./assets/vfx/vfx_2008_04.png",
+        "./assets/vfx/vfx_2008_05.png",
+        "./assets/vfx/vfx_2008_06.png",
+        "./assets/vfx/vfx_2008_07.png",
+        "./assets/vfx/vfx_2008_08.png",
+        "./assets/vfx/vfx_2008_09.png",
+        "./assets/vfx/vfx_2008_10.png",
+        "./assets/vfx/vfx_2008_11.png",
+        "./assets/vfx/vfx_2008_12.png",
+        "./assets/vfx/vfx_2008_13.png"
+      ]
+    },
+    "2006": {
+      "category": "steel_slash",
+      "rgb": [
+        97,
+        164,
+        171
+      ],
+      "width": 164,
+      "height": 172,
+      "frames": [
+        "./assets/vfx/vfx_2006_01.png",
+        "./assets/vfx/vfx_2006_02.png",
+        "./assets/vfx/vfx_2006_03.png",
+        "./assets/vfx/vfx_2006_04.png",
+        "./assets/vfx/vfx_2006_05.png",
+        "./assets/vfx/vfx_2006_06.png",
+        "./assets/vfx/vfx_2006_07.png",
+        "./assets/vfx/vfx_2006_08.png",
+        "./assets/vfx/vfx_2006_09.png",
+        "./assets/vfx/vfx_2006_10.png",
+        "./assets/vfx/vfx_2006_11.png",
+        "./assets/vfx/vfx_2006_12.png",
+        "./assets/vfx/vfx_2006_13.png",
+        "./assets/vfx/vfx_2006_14.png"
+      ]
+    },
+    "529": {
+      "category": "steel_slash",
+      "rgb": [
+        236,
+        221,
+        150
+      ],
+      "width": 147,
+      "height": 161,
+      "frames": [
+        "./assets/vfx/vfx_529_01.png",
+        "./assets/vfx/vfx_529_02.png",
+        "./assets/vfx/vfx_529_03.png",
+        "./assets/vfx/vfx_529_04.png",
+        "./assets/vfx/vfx_529_05.png",
+        "./assets/vfx/vfx_529_06.png",
+        "./assets/vfx/vfx_529_07.png",
+        "./assets/vfx/vfx_529_08.png",
+        "./assets/vfx/vfx_529_09.png",
+        "./assets/vfx/vfx_529_10.png",
+        "./assets/vfx/vfx_529_11.png",
+        "./assets/vfx/vfx_529_12.png",
+        "./assets/vfx/vfx_529_13.png",
+        "./assets/vfx/vfx_529_14.png"
+      ]
+    },
+    "76": {
+      "category": "steel_slash",
+      "rgb": [
+        104,
+        103,
+        103
+      ],
+      "width": 132,
+      "height": 143,
+      "frames": [
+        "./assets/vfx/vfx_76_01.png",
+        "./assets/vfx/vfx_76_02.png",
+        "./assets/vfx/vfx_76_03.png",
+        "./assets/vfx/vfx_76_04.png",
+        "./assets/vfx/vfx_76_05.png",
+        "./assets/vfx/vfx_76_06.png",
+        "./assets/vfx/vfx_76_07.png",
+        "./assets/vfx/vfx_76_08.png",
+        "./assets/vfx/vfx_76_09.png",
+        "./assets/vfx/vfx_76_10.png",
+        "./assets/vfx/vfx_76_11.png",
+        "./assets/vfx/vfx_76_12.png",
+        "./assets/vfx/vfx_76_13.png",
+        "./assets/vfx/vfx_76_14.png"
+      ]
+    },
+    "183": {
+      "category": "fire_crimson",
+      "rgb": [
+        231,
+        144,
+        47
+      ],
+      "width": 147,
+      "height": 155,
+      "frames": [
+        "./assets/vfx/vfx_183_01.png",
+        "./assets/vfx/vfx_183_02.png",
+        "./assets/vfx/vfx_183_03.png",
+        "./assets/vfx/vfx_183_04.png",
+        "./assets/vfx/vfx_183_05.png",
+        "./assets/vfx/vfx_183_06.png",
+        "./assets/vfx/vfx_183_07.png",
+        "./assets/vfx/vfx_183_08.png",
+        "./assets/vfx/vfx_183_09.png",
+        "./assets/vfx/vfx_183_10.png",
+        "./assets/vfx/vfx_183_11.png",
+        "./assets/vfx/vfx_183_12.png",
+        "./assets/vfx/vfx_183_13.png"
+      ]
+    },
+    "20": {
+      "category": "fire_crimson",
+      "rgb": [
+        222,
+        136,
+        104
+      ],
+      "width": 141,
+      "height": 121,
+      "frames": [
+        "./assets/vfx/vfx_20_01.png",
+        "./assets/vfx/vfx_20_02.png",
+        "./assets/vfx/vfx_20_03.png",
+        "./assets/vfx/vfx_20_04.png",
+        "./assets/vfx/vfx_20_05.png",
+        "./assets/vfx/vfx_20_06.png",
+        "./assets/vfx/vfx_20_07.png",
+        "./assets/vfx/vfx_20_08.png",
+        "./assets/vfx/vfx_20_09.png",
+        "./assets/vfx/vfx_20_10.png",
+        "./assets/vfx/vfx_20_11.png",
+        "./assets/vfx/vfx_20_12.png",
+        "./assets/vfx/vfx_20_13.png"
+      ]
+    },
+    "68": {
+      "category": "fire_crimson",
+      "rgb": [
+        243,
+        155,
+        69
+      ],
+      "width": 136,
+      "height": 131,
+      "frames": [
+        "./assets/vfx/vfx_68_01.png",
+        "./assets/vfx/vfx_68_02.png",
+        "./assets/vfx/vfx_68_03.png",
+        "./assets/vfx/vfx_68_04.png",
+        "./assets/vfx/vfx_68_05.png",
+        "./assets/vfx/vfx_68_06.png",
+        "./assets/vfx/vfx_68_07.png",
+        "./assets/vfx/vfx_68_08.png",
+        "./assets/vfx/vfx_68_09.png",
+        "./assets/vfx/vfx_68_10.png",
+        "./assets/vfx/vfx_68_11.png",
+        "./assets/vfx/vfx_68_12.png",
+        "./assets/vfx/vfx_68_13.png",
+        "./assets/vfx/vfx_68_14.png"
+      ]
+    },
+    "582": {
+      "category": "fire_crimson",
+      "rgb": [
+        249,
+        147,
+        41
+      ],
+      "width": 135,
+      "height": 116,
+      "frames": [
+        "./assets/vfx/vfx_582_01.png",
+        "./assets/vfx/vfx_582_02.png",
+        "./assets/vfx/vfx_582_03.png",
+        "./assets/vfx/vfx_582_04.png",
+        "./assets/vfx/vfx_582_05.png",
+        "./assets/vfx/vfx_582_06.png",
+        "./assets/vfx/vfx_582_07.png",
+        "./assets/vfx/vfx_582_08.png",
+        "./assets/vfx/vfx_582_09.png",
+        "./assets/vfx/vfx_582_10.png",
+        "./assets/vfx/vfx_582_11.png",
+        "./assets/vfx/vfx_582_12.png",
+        "./assets/vfx/vfx_582_13.png"
+      ]
+    },
+    "119": {
+      "category": "purple_dark",
+      "rgb": [
+        222,
+        119,
+        254
+      ],
+      "width": 119,
+      "height": 153,
+      "frames": [
+        "./assets/vfx/vfx_119_01.png",
+        "./assets/vfx/vfx_119_02.png",
+        "./assets/vfx/vfx_119_03.png",
+        "./assets/vfx/vfx_119_04.png",
+        "./assets/vfx/vfx_119_05.png",
+        "./assets/vfx/vfx_119_06.png",
+        "./assets/vfx/vfx_119_07.png",
+        "./assets/vfx/vfx_119_08.png",
+        "./assets/vfx/vfx_119_09.png",
+        "./assets/vfx/vfx_119_10.png",
+        "./assets/vfx/vfx_119_11.png",
+        "./assets/vfx/vfx_119_12.png",
+        "./assets/vfx/vfx_119_13.png",
+        "./assets/vfx/vfx_119_14.png"
+      ]
+    },
+    "674": {
+      "category": "purple_dark",
+      "rgb": [
+        189,
+        33,
+        235
+      ],
+      "width": 117,
+      "height": 184,
+      "frames": [
+        "./assets/vfx/vfx_674_01.png",
+        "./assets/vfx/vfx_674_02.png",
+        "./assets/vfx/vfx_674_03.png",
+        "./assets/vfx/vfx_674_04.png",
+        "./assets/vfx/vfx_674_05.png",
+        "./assets/vfx/vfx_674_06.png",
+        "./assets/vfx/vfx_674_07.png",
+        "./assets/vfx/vfx_674_08.png",
+        "./assets/vfx/vfx_674_09.png",
+        "./assets/vfx/vfx_674_10.png",
+        "./assets/vfx/vfx_674_11.png",
+        "./assets/vfx/vfx_674_12.png"
+      ]
+    },
+    "71": {
+      "category": "purple_dark",
+      "rgb": [
+        222,
+        92,
+        237
+      ],
+      "width": 116,
+      "height": 221,
+      "frames": [
+        "./assets/vfx/vfx_71_01.png",
+        "./assets/vfx/vfx_71_02.png",
+        "./assets/vfx/vfx_71_03.png",
+        "./assets/vfx/vfx_71_04.png",
+        "./assets/vfx/vfx_71_05.png",
+        "./assets/vfx/vfx_71_06.png",
+        "./assets/vfx/vfx_71_07.png",
+        "./assets/vfx/vfx_71_08.png",
+        "./assets/vfx/vfx_71_09.png",
+        "./assets/vfx/vfx_71_10.png",
+        "./assets/vfx/vfx_71_11.png",
+        "./assets/vfx/vfx_71_12.png",
+        "./assets/vfx/vfx_71_13.png"
+      ]
+    },
+    "70": {
+      "category": "purple_dark",
+      "rgb": [
+        241,
+        104,
+        247
+      ],
+      "width": 114,
+      "height": 85,
+      "frames": [
+        "./assets/vfx/vfx_70_01.png",
+        "./assets/vfx/vfx_70_02.png",
+        "./assets/vfx/vfx_70_03.png",
+        "./assets/vfx/vfx_70_04.png",
+        "./assets/vfx/vfx_70_05.png",
+        "./assets/vfx/vfx_70_06.png",
+        "./assets/vfx/vfx_70_07.png",
+        "./assets/vfx/vfx_70_08.png",
+        "./assets/vfx/vfx_70_09.png",
+        "./assets/vfx/vfx_70_10.png",
+        "./assets/vfx/vfx_70_11.png",
+        "./assets/vfx/vfx_70_12.png",
+        "./assets/vfx/vfx_70_13.png",
+        "./assets/vfx/vfx_70_14.png"
+      ]
+    },
+    "152": {
+      "category": "ice_thunder_blue",
+      "rgb": [
+        47,
+        10,
+        165
+      ],
+      "width": 148,
+      "height": 135,
+      "frames": [
+        "./assets/vfx/vfx_152_01.png",
+        "./assets/vfx/vfx_152_02.png",
+        "./assets/vfx/vfx_152_03.png",
+        "./assets/vfx/vfx_152_04.png",
+        "./assets/vfx/vfx_152_05.png",
+        "./assets/vfx/vfx_152_06.png",
+        "./assets/vfx/vfx_152_07.png",
+        "./assets/vfx/vfx_152_08.png",
+        "./assets/vfx/vfx_152_09.png",
+        "./assets/vfx/vfx_152_10.png",
+        "./assets/vfx/vfx_152_11.png",
+        "./assets/vfx/vfx_152_12.png",
+        "./assets/vfx/vfx_152_13.png",
+        "./assets/vfx/vfx_152_14.png"
+      ]
+    },
+    "73": {
+      "category": "ice_thunder_blue",
+      "rgb": [
+        118,
+        222,
+        253
+      ],
+      "width": 136,
+      "height": 172,
+      "frames": [
+        "./assets/vfx/vfx_73_01.png",
+        "./assets/vfx/vfx_73_02.png",
+        "./assets/vfx/vfx_73_03.png",
+        "./assets/vfx/vfx_73_04.png",
+        "./assets/vfx/vfx_73_05.png",
+        "./assets/vfx/vfx_73_06.png",
+        "./assets/vfx/vfx_73_07.png",
+        "./assets/vfx/vfx_73_08.png",
+        "./assets/vfx/vfx_73_09.png",
+        "./assets/vfx/vfx_73_10.png",
+        "./assets/vfx/vfx_73_11.png",
+        "./assets/vfx/vfx_73_12.png"
+      ]
+    },
+    "122": {
+      "category": "ice_thunder_blue",
+      "rgb": [
+        68,
+        90,
+        172
+      ],
+      "width": 131,
+      "height": 110,
+      "frames": [
+        "./assets/vfx/vfx_122_01.png",
+        "./assets/vfx/vfx_122_02.png",
+        "./assets/vfx/vfx_122_03.png",
+        "./assets/vfx/vfx_122_04.png",
+        "./assets/vfx/vfx_122_05.png",
+        "./assets/vfx/vfx_122_06.png",
+        "./assets/vfx/vfx_122_07.png",
+        "./assets/vfx/vfx_122_08.png",
+        "./assets/vfx/vfx_122_09.png",
+        "./assets/vfx/vfx_122_10.png",
+        "./assets/vfx/vfx_122_11.png",
+        "./assets/vfx/vfx_122_12.png",
+        "./assets/vfx/vfx_122_13.png",
+        "./assets/vfx/vfx_122_14.png"
+      ]
+    },
+    "114": {
+      "category": "ice_thunder_blue",
+      "rgb": [
+        193,
+        206,
+        254
+      ],
+      "width": 128,
+      "height": 57,
+      "frames": [
+        "./assets/vfx/vfx_114_01.png",
+        "./assets/vfx/vfx_114_02.png",
+        "./assets/vfx/vfx_114_03.png",
+        "./assets/vfx/vfx_114_04.png",
+        "./assets/vfx/vfx_114_05.png",
+        "./assets/vfx/vfx_114_06.png",
+        "./assets/vfx/vfx_114_07.png",
+        "./assets/vfx/vfx_114_08.png",
+        "./assets/vfx/vfx_114_09.png",
+        "./assets/vfx/vfx_114_10.png",
+        "./assets/vfx/vfx_114_11.png",
+        "./assets/vfx/vfx_114_12.png",
+        "./assets/vfx/vfx_114_13.png",
+        "./assets/vfx/vfx_114_14.png"
+      ]
+    },
+    "543": {
+      "category": "gold_holy",
+      "rgb": [
+        199,
+        171,
+        118
+      ],
+      "width": 125,
+      "height": 217,
+      "frames": [
+        "./assets/vfx/vfx_543_01.png",
+        "./assets/vfx/vfx_543_02.png",
+        "./assets/vfx/vfx_543_03.png",
+        "./assets/vfx/vfx_543_04.png",
+        "./assets/vfx/vfx_543_05.png",
+        "./assets/vfx/vfx_543_06.png",
+        "./assets/vfx/vfx_543_07.png",
+        "./assets/vfx/vfx_543_08.png",
+        "./assets/vfx/vfx_543_09.png",
+        "./assets/vfx/vfx_543_10.png",
+        "./assets/vfx/vfx_543_11.png",
+        "./assets/vfx/vfx_543_12.png",
+        "./assets/vfx/vfx_543_13.png",
+        "./assets/vfx/vfx_543_14.png"
+      ]
+    },
+    "113": {
+      "category": "gold_holy",
+      "rgb": [
+        238,
+        184,
+        98
+      ],
+      "width": 124,
+      "height": 154,
+      "frames": [
+        "./assets/vfx/vfx_113_01.png",
+        "./assets/vfx/vfx_113_02.png",
+        "./assets/vfx/vfx_113_03.png",
+        "./assets/vfx/vfx_113_04.png",
+        "./assets/vfx/vfx_113_05.png",
+        "./assets/vfx/vfx_113_06.png",
+        "./assets/vfx/vfx_113_07.png",
+        "./assets/vfx/vfx_113_08.png",
+        "./assets/vfx/vfx_113_09.png",
+        "./assets/vfx/vfx_113_10.png",
+        "./assets/vfx/vfx_113_11.png",
+        "./assets/vfx/vfx_113_12.png",
+        "./assets/vfx/vfx_113_13.png",
+        "./assets/vfx/vfx_113_14.png"
+      ]
+    },
+    "94": {
+      "category": "gold_holy",
+      "rgb": [
+        194,
+        156,
+        104
+      ],
+      "width": 124,
+      "height": 119,
+      "frames": [
+        "./assets/vfx/vfx_94_01.png",
+        "./assets/vfx/vfx_94_02.png",
+        "./assets/vfx/vfx_94_03.png",
+        "./assets/vfx/vfx_94_04.png",
+        "./assets/vfx/vfx_94_05.png",
+        "./assets/vfx/vfx_94_06.png",
+        "./assets/vfx/vfx_94_07.png",
+        "./assets/vfx/vfx_94_08.png",
+        "./assets/vfx/vfx_94_09.png",
+        "./assets/vfx/vfx_94_10.png",
+        "./assets/vfx/vfx_94_11.png",
+        "./assets/vfx/vfx_94_12.png"
+      ]
+    },
+    "2003": {
+      "category": "gold_holy",
+      "rgb": [
+        254,
+        198,
+        58
+      ],
+      "width": 112,
+      "height": 110,
+      "frames": [
+        "./assets/vfx/vfx_2003_01.png",
+        "./assets/vfx/vfx_2003_02.png",
+        "./assets/vfx/vfx_2003_03.png",
+        "./assets/vfx/vfx_2003_04.png",
+        "./assets/vfx/vfx_2003_05.png",
+        "./assets/vfx/vfx_2003_06.png",
+        "./assets/vfx/vfx_2003_07.png",
+        "./assets/vfx/vfx_2003_08.png",
+        "./assets/vfx/vfx_2003_09.png",
+        "./assets/vfx/vfx_2003_10.png",
+        "./assets/vfx/vfx_2003_11.png",
+        "./assets/vfx/vfx_2003_12.png"
+      ]
+    },
+    "542": {
+      "category": "poison_heal_green",
+      "rgb": [
+        158,
+        229,
+        100
+      ],
+      "width": 133,
+      "height": 130,
+      "frames": [
+        "./assets/vfx/vfx_542_01.png",
+        "./assets/vfx/vfx_542_02.png",
+        "./assets/vfx/vfx_542_03.png",
+        "./assets/vfx/vfx_542_04.png",
+        "./assets/vfx/vfx_542_05.png",
+        "./assets/vfx/vfx_542_06.png",
+        "./assets/vfx/vfx_542_07.png",
+        "./assets/vfx/vfx_542_08.png",
+        "./assets/vfx/vfx_542_09.png",
+        "./assets/vfx/vfx_542_10.png",
+        "./assets/vfx/vfx_542_11.png",
+        "./assets/vfx/vfx_542_12.png",
+        "./assets/vfx/vfx_542_13.png"
+      ]
+    },
+    "12": {
+      "category": "poison_heal_green",
+      "rgb": [
+        164,
+        201,
+        31
+      ],
+      "width": 119,
+      "height": 144,
+      "frames": [
+        "./assets/vfx/vfx_12_01.png",
+        "./assets/vfx/vfx_12_02.png",
+        "./assets/vfx/vfx_12_03.png",
+        "./assets/vfx/vfx_12_04.png",
+        "./assets/vfx/vfx_12_05.png",
+        "./assets/vfx/vfx_12_06.png",
+        "./assets/vfx/vfx_12_07.png",
+        "./assets/vfx/vfx_12_08.png",
+        "./assets/vfx/vfx_12_09.png",
+        "./assets/vfx/vfx_12_10.png",
+        "./assets/vfx/vfx_12_11.png",
+        "./assets/vfx/vfx_12_12.png",
+        "./assets/vfx/vfx_12_13.png",
+        "./assets/vfx/vfx_12_14.png"
+      ]
+    },
+    "778": {
+      "category": "poison_heal_green",
+      "rgb": [
+        196,
+        255,
+        0
+      ],
+      "width": 113,
+      "height": 128,
+      "frames": [
+        "./assets/vfx/vfx_778_01.png",
+        "./assets/vfx/vfx_778_02.png",
+        "./assets/vfx/vfx_778_03.png",
+        "./assets/vfx/vfx_778_04.png",
+        "./assets/vfx/vfx_778_05.png",
+        "./assets/vfx/vfx_778_06.png",
+        "./assets/vfx/vfx_778_07.png",
+        "./assets/vfx/vfx_778_08.png",
+        "./assets/vfx/vfx_778_09.png",
+        "./assets/vfx/vfx_778_10.png",
+        "./assets/vfx/vfx_778_11.png",
+        "./assets/vfx/vfx_778_12.png",
+        "./assets/vfx/vfx_778_13.png"
+      ]
+    },
+    "447": {
+      "category": "poison_heal_green",
+      "rgb": [
+        75,
+        254,
+        209
+      ],
+      "width": 106,
+      "height": 165,
+      "frames": [
+        "./assets/vfx/vfx_447_01.png",
+        "./assets/vfx/vfx_447_02.png",
+        "./assets/vfx/vfx_447_03.png",
+        "./assets/vfx/vfx_447_04.png",
+        "./assets/vfx/vfx_447_05.png",
+        "./assets/vfx/vfx_447_06.png",
+        "./assets/vfx/vfx_447_07.png",
+        "./assets/vfx/vfx_447_08.png",
+        "./assets/vfx/vfx_447_09.png",
+        "./assets/vfx/vfx_447_10.png",
+        "./assets/vfx/vfx_447_11.png",
+        "./assets/vfx/vfx_447_12.png"
+      ]
+    }
+  }
+}

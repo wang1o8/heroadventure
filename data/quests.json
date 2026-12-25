@@ -1,0 +1,38 @@
+[
+  {
+    "id": "q_meet_lysusu",
+    "title": "Dừng chân Đại Lương",
+    "desc": "Tìm gặp và trò chuyện với Lạc Thiên Tuyết (Thần Bộ Môn) tại Đại Lương Thành.",
+    "condition": { "type": "talk_npc", "targetId": "npc_ly_su_su" },
+    "rewardExp": 80,
+    "rewardSilver": 60,
+    "rewardItemId": "pill_heal_s"
+  },
+  {
+    "id": "q_bandit_ambush",
+    "title": "Trừ hại Rừng Trúc",
+    "desc": "Vào Đấu trường (phím B) và giành chiến thắng trận Sơn Tặc Rừng Trúc.",
+    "condition": { "type": "win_encounter", "targetId": "bandit_ambush" },
+    "rewardExp": 140,
+    "rewardSilver": 120,
+    "rewardItemId": "arm_iron"
+  },
+  {
+    "id": "q_shadow_assassins",
+    "title": "Phá giải ám sát",
+    "desc": "Đánh bại Hắc Y Sát Thủ trong hẻm Đại Lương.",
+    "condition": { "type": "win_encounter", "targetId": "shadow_assassins" },
+    "rewardExp": 200,
+    "rewardSilver": 160,
+    "rewardItemId": "acc_jade"
+  },
+  {
+    "id": "q_duel_master",
+    "title": "Luận kiếm đỉnh cao",
+    "desc": "So tài và chiến thắng Vân Kiếm Thu trong trận Luận Kiếm.",
+    "condition": { "type": "win_encounter", "targetId": "sword_master_duel" },
+    "rewardExp": 320,
+    "rewardSilver": 280,
+    "rewardItemId": "wpn_yitian"
+  }
+]
