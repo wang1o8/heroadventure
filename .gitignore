@@ -4,4 +4,7 @@ dist/
 /*.png
 skin-names.json
 hud-tree.txt
+__pycache__/
+*.pyc
+
 
