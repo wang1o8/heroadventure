@@ -333,17 +333,35 @@ def main() -> None:
     print(f"[OK] systems/sicbo.json -> {len(sicbo_tables)} tables, {len(sicbo_consts)} constants")
 
     # 3. riddles.json (SolveRiddlesConfig.json 279 riddles)
+    RIDDLE_GROUP_VI = {
+        "中文测试题库": "test_bank",
+        **{f"院试{i}": f"Viện Thí · Kỳ {i}" for i in range(1, 11)},
+        **{f"乡试{i}": f"Hương Thí · Kỳ {i}" for i in range(1, 11)},
+        **{f"会试{i}": f"Hội Thí · Kỳ {i}" for i in range(1, 11)},
+        "儒圣馆文人闹事": "Nho Thánh Quán · Văn Nhân Đối Đáp",
+        "儒圣馆看门对对子": "Nho Thánh Quán · Đối Câu Vào Cổng",
+        "儒圣馆答疑解惑": "Nho Thánh Quán · Giải Đáp Nghi Hoặc",
+        "哑巴老太太猜字": "Lão Bà Câm Đoán Chữ",
+        "太学馆对对子": "Thái Học Quán · Đối Câu",
+        "端午节太白楼": "Tết Đoan Ngọ · Thái Bạch Lâu",
+        "端午节忘忧楼": "Tết Đoan Ngọ · Vong Ưu Lâu",
+        "端午节繁华似锦楼": "Tết Đoan Ngọ · Phồn Hoa Tự Cẩm Lâu",
+        "蔡攸之吟诗作对": "Thái Du Chi · Ngâm Thơ Đối Câu",
+        "隆中书院老学究": "Long Trung Thư Viện · Lão Học Cứu",
+    }
     rid_raw = decode_rich("SolveRiddlesConfig")
     riddles = []
-    for it in rid_raw.get("__items", []):
+    for idx_r, it in enumerate(rid_raw.get("__items", [])):
         v = it.get("$v") or {}
         uname = str(v.get("UName", "") or it.get("$k", ""))
         talk_key = str(v.get("Talk", "") or uname)
+        raw_group = str(v.get("GroupName", "") or "")
+        group_vi = RIDDLE_GROUP_VI.get(raw_group, raw_group)
         sels = [clean_vi(loc.get(str(s), "")) or str(s) for s in extract_items(v.get("Selections"))]
         riddles.append({
-            "id": uname,
+            "id": f"riddle_{idx_r + 1}_{v.get('Uid', idx_r)}",
             "uid": int(v.get("Uid", 0) or 0),
-            "group": str(v.get("GroupName", "") or ""),
+            "group": group_vi,
             "npcId": int(v.get("NpcID", 0) or 0),
             "question": clean_vi(loc.get(talk_key, "")) or talk_key,
             "options": sels,
@@ -401,30 +419,54 @@ def main() -> None:
     print(f"[OK] systems/mining.json -> {len(mining_nodes)} nodes, {len(mining_batches)} batches, {len(mining_exp)} exp tiers")
 
     # 5. pagoda.json + overworld_regions.json map 600 update
+    def norm_pagoda_key(s: str) -> str:
+        s = s.strip()
+        m = re.match(r"^通天塔(\d+)层战斗(\d+)$", s)
+        if m:
+            return f"pagoda_floor_{m.group(1)}_{m.group(2)}"
+        m = re.match(r"^通天塔Boss(\d+)$", s)
+        if m:
+            return f"pagoda_boss_{m.group(1)}"
+        m = re.match(r"^通天塔普通怪(\d+)$", s)
+        if m:
+            return f"pagoda_mob_{m.group(1)}"
+        m = re.match(r"^通天塔己方(\d+)$", s)
+        if m:
+            return f"pagoda_self_{m.group(1)}"
+        m = re.match(r"^通天塔敌方(\d+)$", s)
+        if m:
+            return f"pagoda_enemy_{m.group(1)}"
+        return s
+
     pagoda_raw = {k: v for k, v in ge_map.items() if k.startswith("Pagoda")}
     pagoda_buffs = {}
     for k, v in loc.items():
         if k.startswith("PagodaBuff_"):
-            bkey = k[len("PagodaBuff_"):]
+            bkey = norm_pagoda_key(k[len("PagodaBuff_"):])
             pagoda_buffs[bkey] = clean_vi(v)
+    pagoda_norm_consts = {
+        k: (",".join(norm_pagoda_key(seg) for seg in v.split(",")) if k in ("PagodaStageBattle0", "PagodaStageBattle1", "PagodaStageBattle2", "PagodaEntouragePot") else
+            ",".join("|".join([p if i == 0 else norm_pagoda_key(p) for i, p in enumerate(seg.split("|"))]) for seg in v.split(",")) if k == "PagodaBossPot" else v)
+        for k, v in pagoda_raw.items()
+    }
     pagoda_payload = {
         "mapId": "600",
         "name": "Thông Thiên Tháp",
         "shopNpcId": int(pagoda_raw.get("PagodaShopNpcID", "10111") or 10111),
         "stageBattles": {
-            "floor5": [x.strip() for x in pagoda_raw.get("PagodaStageBattle0", "").split(",") if x.strip()],
-            "floor1267": [x.strip() for x in pagoda_raw.get("PagodaStageBattle1", "").split(",") if x.strip()],
-            "floor3489": [x.strip() for x in pagoda_raw.get("PagodaStageBattle2", "").split(",") if x.strip()],
+            "floor5": [norm_pagoda_key(x) for x in pagoda_raw.get("PagodaStageBattle0", "").split(",") if x.strip()],
+            "floor1267": [norm_pagoda_key(x) for x in pagoda_raw.get("PagodaStageBattle1", "").split(",") if x.strip()],
+            "floor3489": [norm_pagoda_key(x) for x in pagoda_raw.get("PagodaStageBattle2", "").split(",") if x.strip()],
         },
         "bossPot": [
             {
                 "minFloor": int(seg.split("|")[0]),
-                "bosses": [b for b in seg.split("|")[1:] if b],
+                "bosses": [norm_pagoda_key(b) for b in seg.split("|")[1:] if b],
             }
             for seg in pagoda_raw.get("PagodaBossPot", "").split(",")
             if "|" in seg
         ],
-        "entouragePot": [x.strip() for x in pagoda_raw.get("PagodaEntouragePot", "").split(",") if x.strip()],
+        "entouragePot": [norm_pagoda_key(x) for x in pagoda_raw.get("PagodaEntouragePot", "").split(",") if x.strip()],
         "bossBuffPot": [int(x) for x in pagoda_raw.get("PagodaBossBuffPot", "").split(",") if x.strip().isdigit()],
         "playerBuffsSelf": [int(x) for x in pagoda_raw.get("PagodaPlayerBuffToSelf", "").split(",") if x.strip().isdigit()],
         "playerBuffsEnemy": [int(x) for x in pagoda_raw.get("PagodaPlayerBuffToNpc", "").split(",") if x.strip().isdigit()],
@@ -438,7 +480,7 @@ def main() -> None:
             "defaultScore": int(pagoda_raw.get("PagodaDefaultScore", "-100") or -100),
             "prizeBuffNum": int(pagoda_raw.get("PagodaPrizeBuffNum", "3") or 3),
         },
-        "constants": pagoda_raw,
+        "constants": pagoda_norm_consts,
     }
     save_json(SYS_DIR / "pagoda.json", pagoda_payload)
     print(f"[OK] systems/pagoda.json -> {len(pagoda_raw)} Pagoda* keys, {len(pagoda_buffs)} buff locs")
@@ -497,13 +539,25 @@ def main() -> None:
             "reqRelation": str(v.get("RespectOrRelation", "") or ""),
             "isPersonal": bool(v.get("IsPersonal", False)),
         })
+    FAME_ID_MAP = {
+        "死敌": "archenemy",
+        "仇恨": "hostile",
+        "敌视": "unfriendly",
+        "冷淡": "cold",
+        "中立": "neutral",
+        "友善": "friendly",
+        "信赖": "trusted",
+        "钦佩": "admired",
+        "敬仰": "revered",
+        "崇拜": "worshipped",
+    }
     ffd_raw = decode_rich("FactionFameData")
     fame_levels = []
     for it in ffd_raw.get("__items", []):
         v = it.get("$v") or {}
         uname = str(v.get("UName", "") or it.get("$k", ""))
         fame_levels.append({
-            "id": uname,
+            "id": FAME_ID_MAP.get(uname, uname),
             "name": clean_vi(loc.get(f"FactionFame_{uname}", "")) or uname,
             "min": int(v.get("Min", 0) or 0),
             "max": int(v.get("Max", 0) or 0),
@@ -737,26 +791,36 @@ def main() -> None:
     print(f"[OK] systems/fief_extended.json -> {len(fief_buildings)} buildings, {len(fief_levels)} levels, {len(fief_helpers)} helpers, {len(fief_prizes)} prizes")
 
     # 12. tailor_and_forge.json (NewRecipeData, ItemForgeData, ItemForgeEffectData)
+    RECIPE_GROUP_KEY_MAP = {
+        "能力_制造_兵器": "weapon_craft",
+        "能力_制造_护甲": "armor_craft",
+        "能力_制造_食物": "food_craft",
+        "能力_制造_丹药": "alchemy_craft",
+        "能力_制造_合成": "synthesis_craft",
+    }
     nrd_raw = decode_rich("NewRecipeData")
     recipe_groups = {}
     for it in nrd_raw.get("__items", []):
         gk = str(it.get("$k", ""))
+        mapped_gk = RECIPE_GROUP_KEY_MAP.get(gk, gk)
         arr = []
         for r in extract_items(it.get("$v")):
             if not isinstance(r, dict):
                 continue
             ruid = int(r.get("Uid", 0) or 0)
             runame = str(r.get("UName", "") or "")
+            vi_name = (item_by_uid.get(ruid, {}).get("name")) or clean_vi(loc.get(f"ItemName_{runame}", "")) or runame
+            raw_ab = str(r.get("NeedAbility", gk) or gk)
             arr.append({
                 "uid": ruid,
-                "id": runame,
-                "name": (item_by_uid.get(ruid, {}).get("name")) or clean_vi(loc.get(f"ItemName_{runame}", "")) or runame,
-                "ability": str(r.get("NeedAbility", gk) or gk),
+                "id": f"recipe_{ruid}" if ruid else vi_name,
+                "name": vi_name,
+                "ability": RECIPE_GROUP_KEY_MAP.get(raw_ab, raw_ab),
                 "abilityLv": int(r.get("NeedAbilityLv", 0) or 0),
-                "recipeItems": [str(x) for x in extract_items(r.get("RecipeData")) if x],
+                "recipeItems": [clean_vi(loc.get(f"ItemName_{x}", "")) or str(x) for x in extract_items(r.get("RecipeData")) if x],
                 "materials": extract_kv(r.get("NeedGoods")) or extract_kv(r.get("Materials")),
             })
-        recipe_groups[gk] = arr
+        recipe_groups[mapped_gk] = arr
     ifd_raw = decode_rich("ItemForgeData")
     forge_items = []
     for it in ifd_raw.get("__items", []):
@@ -791,10 +855,12 @@ def main() -> None:
     )
     print(f"[OK] systems/tailor_and_forge.json -> {sum(len(v) for v in recipe_groups.values())} recipes, {len(forge_items)} forgeItems, {len(forge_effects)} forgeEffects")
 
-    # 13. tutorial.json + 55 unique PNG sprites from tutorial_assets_all.bundle
+    # 13. tutorial.json + 55 unique Vietnamese PNG sprites (*_vi.png from Texture2D)
+    import shutil
     env_tut = UnityPy.load(str(ROOT / "StoryAndVideo" / "tutorial_assets_all.bundle"))
     tut_sprites: list[str] = []
     seen_tut: set[str] = set()
+    tex_dir = ROOT / "Texture2D"
     for o in env_tut.objects:
         if o.type.name != "Sprite":
             continue
@@ -805,7 +871,10 @@ def main() -> None:
         seen_tut.add(name)
         tut_sprites.append(name)
         dst = TUT_DIR / f"{name}.png"
-        if not dst.exists():
+        vi_src = tex_dir / f"{name}_vi.png"
+        if vi_src.exists():
+            shutil.copy2(vi_src, dst)
+        elif not dst.exists():
             sp.image.save(dst)
     tut_sprites.sort()
 
@@ -853,7 +922,7 @@ def main() -> None:
         title, desc = TUT_TITLES.get(base, (f"Hướng dẫn: {sp_name}", "Hướng dẫn gameplay Đại Hiệp Lập Chí Truyện."))
         tutorial_entries.append({
             "id": sp_name,
-            "group": base,
+            "group": title,
             "title": title,
             "desc": desc,
             "image": f"./assets/ui/tutorial/{sp_name}.png",
@@ -961,7 +1030,7 @@ def main() -> None:
         bounties_out.append({
             "id": f"bounty_{uid}",
             "uid": uid,
-            "rawKey": uname,
+            "rawKey": f"{rank} · {'Truy nã' if is_battle else 'Thu thập'} · #{uid}",
             "rank": rank,
             "rarity": rar,
             "title": title,
@@ -984,7 +1053,7 @@ def main() -> None:
             "targetCount": target_count,
             "targetItems": target_items,
             "favTag": fav_tag_vi,
-            "rawFavTag": fav_tag_raw,
+            "rawFavTag": fav_tag_vi,
         })
     save_json(DATA_DIR / "bounties_full.json", bounties_out)
     print(f"[OK] bounties_full.json -> {len(bounties_out)} authentic tasks (0 stub Chinese tags)")

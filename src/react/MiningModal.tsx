@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MiningManager,
   loadMiningDataset,
@@ -31,8 +31,11 @@ export function MiningModal({
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
   const [cursor, setCursor] = useState(0.5);
   const [runningBar, setRunningBar] = useState(true);
-  const [status, setStatus] = useState<string>('Canh kim chỉ vào vùng Vàng Tâm Điểm rồi bấm Đập Mỏ!');
+  const [swinging, setSwinging] = useState(false);
+  const [lastQuality, setLastQuality] = useState<'perfect' | 'good' | 'miss' | null>(null);
+  const [status, setStatus] = useState<string>('Canh kim chỉ vào tâm mạch Vàng rồi bấm Giáng Cuốc [Space]!');
   const [batchCount, setBatchCount] = useState(3);
+  const [, setTick] = useState(0);
   const dirRef = useRef(1);
 
   useEffect(() => {
@@ -46,6 +49,7 @@ export function MiningModal({
         const startNode = mgr.startInteractiveNode(initialNodeId ?? ds.nodes[0]?.id);
         if (startNode) setSelectedNodeId(startNode.id);
         if (ds.batches[0]) setSelectedBatchId(ds.batches[0].id);
+        setTick((t) => t + 1);
       })
       .catch((err) => {
         if (alive) setStatus(String(err));
@@ -57,9 +61,10 @@ export function MiningModal({
 
   useEffect(() => {
     if (!runningBar || tab !== 'interactive') return;
+    const speed = 0.032 - Math.min(0.01, skillLevel * 0.0015);
     const id = window.setInterval(() => {
       setCursor((prev) => {
-        let next = prev + dirRef.current * 0.032;
+        let next = prev + dirRef.current * speed;
         if (next >= 1) {
           next = 1;
           dirRef.current = -1;
@@ -71,21 +76,41 @@ export function MiningModal({
       });
     }, 30);
     return () => window.clearInterval(id);
-  }, [runningBar, tab]);
+  }, [runningBar, tab, skillLevel]);
 
-  const handleStrike = () => {
+  const handleStrike = useCallback(() => {
+    setSwinging(true);
+    window.setTimeout(() => setSwinging(false), 180);
+
     const res = mgr.strike(cursor, { skillLevel, staminaAvailable: stamina });
     if (res.staminaSpent > 0) {
       onConsumeStamina(res.staminaSpent);
     }
-    for (const y of res.yields) {
-      onGrantYield(y.itemId, y.qty, res.xpGained);
-    }
+    res.yields.forEach((y, idx) => {
+      onGrantYield(y.itemId, y.qty, idx === 0 ? res.xpGained : 0);
+    });
     if (res.yields.length === 0 && res.xpGained > 0) {
       onGrantYield('', 0, res.xpGained);
     }
+    setLastQuality(res.quality);
     setStatus(res.message);
-  };
+    setTick((t) => t + 1);
+  }, [mgr, cursor, skillLevel, stamina, onConsumeStamina, onGrantYield]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.code === 'Space' && tab === 'interactive') {
+        e.preventDefault();
+        handleStrike();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleStrike, onClose, tab]);
 
   const handleBatch = () => {
     const batch = batches.find((b) => b.id === selectedBatchId) ?? batches[0];
@@ -97,10 +122,14 @@ export function MiningModal({
     }
     onConsumeStamina(needStamina);
     const res = mgr.batchHarvest(batch, batchCount, skillLevel);
-    for (const y of res.yields) {
-      onGrantYield(y.itemId, y.qty, res.lifeSkillXpGained);
+    res.yields.forEach((y, idx) => {
+      onGrantYield(y.itemId, y.qty, idx === 0 ? res.lifeSkillXpGained : 0);
+    });
+    if (res.yields.length === 0 && res.lifeSkillXpGained > 0) {
+      onGrantYield('', 0, res.lifeSkillXpGained);
     }
     setStatus(res.message);
+    setTick((t) => t + 1);
   };
 
   return (
@@ -110,7 +139,7 @@ export function MiningModal({
           <div>
             <h2>⛏ Khai Khoáng &amp; Thu Thập Tài Nguyên</h2>
             <p className="modal-sub">
-              Kỹ năng Khai khoáng Lv.{skillLevel} · Thể lực: {stamina} · Độ bền công cụ: {mgr.toolDurability}/{mgr.maxToolDurability}
+              Kỹ năng Khai khoáng Lv.{skillLevel} · Thể lực: {stamina} · Độ bền cuốc: {mgr.toolDurability}/{mgr.maxToolDurability}
             </p>
           </div>
           <button type="button" className="btn btn-icon" onClick={onClose} aria-label="Đóng">×</button>
@@ -118,10 +147,10 @@ export function MiningModal({
 
         <div className="rel-tools" style={{ marginBottom: 12 }}>
           <button type="button" className={`btn ${tab === 'interactive' ? 'active' : ''}`} onClick={() => setTab('interactive')}>
-            ⛏ MiningUI (Canh nhịp điểm ngọt)
+            ⛏ Khai Khoáng Canh Nhịp
           </button>
           <button type="button" className={`btn ${tab === 'batch' ? 'active' : ''}`} onClick={() => setTab('batch')}>
-            📦 MiningBatchUI (Khai thác hàng loạt · {batches.length} cụm)
+            📦 Khai Thác Hàng Loạt ({batches.length} cụm)
           </button>
         </div>
 
@@ -133,12 +162,13 @@ export function MiningModal({
 
         {tab === 'interactive' ? (
           <div className="r-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' }}>
               <select
                 value={selectedNodeId}
                 onChange={(e) => {
                   setSelectedNodeId(e.target.value);
                   mgr.startInteractiveNode(e.target.value);
+                  setTick((t) => t + 1);
                 }}
               >
                 {nodes.slice(0, 48).map((n) => (
@@ -147,17 +177,112 @@ export function MiningModal({
                   </option>
                 ))}
               </select>
-              <span className="pill">Tiến độ: {mgr.progress}% · Lượt còn: {mgr.remainingCharges}</span>
+              <span className="pill">Tiến độ mạch quặng: {mgr.progress}% · Lượt còn: {mgr.remainingCharges}</span>
             </div>
 
+            {/* Visual Rock Vein Arena with miningbg.png & miningToolBg.png */}
             <div
+              onClick={handleStrike}
+              role="button"
+              tabIndex={0}
+              aria-label="Mạch khoáng thạch — nhấn để giáng cuốc"
               style={{
                 position: 'relative',
-                height: 36,
+                height: 180,
+                borderRadius: 8,
+                overflow: 'hidden',
+                border: '1px solid #9c7a49',
+                marginBottom: 12,
+                cursor: 'pointer',
+                backgroundImage: 'url(./assets/ui/minigames/miningbg.png)',
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background: 'radial-gradient(circle, rgba(25,18,12,0.18), rgba(14,10,7,0.62))',
+                }}
+              />
+              <img
+                src="./assets/ui/minigames/miningToolBg.png"
+                alt="Cuốc khai khoáng"
+                style={{
+                  position: 'relative',
+                  zIndex: 1,
+                  height: 82,
+                  objectFit: 'contain',
+                  transform: swinging ? 'rotate(-36deg) scale(1.12)' : 'rotate(8deg) scale(1)',
+                  transition: 'transform 0.14s ease',
+                  filter: lastQuality === 'perfect' ? 'drop-shadow(0 0 12px #ffd86b)' : 'drop-shadow(0 3px 6px rgba(0,0,0,0.75))',
+                }}
+              />
+              <span
+                style={{
+                  position: 'relative',
+                  zIndex: 1,
+                  marginTop: 8,
+                  padding: '3px 10px',
+                  borderRadius: 12,
+                  background: 'rgba(20, 14, 9, 0.72)',
+                  color: '#ffe8b5',
+                  fontSize: 12.5,
+                }}
+              >
+                {mgr.activeNode?.name ?? 'Mỏ khoáng'} · Nhấn vào mỏ đá hoặc bấm [Space] để giáng cuốc
+              </span>
+            </div>
+
+            {/* Authentic miningprogressbg + miningprogress bar */}
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                <span>Tiến độ tách quặng</span>
+                <span>{mgr.progress}%</span>
+              </div>
+              <div
+                style={{
+                  position: 'relative',
+                  height: 22,
+                  borderRadius: 4,
+                  overflow: 'hidden',
+                  backgroundImage: 'url(./assets/ui/minigames/miningprogressbg.png)',
+                  backgroundSize: '100% 100%',
+                  border: '1px solid #7d623b',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${mgr.progress}%`,
+                    height: '100%',
+                    backgroundImage: 'url(./assets/ui/minigames/miningprogress.png)',
+                    backgroundSize: 'cover',
+                    transition: 'width 0.16s ease',
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Sweet-Spot Gauge */}
+            <div
+              onClick={handleStrike}
+              role="button"
+              tabIndex={0}
+              aria-label="Thanh canh nhịp khai khoáng"
+              style={{
+                position: 'relative',
+                height: 38,
                 background: '#17120d',
                 border: '1px solid #8a6d43',
+                borderRadius: 6,
                 marginBottom: 14,
                 overflow: 'hidden',
+                cursor: 'pointer',
               }}
             >
               <div
@@ -177,7 +302,7 @@ export function MiningModal({
                   width: '20%',
                   top: 0,
                   bottom: 0,
-                  background: 'rgba(242, 208, 107, 0.45)',
+                  background: 'rgba(242, 208, 107, 0.48)',
                 }}
               />
               <div
@@ -186,7 +311,7 @@ export function MiningModal({
                   left: `${cursor * 100}%`,
                   top: 0,
                   bottom: 0,
-                  width: 6,
+                  width: 7,
                   transform: 'translateX(-50%)',
                   background: '#ffdf85',
                   boxShadow: '0 0 8px #ffdf85',
@@ -194,21 +319,29 @@ export function MiningModal({
               />
             </div>
 
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-accent" onClick={handleStrike}>
-                ⚒ Giáng Cuốc / Thu Thập
+                ⚒ Giáng Cuốc [Space]
               </button>
               <button type="button" className="btn" onClick={() => setRunningBar((v) => !v)}>
                 {runningBar ? '⏸ Tạm dừng thanh nhịp' : '▶ Tiếp tục thanh nhịp'}
               </button>
-              <button type="button" className="btn" onClick={() => { mgr.toolDurability = 100; setStatus('Đã mài sắc lại công cụ (100% độ bền).'); }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  mgr.toolDurability = 100;
+                  setStatus('Đã mài sắc lại công cụ (100% độ bền).');
+                  setTick((t) => t + 1);
+                }}
+              >
                 🔧 Sửa công cụ
               </button>
             </div>
           </div>
         ) : (
           <div className="r-box">
-            <h3>Thu Thập Hàng Loạt (MiningBatchData)</h3>
+            <h3>Thu Thập Hàng Loạt</h3>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
               <select value={selectedBatchId} onChange={(e) => setSelectedBatchId(e.target.value)}>
                 {batches.map((b) => (

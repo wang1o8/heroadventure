@@ -4,7 +4,7 @@ export interface StoryTimerRecord {
   deadlineDay: number;
   deadlineQuarter: number;
   limitValue: number;
-  unit: number; // 0 = quarter (刻), 1 = day (天), 2 = turn (回合)
+  unit: number; // 0 = quarter (khắc), 1 = day (ngày), 2 = turn (lượt)
   note?: boolean;
 }
 
@@ -13,6 +13,7 @@ export interface ScenarioVMSnapshot {
   tagNums: Record<string, number>;
   endings: string[];
   activeTimers: StoryTimerRecord[];
+  suspendedNodes?: Record<string, string[]>;
 }
 
 /**
@@ -31,6 +32,7 @@ export class ScenarioVM {
   tagNums = new Map<string, number>();
   endings = new Set<string>();
   activeTimers = new Map<string, StoryTimerRecord>();
+  suspendedNodes = new Map<string, string[]>();
 
   /** @deprecated Temporary no-op shim for main.ts until M6 removes legacy chapter loading. */
   setChapters(_chapters: unknown[]): void {
@@ -81,7 +83,7 @@ export class ScenarioVM {
 
   /**
    * Register a TimeLimitNode deadline in days + quarters (96 quarters/day).
-   * unit: 0 = quarter (刻), 1 = day (天), 2 = turn (treated as 4 quarters per turn).
+   * unit: 0 = quarter (khắc), 1 = day (ngày), 2 = turn (treated as 4 quarters per turn).
    */
   registerTimer(
     storyId: string,
@@ -132,6 +134,32 @@ export class ScenarioVM {
     return expired;
   }
 
+  setSuspendedNodes(storyId: string, nodeIds: string[]): void {
+    if (!storyId) return;
+    const clean = [...new Set(nodeIds.filter(Boolean))];
+    if (clean.length === 0) {
+      this.suspendedNodes.delete(storyId);
+    } else {
+      this.suspendedNodes.set(storyId, clean);
+    }
+  }
+
+  getSuspendedNodes(storyId: string): string[] {
+    return this.suspendedNodes.get(storyId) ?? [];
+  }
+
+  clearSuspendedNodes(storyId: string): boolean {
+    return this.suspendedNodes.delete(storyId);
+  }
+
+  getAllSuspendedNodes(): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const [sid, nids] of this.suspendedNodes.entries()) {
+      if (nids.length > 0) out[sid] = [...nids];
+    }
+    return out;
+  }
+
   serialize(): ScenarioVMSnapshot {
     const tagNumsObj: Record<string, number> = {};
     for (const [k, v] of this.tagNums.entries()) {
@@ -142,6 +170,7 @@ export class ScenarioVM {
       tagNums: tagNumsObj,
       endings: [...this.endings],
       activeTimers: [...this.activeTimers.values()],
+      suspendedNodes: this.getAllSuspendedNodes(),
     };
   }
 
@@ -166,6 +195,13 @@ export class ScenarioVM {
         this.activeTimers.set(t.storyId, { ...t });
       }
     }
+    if (data.suspendedNodes) {
+      for (const [sid, nids] of Object.entries(data.suspendedNodes)) {
+        if (sid && Array.isArray(nids) && nids.length > 0) {
+          this.setSuspendedNodes(sid, nids);
+        }
+      }
+    }
   }
 
   reset(): void {
@@ -173,5 +209,6 @@ export class ScenarioVM {
     this.tagNums.clear();
     this.endings.clear();
     this.activeTimers.clear();
+    this.suspendedNodes.clear();
   }
 }

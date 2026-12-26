@@ -16,12 +16,17 @@ interface JournalModalProps {
   isQuestReady: (q: QuestDef) => boolean;
   isQuestClaimed: (id: string) => boolean;
   getItemName: (id: string) => string | undefined;
-  locate: (id: string) => string | undefined;
+  /** @deprecated Unused; kept optional until GameShell call site cleanup */
+  locate?: (id: string) => string | undefined;
   onClaimQuest: (id: string) => void;
-  onCompleteBounty: (b: BountyDef) => void;
-  onTravel: (mapId: string) => void;
-  onStartBattle: (encounterId: string) => void;
-  onPlayStoryGraph: (storyId: string) => void;
+  /** @deprecated Unused; kept optional until GameShell call site cleanup */
+  onCompleteBounty?: (b: BountyDef) => void;
+  /** @deprecated Unused; kept optional until GameShell call site cleanup */
+  onTravel?: (mapId: string) => void;
+  /** @deprecated Unused; kept optional until GameShell call site cleanup */
+  onStartBattle?: (encounterId: string) => void;
+  /** @deprecated Unused; kept optional until GameShell call site cleanup */
+  onPlayStoryGraph?: (storyId: string) => void;
   onPlayVideo: (video: VideoCutsceneDef) => void;
   onClose: () => void;
 }
@@ -41,10 +46,6 @@ export function JournalModal({
   isQuestClaimed,
   getItemName,
   onClaimQuest,
-  onCompleteBounty,
-  onTravel,
-  onStartBattle,
-  onPlayStoryGraph,
   onPlayVideo,
   onClose,
 }: JournalModalProps) {
@@ -58,7 +59,7 @@ export function JournalModal({
     [storyEngine, selectedCategoryId],
   );
   const [selectedChapterId, setSelectedChapterId] = useState<string>(
-    categoryChapters[0]?.id ?? '主线',
+    categoryChapters[0]?.id ?? 'main_court',
   );
 
   const [selectedQuestId, setSelectedQuestId] = useState(quests[0]?.id ?? '');
@@ -219,18 +220,10 @@ export function JournalModal({
                       </div>
                     ))}
                   {mapEvents.filter((e) => !e.done && e.id !== primaryGoal.storyId).slice(0, 8).map((ev) => (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      className="orig-book-row"
-                      onClick={() => {
-                        onClose();
-                        onPlayStoryGraph(ev.id);
-                      }}
-                    >
+                    <div key={ev.id} className="orig-book-row">
                       <strong>📍 {ev.title}</strong>
-                      <small>{ev.groupName} · Sự kiện tại cảnh này</small>
-                    </button>
+                      <small>{ev.groupName} · Gặp trực tiếp NPC/vật thể tại cảnh</small>
+                    </div>
                   ))}
                 </>
               )}
@@ -402,18 +395,9 @@ export function JournalModal({
                                     : ' · Chưa mở khóa'}
                             </div>
                           </div>
-                          {canPlay && (
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${done ? '' : 'btn-accent'}`}
-                              onClick={() => {
-                                onClose();
-                                onPlayStoryGraph(sid);
-                              }}
-                            >
-                              {done ? 'Xem lại' : '▶ Diễn hoạt'}
-                            </button>
-                          )}
+                          <span className="r-tag">
+                            {done ? '✓ Hoàn tất' : isNext ? '★ Kế tiếp' : isActive ? 'Đang mở' : '🔒 Khóa'}
+                          </span>
                         </div>
                       );
                     })}
@@ -429,23 +413,11 @@ export function JournalModal({
                   <div className="r-box" style={{ marginBottom: 12 }}>
                     <h3>Mục tiêu chính tuyến hiện tại</h3>
                     <p className="orig-story-summary" style={{ marginBottom: 10 }}>{primaryGoal.hint}</p>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        className="btn btn-accent"
-                        onClick={() => {
-                          onClose();
-                          if (primaryGoal.mapId && primaryGoal.mapId !== currentMapId) {
-                            onTravel(primaryGoal.mapId);
-                          } else {
-                            onPlayStoryGraph(primaryGoal.storyId);
-                          }
-                        }}
-                      >
-                        {primaryGoal.mapId && primaryGoal.mapId !== currentMapId
-                          ? `→ Đi tới cảnh #${primaryGoal.mapId}`
-                          : '▶ Diễn hoạt sự kiện chính tuyến'}
-                      </button>
-                    </div>
+                    <p className="r-muted" style={{ fontSize: 12.5 }}>
+                      {primaryGoal.mapId && primaryGoal.mapId !== currentMapId
+                        ? `📍 Hãy di chuyển tới cảnh #${primaryGoal.mapId} (đi bộ hoặc thuê xe ngựa tại Dịch Trạm) để gặp gỡ nhân vật liên quan.`
+                        : '📍 Bạn đang ở đúng khu vực — hãy tiến lại gần NPC hoặc vật thể mục tiêu trên bản đồ để tương tác.'}
+                    </p>
                   </div>
 
                   {storyEngine.journalLogs.length > 0 && (
@@ -472,17 +444,9 @@ export function JournalModal({
                           <div key={ev.id} className="r-row-card">
                             <div>
                               <strong>★ {ev.title}</strong>
-                              <div className="r-muted" style={{ fontSize: 12 }}>{ev.groupName}</div>
+                              <div className="r-muted" style={{ fontSize: 12 }}>{ev.groupName} · Tiến lại gần NPC/điểm kích hoạt trên bản đồ</div>
                             </div>
-                            <button
-                              className="btn btn-sm btn-accent"
-                              onClick={() => {
-                                onClose();
-                                onPlayStoryGraph(ev.id);
-                              }}
-                            >
-                              ▶ Diễn hoạt
-                            </button>
+                            <span className="r-tag">Tại cảnh</span>
                           </div>
                         ))}
                       </div>
@@ -584,15 +548,7 @@ export function JournalModal({
                             <code>{st.id}</code> · {st.groupName}
                           </div>
                         </div>
-                        <button
-                          className="btn btn-sm btn-accent"
-                          onClick={() => {
-                            onClose();
-                            onPlayStoryGraph(st.id);
-                          }}
-                        >
-                          ▶ Diễn hoạt
-                        </button>
+                        <span className="r-tag">{st.done ? 'Đã xong' : 'Chưa xong'}</span>
                       </div>
                     ))}
                   </div>
@@ -623,7 +579,7 @@ export function JournalModal({
                     </button>
                   ) : (
                     <p className="r-muted">
-                      Mục tiêu: {selectedQuest.condition.type === 'talk_npc' ? 'Trò chuyện cùng nhân vật liên quan.' : 'Đánh bại đối thủ trong Đấu trường (B).'}
+                      Mục tiêu: {selectedQuest.condition.type === 'talk_npc' ? 'Trò chuyện cùng nhân vật liên quan.' : 'Đánh bại đối thủ liên quan khi giao chiến trên bản đồ.'}
                     </p>
                   )}
                 </div>
@@ -650,27 +606,9 @@ export function JournalModal({
                   {completedBounties.has(selectedBounty.id) ? (
                     <span className="r-tag">✓ Đã hoàn thành treo thưởng này</span>
                   ) : (
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                      {selectedBounty.taskType === 'battle' ? (
-                        <button
-                          className="btn btn-crimson"
-                          onClick={() => {
-                            onCompleteBounty(selectedBounty);
-                            onClose();
-                            onStartBattle(selectedBounty.encounterId);
-                          }}
-                        >
-                          Nhận lệnh & Xuất chiến
-                        </button>
-                      ) : (
-                        <button
-                          className="btn btn-accent"
-                          onClick={() => onCompleteBounty(selectedBounty)}
-                        >
-                          Giao nộp nhiệm vụ
-                        </button>
-                      )}
-                    </div>
+                    <p className="r-muted">
+                      📜 Hãy tới Bảng Treo Thưởng tại Nha Môn để tiếp nhận, theo dõi tiến độ hoặc giao nộp ủy thác trực tiếp.
+                    </p>
                   )}
                 </div>
               </>

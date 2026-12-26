@@ -4,9 +4,9 @@ import type { NpcDef } from '../types';
 import { NpcCalendar, quarterLabel, slotAt } from '../world/npcCalendar';
 
 export interface RelationsCallbacks {
-  onVisitNpc: (npc: NpcDef) => void;
-  onGiftNpc: (npc: NpcDef) => void;
-  onToggleParty: (npc: NpcDef) => void;
+  onVisitNpc?: (npc: NpcDef) => void;
+  onGiftNpc?: (npc: NpcDef) => void;
+  onToggleParty?: (npc: NpcDef) => void;
   onBondNpc?: (npc: NpcDef) => void;
   onRestoreRelation?: (npc: NpcDef) => void;
   onOpenBondsModal?: () => void;
@@ -44,7 +44,7 @@ export class RelationsUI {
 
   constructor(
     private relations: RelationStore,
-    private callbacks: RelationsCallbacks,
+    _callbacks?: RelationsCallbacks,
   ) {
     document.getElementById('rel-close')!.onclick = () => this.close();
     this.overlay.onclick = (e) => {
@@ -145,6 +145,14 @@ export class RelationsUI {
       const inParty = party.has(n.id);
       const favor = this.relations.getFavor(n.id);
       const rank = this.relations.getRank(favor);
+      const locLabel = location(n.mapId);
+      const statusHint = this.relations.isHostile(n.id)
+        ? '⚔ Thù địch (gặp mặt để hòa giải)'
+        : inParty
+          ? '★ Đang đồng hành'
+          : Number(n.mapId) <= 0
+            ? 'Vắng mặt trên bản đồ'
+            : `Tại ${locLabel}`;
       card.innerHTML = `
         <img class="rel-avatar" loading="lazy" alt="">
         <div class="rel-info">
@@ -153,61 +161,19 @@ export class RelationsUI {
           <div class="favor-bar"><div class="favor-fill"></div></div>
           <div class="rel-foot">
             <span class="rel-met"></span>
-            <div class="rel-actions">
-              <button class="btn btn-sm rel-gift" title="Tặng quà (-10 Bạc, +12 Hảo cảm)">Tặng quà</button>
-              <button class="btn btn-sm rel-party"></button>
-              ${this.relations.isHostile(n.id) ? '<button class="btn btn-sm rel-restore" title="Tẩy oán / Hòa giải">Hòa giải</button>' : favor >= 40 ? '<button class="btn btn-sm rel-bond" title="Kết duyên / Kết bái">Kết duyên</button>' : ''}
-              <button class="btn btn-sm btn-accent rel-visit"></button>
-            </div>
+            <span class="r-muted" style="font-size:12px"></span>
           </div>
         </div>
       `;
       card.querySelector<HTMLImageElement>('img')!.src = getPortraitUrl(n.portraitId);
       card.querySelector('strong')!.textContent = n.name;
       card.querySelector('.rel-rank')!.textContent = `${rank.label} · ${favor}`;
-      card.querySelector('.rel-sub')!.textContent = inParty ? '★ Đang trong đội' : location(n.mapId);
+      card.querySelector('.rel-sub')!.textContent = inParty ? '★ Đang trong đội' : locLabel;
       const fill = card.querySelector<HTMLElement>('.favor-fill')!;
       fill.style.background = rank.color;
       fill.style.width = `${(favor + 100) / 2}%`;
       card.querySelector('.rel-met')!.textContent = this.relations.hasMet(n.id) ? 'Đã gặp' : 'Chưa gặp';
-
-      const giftBtn = card.querySelector<HTMLButtonElement>('.rel-gift')!;
-      giftBtn.onclick = () => {
-        this.callbacks.onGiftNpc(n);
-        this.render();
-      };
-
-      const partyBtn = card.querySelector<HTMLButtonElement>('.rel-party')!;
-      partyBtn.textContent = inParty ? 'Rời đội' : 'Mời đội';
-      partyBtn.disabled = !inParty && favor < 25;
-      partyBtn.title = !inParty && favor < 25 ? 'Cần Hảo cảm ≥ 25 để mời nhập đội' : '';
-      partyBtn.onclick = () => {
-        this.callbacks.onToggleParty(n);
-        this.render();
-      };
-
-      const visitBtn = card.querySelector<HTMLButtonElement>('.rel-visit')!;
-      visitBtn.disabled = Number(n.mapId) <= 0;
-      visitBtn.textContent = visitBtn.disabled ? 'Vắng mặt' : 'Tìm gặp';
-      visitBtn.onclick = () => {
-        this.close();
-        this.callbacks.onVisitNpc(n);
-      };
-
-      const restoreBtn = card.querySelector<HTMLButtonElement>('.rel-restore');
-      if (restoreBtn) {
-        restoreBtn.onclick = () => {
-          this.callbacks.onRestoreRelation?.(n);
-          this.render();
-        };
-      }
-      const bondBtn = card.querySelector<HTMLButtonElement>('.rel-bond');
-      if (bondBtn) {
-        bondBtn.onclick = () => {
-          this.close();
-          this.callbacks.onBondNpc?.(n);
-        };
-      }
+      card.querySelector<HTMLElement>('.rel-foot span:last-child')!.textContent = statusHint;
 
       const slots = n.uid ? this.calendar.data.slots[n.uid] : undefined;
       if (slots) {

@@ -48,6 +48,7 @@ export class WorldMapUI {
   private selectedLocId = '1100';
   private activeAreaMapId = '1100';
   private mode: MapMode = 'region';
+  private exitedViaGate = false;
 
   constructor(private readonly callbacks: WorldMapCallbacks) {
     this.overlay = document.getElementById('worldmap-overlay')!;
@@ -151,6 +152,7 @@ export class WorldMapUI {
 
   open(currentMapId: string, initialMode: MapMode = 'region'): void {
     this.currentMapId = currentMapId;
+    this.exitedViaGate = false;
     this.mode = initialMode;
     this.activeRegionId = this.findRegionForMap(currentMapId);
     const discovery = this.callbacks.getDiscovery();
@@ -169,6 +171,7 @@ export class WorldMapUI {
 
   openOverworld(regionId: string, exitedMapId: string): void {
     this.currentMapId = exitedMapId;
+    this.exitedViaGate = true;
     this.mode = 'region';
     this.activeRegionId = this.regions.some((r) => r.id === regionId) ? regionId : this.findRegionForMap(exitedMapId);
     const discovery = this.callbacks.getDiscovery();
@@ -280,16 +283,22 @@ export class WorldMapUI {
       node.style.left = `${loc.xPct}%`;
       node.style.top = `${loc.yPct}%`;
 
+      const canUseOverworldTravel =
+        this.exitedViaGate ||
+        /^100[0-7]$/.test(this.currentMapId) ||
+        (this.routes[this.currentMapId] ?? []).some((d) => /^100[0-7]$/.test(d[2]));
       const travelCost = !isCurrent && loc.playable
         ? (this.callbacks.getTravelCost?.(this.currentMapId, loc.mapId) ?? { hours: 1, stamina: 6 })
         : { hours: 0, stamina: 0 };
       const enterLabel = !loc.playable
         ? 'Chưa mở'
         : isCurrent
-          ? 'Tiến vào'
-          : travelCost.stamina > 0
-            ? `Tiến vào (-${travelCost.stamina} TL · ${travelCost.hours}h)`
-            : `Tiến vào (${travelCost.hours}h)`;
+          ? 'Đang ở đây'
+          : !canUseOverworldTravel
+            ? 'Ra ngoài trước'
+            : travelCost.stamina > 0
+              ? `Tiến vào (-${travelCost.stamina} TL · ${travelCost.hours}h)`
+              : `Tiến vào (${travelCost.hours}h)`;
 
       const iconSrc = `./assets/overworld/icons/${loc.iconType || 'IconType_1'}.png`;
       node.innerHTML = `
@@ -320,6 +329,21 @@ export class WorldMapUI {
       node.querySelector('.ow-enter-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         if (!loc.playable) return;
+        if (isCurrent) {
+          this.close();
+          return;
+        }
+        if (!canUseOverworldTravel) {
+          const exitDoors = (this.routes[this.currentMapId] ?? []).filter((d) => d[2] !== '0');
+          if (exitDoors.length > 0) {
+            const firstExit = exitDoors[0];
+            const exitName = this.mapsIndex.find((m) => m.id === firstExit[2])?.name ?? `Map ${firstExit[2]}`;
+            this.routeInfo.textContent = `🚪 Đang ở trong phòng (#${this.currentMapId}). Hãy đi ra cửa tới ${exitName} (mục "Cổng tại bản đồ hiện tại") trước khi lên đường tới ${loc.name}!`;
+          } else {
+            this.routeInfo.textContent = `🚪 Không thể khởi hành trực tiếp từ bên trong (#${this.currentMapId}). Hãy đi ra cổng thoát bên ngoài trước!`;
+          }
+          return;
+        }
         this.close();
         if (loc.mapId === '600') {
           if (this.callbacks.onOpenPagoda) this.callbacks.onOpenPagoda();
@@ -355,13 +379,15 @@ export class WorldMapUI {
     const colorBg = this.colorMinimaps[activeId];
     const bgSrc = hdBg || colorBg || this.thumbnails[activeId] || './assets/overworld/region_1000.png';
     const entry = this.mapsIndex.find((m) => m.id === activeId);
-    const isCurrentArea = activeId === this.currentMapId || activeId === owningCurrent;
-    const heroPos = activeId === this.currentMapId ? this.callbacks.getHeroNormalizedPos() : null;
+    const isLiterallyOnAreaMap = activeId === this.currentMapId;
+    const isInsideOwningRoom = !isLiterallyOnAreaMap && activeId === owningCurrent;
+    const heroPos = isLiterallyOnAreaMap ? this.callbacks.getHeroNormalizedPos() : null;
     const heroPortrait = getPortraitUrl(this.callbacks.getHeroPortrait());
 
     // Build clickable location pins: prefer exact Unity area pins, else synthesize from gateways
     const pins = areaDef?.pins ?? [];
-    const curDoors = this.routes[activeId] ?? [];
+    const currentMapDoors = this.routes[this.currentMapId] ?? [];
+    const areaDisplayName = (entry?.name ?? `Khu vực ${activeId}`).replace(/\s*\(\d+\)\s*$/, '');
 
     this.stageEl.innerHTML = `
       <div class="ow-region-bar" id="area-select-bar">
@@ -376,7 +402,7 @@ export class WorldMapUI {
       <div class="area-map-frame">
         <img class="area-map-img ${hdBg ? 'hd-colored' : ''}" src="${bgSrc}" alt="${entry?.name ?? activeId}" />
         ${colorBg && hdBg ? `<div class="area-color-inset" title="Ảnh màu toàn cảnh thực tế"><img src="${colorBg}" alt="" /><span>Bản màu thực cảnh</span></div>` : ''}
-        <div class="area-map-badge">${entry?.name ?? `Khu vực ${activeId}`} · ${pins.length} địa điểm</div>
+        <div class="area-map-badge" id="area-map-badge">${entry?.name ?? `Khu vực ${activeId}`} · ${pins.length} địa điểm</div>
         <div class="area-pins-layer" id="area-pins-layer"></div>
       </div>
     `;
@@ -395,6 +421,7 @@ export class WorldMapUI {
     });
 
     const layer = this.stageEl.querySelector('#area-pins-layer')!;
+    const badgeEl = this.stageEl.querySelector('#area-map-badge');
 
     // Render every named location pin on the colored area minimap (skipping locked secret rooms!)
     for (const pin of pins) {
@@ -408,34 +435,69 @@ export class WorldMapUI {
       btn.style.left = `${pin.xPct}%`;
       btn.style.top = `${pin.yPct}%`;
       btn.innerHTML = `<span class="area-pin-dot"></span><span class="area-pin-txt">${pin.label}</span>`;
-      btn.title = pin.targetMapId ? `Đi tới / Vào ${pin.label} (#${pin.targetMapId})` : pin.label;
+
+      const directDoorOnCurrent = isLiterallyOnAreaMap && pin.targetMapId
+        ? currentMapDoors.find((d) => d[2] === pin.targetMapId)
+        : undefined;
+      const overworldExitDoor = isLiterallyOnAreaMap && isGate
+        ? currentMapDoors.find((d) => /^100[0-7]$/.test(d[2]))
+        : undefined;
+
+      btn.title = directDoorOnCurrent || overworldExitDoor
+        ? `Đi bộ tới ${pin.label}`
+        : `${pin.label} (Xem chỉ dẫn địa điểm)`;
 
       btn.addEventListener('click', () => {
-        if (pin.targetMapId === '600') {
-          this.close();
-          if (this.callbacks.onOpenPagoda) this.callbacks.onOpenPagoda();
-          else this.callbacks.onTravel('600', activeId);
-          return;
-        }
-        if (pin.targetMapId && isCurrentArea) {
-          const matchingDoor = curDoors.find((d) => d[2] === pin.targetMapId);
-          if (matchingDoor) {
+        if (isLiterallyOnAreaMap) {
+          if (pin.targetMapId === '600') {
+            const pagodaDoor = currentMapDoors.find((d) => d[2] === '600');
+            if (pagodaDoor) {
+              this.close();
+              this.callbacks.onWalkToGate(pagodaDoor[0], pagodaDoor[1]);
+              return;
+            }
+          }
+          if (directDoorOnCurrent) {
             this.close();
-            this.callbacks.onWalkToGate(matchingDoor[0], matchingDoor[1]);
+            this.callbacks.onWalkToGate(directDoorOnCurrent[0], directDoorOnCurrent[1]);
             return;
           }
+          if (overworldExitDoor) {
+            this.close();
+            this.callbacks.onWalkToGate(overworldExitDoor[0], overworldExitDoor[1]);
+            return;
+          }
+          // Non-door landmark (e.g. Vườn rau, Chợ, Tâm Hồ) or unconnected pin: show guidance only, NEVER teleport
+          if (pin.targetMapId) this.renderPreview(pin.targetMapId);
+          const msg = `📍 ${pin.label}: Địa điểm nằm trong ${areaDisplayName} — hãy di chuyển tới vị trí đánh dấu trên bản đồ.`;
+          this.routeInfo.textContent = msg;
+          if (badgeEl) badgeEl.textContent = msg;
+          return;
         }
-        if (pin.targetMapId && this.mapsIndex.some((m) => m.id === pin.targetMapId)) {
-          this.close();
-          this.callbacks.onTravel(pin.targetMapId, activeId);
-        } else if (isGate) {
-          this.mode = 'region';
-          this.activeRegionId = this.findRegionForMap(activeId);
-          this.renderAll();
-        } else if (!isCurrentArea && this.mapsIndex.some((m) => m.id === activeId)) {
-          this.close();
-          this.callbacks.onTravel(activeId, this.currentMapId);
+
+        // Hero is inside an interior room (1301, 1104, etc.) or viewing a remote area minimap:
+        // NEVER teleport directly into buildings or across unconnected locations!
+        if (pin.targetMapId) this.renderPreview(pin.targetMapId);
+
+        let guideMsg: string;
+        if (pin.targetMapId && pin.targetMapId === this.currentMapId) {
+          guideMsg = `📍 Bạn đang đứng bên trong ${pin.label} (#${this.currentMapId}).`;
+        } else if (isInsideOwningRoom) {
+          const exitToHub = currentMapDoors.find((d) => d[2] === activeId);
+          if (exitToHub && isGate) {
+            this.close();
+            this.callbacks.onWalkToGate(exitToHub[0], exitToHub[1]);
+            return;
+          }
+          guideMsg = exitToHub
+            ? `🚪 Bạn đang ở trong phòng (#${this.currentMapId}). Hãy đi ra cửa về ${areaDisplayName} trước khi tới ${pin.label}.`
+            : `🚪 Bạn đang ở trong phòng (#${this.currentMapId}). Hãy quay lại ${areaDisplayName} qua cổng thoát trước khi tới ${pin.label}.`;
+        } else {
+          const curName = this.mapsIndex.find((m) => m.id === this.currentMapId)?.name ?? `#${this.currentMapId}`;
+          guideMsg = `🧭 Chỉ dẫn: ${pin.label} thuộc ${areaDisplayName}. Bạn đang ở ${curName} — hãy đi ra cổng thoát để tới ${areaDisplayName} trước.`;
         }
+        this.routeInfo.textContent = guideMsg;
+        if (badgeEl) badgeEl.textContent = guideMsg;
       });
 
       layer.appendChild(btn);

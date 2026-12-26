@@ -131,6 +131,14 @@ export function ShopModal({
                       <span className={`r-tag rar-badge-${tier}`}>{RARITY_NAMES[tier]}</span>
                     </div>
                     <p>{item.desc}</p>
+                    {Object.entries(item.bonus).some(([, v]) => Boolean(v)) && (
+                      <small style={{ color: '#9ee8b2', display: 'block', marginBottom: 4 }}>
+                        {Object.entries(item.bonus)
+                          .filter(([, v]) => Boolean(v))
+                          .map(([k, v]) => `+${v} ${k.toUpperCase()}`)
+                          .join(' · ')}
+                      </small>
+                    )}
                     <div className="orig-shop-foot">
                       <small>{item.price} Bạc</small>
                       <button
@@ -172,6 +180,14 @@ export function ShopModal({
                         <span className="r-tag">×{entry.qty}</span>
                       </div>
                       <p>{item.desc}</p>
+                    {Object.entries(item.bonus).some(([, v]) => Boolean(v)) && (
+                      <small style={{ color: '#9ee8b2', display: 'block', marginBottom: 4 }}>
+                        {Object.entries(item.bonus)
+                          .filter(([, v]) => Boolean(v))
+                          .map(([k, v]) => `+${v} ${k.toUpperCase()}`)
+                          .join(' · ')}
+                      </small>
+                    )}
                       <div className="orig-shop-foot">
                         <small>Thu mua: +{sellVal} Bạc</small>
                         <button className="btn btn-sm" onClick={() => onSell(entry.itemId)}>

@@ -25,16 +25,21 @@ import { worldToGrid, cellKey } from './core/isoMath';
 import { findPath } from './core/pathfinding';
 import { HeroProfileSystem } from './core/heroAttributes';
 import { KungfuSystem } from './core/kungfuSystem';
-import { LifeSkillSystem } from './core/lifeSkills';
+import { LifeSkillSystem, type GatheringKind, type GatheringResult, type GatheringSession } from './core/lifeSkills';
 import { PlayerState, type ItemDef, type QuestDef } from './core/playerState';
-import { getPortraitUrl, setPortraitIndex } from './core/portraitResolver';
+import { setPortraitIndex } from './core/portraitResolver';
 import { RelationStore } from './core/relations';
 import { migrateSaveSlot, putSaveSlot, type FullSaveSlot, type FullSaveSlotV2 } from './core/saveDB';
 import { ForgeSystem } from './core/shopSystem';
 import { TimeSystem } from './core/timeSystem';
 import { WorldDiscovery } from './core/worldDiscovery';
 import { ScenarioVM } from './story/scenarioVM';
-import { StoryEngine, type StoryEvaluationContext, type StoryExecutionCallbacks } from './story/storyEngine';
+import {
+  StoryEngine,
+  type MasterStoryGraph,
+  type StoryEvaluationContext,
+  type StoryExecutionCallbacks,
+} from './story/storyEngine';
 import { AuctionManager, loadAuctionConfigs } from './systems/auctionSystem';
 import { SwornManager, UIBonds, loadBondsConfig } from './systems/bondSystem';
 import { BountyHunterManager } from './systems/bountySystem';
@@ -46,6 +51,7 @@ import type { Handbook } from './react/ArchiveModal';
 import { UNLOCKED_ACH_STORAGE_KEY } from './react/CharacterCreate';
 import { persistUnlockedEnding } from './react/GameEndingModal';
 import type { ModalOpenContext, ReactOverlay } from './react/GameShell';
+import type { HeroStance, HudPromptTarget, HudTraitBadge } from './react/HudOverlay';
 import type { PartyMemberSummary } from './react/PartySidebar';
 import type { BuffDataEntry } from './react/PoisonSelectModal';
 import type { StealTargetNpc } from './react/StealModal';
@@ -56,6 +62,7 @@ import { RelationsUI } from './ui/relationsUI';
 import { WorldMapUI } from './ui/worldMapUI';
 import { setAnimationClips, setCharactersManifest, type AnimationClipsMap, type CharactersManifest } from './world/animator';
 import { FlockManager, MeditationManager, SitManager, WeatherManager, loadFlockConfigs } from './world/atmosphereSystem';
+import { CombatMapOverlay, computeCombatAnchor } from './world/combatMapOverlay';
 import { FowManager } from './world/fowManager';
 import { HeroController } from './world/hero';
 import { NpcManager, type SpawnedNpc } from './world/npcManager';
@@ -69,28 +76,10 @@ import type { IntroCue } from './react/IntroCutscene';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const gameRoot = $('game-root');
-const mapSelect = $<HTMLSelectElement>('map-select');
-const coordBadge = $('coord-badge');
-const fpsBadge = $('fps-badge');
-const zoomBadge = $('zoom-badge');
-const statusText = $('status-text');
 const toastEl = $('toast');
-const gatewayPrompt = $<HTMLButtonElement>('gateway-prompt');
-const gatewayPromptText = $('gateway-prompt-text');
-const minimapCanvas = $<HTMLCanvasElement>('minimap');
-const minimapTitle = $('minimap-title');
-const debugLegend = $('debug-legend');
-
-const btnCharacter = $<HTMLButtonElement>('btn-character');
-const btnCombat = $<HTMLButtonElement>('btn-combat');
-const btnWorldMap = $<HTMLButtonElement>('btn-worldmap');
-const btnRelations = $<HTMLButtonElement>('btn-relations');
-const btnCollision = $<HTMLButtonElement>('btn-collision');
-const btnGhost = $<HTMLButtonElement>('btn-ghost');
-const btnFollow = $<HTMLButtonElement>('btn-follow');
-const btnFit = $<HTMLButtonElement>('btn-fit');
-const btnZoomIn = $<HTMLButtonElement>('btn-zoom-in');
-const btnZoomOut = $<HTMLButtonElement>('btn-zoom-out');
+const minimapCanvas = document.getElementById('minimap') as HTMLCanvasElement | null;
+const minimapTitle = document.getElementById('minimap-title');
+const debugLegend = document.getElementById('debug-legend');
 
 const loadingOverlay = $('loading-overlay');
 const loadingTitle = $('loading-title');
@@ -151,10 +140,22 @@ let sitAccumSec = 0;
 const nonHeadlessStoryIds = new Set<string>();
 const playedCityVideos = new Set<string>();
 let pendingInteractNode: WorldInteractable | null = null;
+let activeMiningInteractable: WorldInteractable | null = null;
 let hostileAggroCooldown = 0;
 let activeBattleNpc: NpcDef | null = null;
 const defeatedEnemiesToday = new Set<string>();
 let defeatedEnemyDay = 1;
+let killStanceActive = false;
+let currentTalkingNpcUid: number | null = null;
+let lastBattleResultCode: number | null = null;
+let storyCheckInFlight = false;
+let lastStoryTileKey = '';
+let lastStoryNearestNpcId = '';
+let heroGender = 0;
+let heroCurrentHp = 220;
+let heroCurrentMp = 100;
+const heroActiveBuffs = new Set<string>();
+let lastHudPromptSignature = '';
 const DISCOVERY_STORAGE_KEY = 'wuxia_discovery_v1';
 
 function openReactPanel(panel: ReactOverlay, context: ModalOpenContext = {}): void {
@@ -167,7 +168,264 @@ function addDynamicNews(text: string): void {
   if (dynamicNewsLogs.length > 80) dynamicNewsLogs.shift();
 }
 
+function findNpcByUid(uid?: number): NpcDef | undefined {
+  if (!uid) return undefined;
+  return allNpcs.find((n) => n.uid === uid);
+}
+
+function getFameLevel(pts = heroProfile.fame): number {
+  if (pts <= 20) return Math.max(1, pts);
+  if (pts >= 12000) return 10;
+  if (pts >= 8000) return 9;
+  if (pts >= 5000) return 8;
+  if (pts >= 3000) return 7;
+  if (pts >= 1800) return 6;
+  if (pts >= 1000) return 5;
+  if (pts >= 600) return 4;
+  if (pts >= 300) return 3;
+  if (pts >= 100) return 2;
+  return 1;
+}
+
+function getStoryPropertyValue(propName: string, npcUid?: number): number {
+  const p = (propName || '').trim();
+  const low = p.toLowerCase();
+  if (npcUid && npcUid > 0) {
+    const npc = findNpcByUid(npcUid);
+    if (low === 'fame_level' || low === 'thanh danh cấp bậc' || low === 'cấp danh vọng') {
+      return getFameLevel(npc ? relations.getFavor(npc.id, npc.initialFavor) : 1);
+    }
+    if (low === 'fame' || low === 'rep') return npc ? relations.getFavor(npc.id, npc.initialFavor) : 0;
+    const prof = calendar.getNpcProfile(npcUid);
+    if (prof) {
+      if (low === 'level' || low === 'lv' || low === 'cấp độ' || low === 'đẳng cấp') return prof.level;
+      if (low === 'tý lực') return prof.stats.str;
+      if (low === 'thể chất') return prof.stats.con;
+      if (low === 'mẫn tiệp') return prof.stats.dex;
+      if (low === 'ngộ tính' || low === 'int') return prof.stats.int;
+      if (low === 'phúc duyên') return prof.stats.luk;
+    }
+    return 0;
+  }
+
+  const eff = getTotalHeroStats();
+  if (low === 'fame_level' || low === 'thanh danh cấp bậc' || low === 'cấp danh vọng') {
+    return getFameLevel(heroProfile.fame);
+  }
+  if (low === 'fame' || low === 'rep' || low.includes('thanh danh') || low.includes('danh vọng')) {
+    return heroProfile.fame;
+  }
+  if (low === 'level' || low === 'lv' || low === 'cấp độ' || low === 'đẳng cấp') return player.level;
+  if (low === 'kinh nghiệm') return player.exp;
+  if (low === 'max_hp' || low === 'maxhp' || low === 'sinh lực tối đa') return eff.maxHp;
+  if (low === 'hp' || low === 'cur_hp' || low === 'đỡ tiền hp' || low.includes('sinh lực')) {
+    return Math.min(eff.maxHp, heroCurrentHp);
+  }
+  if (low === 'max_mp' || low === 'maxmp' || low === 'nội lực tối đa') return eff.maxMp;
+  if (low === 'mp' || low === 'cur_mp' || low.includes('nội lực')) return Math.min(eff.maxMp, heroCurrentMp);
+  if (low === 'max_stamina' || low === 'maxstamina') return heroProfile.maxStamina;
+  if (low === 'stamina' || low === 'đội ngũ thể lực' || low.includes('thể lực')) return heroProfile.stamina;
+  if (low === 'max_mood' || low === 'maxmood') return heroProfile.maxMood;
+  if (low === 'mood' || low.includes('tâm tình')) return heroProfile.mood;
+  if (low === 'silver' || low === 'money' || low === 'bạc') return player.silver;
+  if (low === 'công kích') return eff.atk;
+  if (low === 'phòng ngự') return eff.def;
+  if (low === 'khinh công' || low === 'lw') return eff.spd;
+
+  // Five attributes
+  if (low === 'tý lực' || low.includes('lực tay')) return heroProfile.attrs.strength;
+  if (low === 'thể chất') return heroProfile.attrs.constitution;
+  if (low === 'mẫn tiệp' || low.includes('nhanh nhẹn')) return heroProfile.attrs.agility;
+  if (low === 'ngộ tính' || low === 'int') return heroProfile.attrs.intelligence;
+  if (low === 'phúc duyên') return heroProfile.attrs.luck;
+
+  // Six virtues (Vietnamese & Unity BENE/RIGH/PRO/TRUST/WIS/COUR)
+  if (low === 'nhân đức' || low === 'bene') return heroProfile.virtues.benevolence;
+  if (low === 'nghĩa khí' || low === 'righ') return heroProfile.virtues.righteousness;
+  if (low === 'lễ tiết' || low === 'pro') return heroProfile.virtues.etiquette;
+  if (low === 'tín dụng' || low === 'trust') return heroProfile.virtues.credibility;
+  if (low === 'trí tuệ' || low === 'wis') return heroProfile.virtues.wisdom;
+  if (low === 'dũng khí' || low === 'cour') return heroProfile.virtues.courage;
+
+  // Weapon masteries (Vietnamese & Unity FIST/SWD/BLD/SW)
+  if (low === 'quyền chưởng' || low === 'fist') return heroProfile.weaponMasteries.fist;
+  if (low === 'ngự kiếm' || low === 'swd') return heroProfile.weaponMasteries.sword;
+  if (low === 'sái đao' || low === 'bld') return heroProfile.weaponMasteries.blade;
+  if (low === 'trường binh') return heroProfile.weaponMasteries.spear;
+  if (low === 'đoản binh' || low === 'sw') return heroProfile.weaponMasteries.short;
+  if (low === 'âm luật' || low === 'nhạc khí') return heroProfile.weaponMasteries.music;
+
+  // Life skills (canonical, short & all 24+ Kỹ Năng_* aliases)
+  const lsAlias: Record<string, string> = {
+    ls_mining: 'ls_mining',
+    'kỹ năng_hái tập_lấy quặng': 'ls_mining',
+    ls_logging: 'ls_logging',
+    'kỹ năng_hái tập_đốn củi': 'ls_logging',
+    ls_herb: 'ls_herb',
+    'kỹ năng_hái tập_hái thuốc': 'ls_herb',
+    ls_fish: 'ls_fish',
+    'kỹ năng_hái tập_câu ngư': 'ls_fish',
+    ls_bug: 'ls_bug',
+    'kỹ năng_hái tập_bắt trùng': 'ls_bug',
+    ls_tame: 'ls_tame',
+    ls_taming: 'ls_tame',
+    ls_beast_speak: 'ls_tame',
+    'kỹ năng_sinh giữ_tuần thú': 'ls_tame',
+    ls_map: 'ls_map',
+    'kỹ năng_sinh giữ_biết đồ': 'ls_map',
+    ls_explore: 'ls_explore',
+    'kỹ năng_sinh giữ_thăm dò': 'ls_explore',
+    ls_commerce: 'ls_commerce',
+    'kỹ năng_sinh giữ_kinh thương': 'ls_commerce',
+    ls_eloquence: 'ls_eloquence',
+    'kỹ năng_sinh giữ_khẩu tài': 'ls_eloquence',
+    ls_ambush: 'ls_ambush',
+    'kỹ năng_thị đá_tập kích': 'ls_ambush',
+    ls_mechanism: 'ls_mechanism',
+    'kỹ năng_thị đá_cơ quan': 'ls_mechanism',
+    ls_poison: 'ls_poison',
+    'kỹ năng_thị đá_hạ độc': 'ls_poison',
+    ls_acupoint: 'ls_acupoint',
+    'kỹ năng_thị đá_điểm huyệt': 'ls_acupoint',
+    ls_steal: 'ls_steal',
+    'kỹ năng_thị đá_ngầm lấy': 'ls_steal',
+    ls_weapon: 'ls_weapon',
+    'kỹ năng_chế tạo_binh khí': 'ls_weapon',
+    ls_armor: 'ls_armor',
+    'kỹ năng_chế tạo_hộ giáp': 'ls_armor',
+    ls_cook: 'ls_cook',
+    ls_cooking: 'ls_cook',
+    'kỹ năng_chế tạo_đồ ăn': 'ls_cook',
+    ls_alchemy: 'ls_alchemy',
+    ls_medicine: 'ls_medicine',
+    'kỹ năng_chế tạo_đan dược': 'ls_medicine',
+    'kỹ năng_giám định_đan dược': 'ls_medicine',
+    ls_tool: 'ls_tool',
+    ls_craft: 'ls_tool',
+    'kỹ năng_chế tạo_trang sức': 'ls_tool',
+    'kỹ năng_chế tạo_hợp thành': 'ls_tool',
+    ls_antique: 'ls_antique',
+    'kỹ năng_giám định_đồ cổ': 'ls_antique',
+    'kỹ năng_giám định_trang sức': 'ls_antique',
+    ls_accessory: 'ls_accessory',
+    ls_books: 'ls_books',
+    ls_book: 'ls_books',
+    'kỹ năng_giám định_thư tịch': 'ls_books',
+    ls_calligraphy: 'ls_calligraphy',
+    ls_painting: 'ls_calligraphy',
+    'kỹ năng_giám định_tranh chữ': 'ls_calligraphy',
+  };
+  if (lsAlias[low]) return lifeSkills.getLevel(lsAlias[low]);
+  if (low === 'tox' || low === 'độc thuật') return lifeSkills.getLevel('ls_poison') * 25;
+  if (low === 'y thuật') return lifeSkills.getLevel('ls_medicine') * 25;
+  if (low === 'ám khí') return Math.max(heroProfile.weaponMasteries.short, lifeSkills.getLevel('ls_ambush') * 35);
+  if (low === 'võ học thường thức') return kungfu.getLearnedList().length * 5;
+  return 0;
+}
+
+function applyStoryPropertyDelta(propName: string, delta: number, vMode = 0, _npcUid?: number): void {
+  const low = (propName || '').trim().toLowerCase();
+  const applyNum = (cur: number, min: number, max: number) =>
+    Math.max(min, Math.min(max, vMode === 1 ? delta : cur + delta));
+
+  if (low === 'fame' || low === 'fame_level' || low === 'rep' || low.includes('danh vọng') || low.includes('thanh danh')) {
+    heroProfile.fame = Math.max(0, vMode === 1 ? delta : heroProfile.fame + delta);
+  } else if (low === 'stamina' || low === 'đội ngũ thể lực' || low.includes('thể lực')) {
+    heroProfile.stamina = applyNum(heroProfile.stamina, 0, heroProfile.maxStamina);
+  } else if (low === 'mood' || low.includes('tâm tình')) {
+    heroProfile.mood = applyNum(heroProfile.mood, 0, heroProfile.maxMood);
+  } else if (low === 'hp' || low === 'cur_hp' || low === 'đỡ tiền hp' || low.includes('sinh lực')) {
+    const eff = getTotalHeroStats();
+    heroCurrentHp = applyNum(heroCurrentHp, 1, eff.maxHp);
+  } else if (low === 'mp' || low === 'cur_mp' || low.includes('nội lực')) {
+    const eff = getTotalHeroStats();
+    heroCurrentMp = applyNum(heroCurrentMp, 0, eff.maxMp);
+  } else if (low === 'nhân đức' || low === 'bene') {
+    heroProfile.virtues.benevolence = applyNum(heroProfile.virtues.benevolence, -100, 100);
+  } else if (low === 'nghĩa khí' || low === 'righ') {
+    heroProfile.virtues.righteousness = applyNum(heroProfile.virtues.righteousness, -100, 100);
+  } else if (low === 'lễ tiết' || low === 'pro') {
+    heroProfile.virtues.etiquette = applyNum(heroProfile.virtues.etiquette, -100, 100);
+  } else if (low === 'tín dụng' || low === 'trust') {
+    heroProfile.virtues.credibility = applyNum(heroProfile.virtues.credibility, -100, 100);
+  } else if (low === 'trí tuệ' || low === 'wis') {
+    heroProfile.virtues.wisdom = applyNum(heroProfile.virtues.wisdom, -100, 100);
+  } else if (low === 'dũng khí' || low === 'cour') {
+    heroProfile.virtues.courage = applyNum(heroProfile.virtues.courage, -100, 100);
+  } else if (low === 'tý lực' || low.includes('lực tay')) {
+    heroProfile.attrs.strength = applyNum(heroProfile.attrs.strength, 1, 99);
+  } else if (low === 'thể chất') {
+    heroProfile.attrs.constitution = applyNum(heroProfile.attrs.constitution, 1, 99);
+  } else if (low === 'mẫn tiệp' || low === 'lw' || low.includes('nhanh nhẹn')) {
+    heroProfile.attrs.agility = applyNum(heroProfile.attrs.agility, 1, 99);
+  } else if (low === 'ngộ tính' || low === 'int') {
+    heroProfile.attrs.intelligence = applyNum(heroProfile.attrs.intelligence, 1, 99);
+  } else if (low === 'phúc duyên') {
+    heroProfile.attrs.luck = applyNum(heroProfile.attrs.luck, 1, 99);
+  } else if (low === 'quyền chưởng' || low === 'fist') {
+    heroProfile.weaponMasteries.fist = applyNum(heroProfile.weaponMasteries.fist, 0, 999);
+  } else if (low === 'ngự kiếm' || low === 'swd') {
+    heroProfile.weaponMasteries.sword = applyNum(heroProfile.weaponMasteries.sword, 0, 999);
+  } else if (low === 'sái đao' || low === 'bld') {
+    heroProfile.weaponMasteries.blade = applyNum(heroProfile.weaponMasteries.blade, 0, 999);
+  } else if (low === 'trường binh') {
+    heroProfile.weaponMasteries.spear = applyNum(heroProfile.weaponMasteries.spear, 0, 999);
+  } else if (low === 'đoản binh' || low === 'sw') {
+    heroProfile.weaponMasteries.short = applyNum(heroProfile.weaponMasteries.short, 0, 999);
+  } else if (low === 'âm luật' || low === 'nhạc khí') {
+    heroProfile.weaponMasteries.music = applyNum(heroProfile.weaponMasteries.music, 0, 999);
+  } else if (low === 'tox' || low === 'độc thuật') {
+    if (delta > 0) lifeSkills.recordActivity('ls_poison', Math.max(10, delta));
+  } else if (low === 'kinh nghiệm') {
+    if (delta > 0) player.addExp(delta);
+  } else if (low.includes('năng lực kinh nghiệm')) {
+    if (low.includes('đồ cổ')) lifeSkills.recordActivity('ls_antique', Math.max(10, delta));
+    else if (low.includes('cơ quan')) lifeSkills.recordActivity('ls_mechanism', Math.max(10, delta));
+    else if (low.includes('khẩu tài')) lifeSkills.recordActivity('ls_eloquence', Math.max(10, delta));
+    else if (low.includes('tập kích')) lifeSkills.recordActivity('ls_ambush', Math.max(10, delta));
+    else if (low.includes('hạ độc')) lifeSkills.recordActivity('ls_poison', Math.max(10, delta));
+    else if (low.includes('kinh thương')) lifeSkills.recordActivity('ls_commerce', Math.max(10, delta));
+    else if (low.includes('điểm huyệt')) lifeSkills.recordActivity('ls_acupoint', Math.max(10, delta));
+    else if (low.includes('tranh chữ')) lifeSkills.recordActivity('ls_calligraphy', Math.max(10, delta));
+    else if (low.includes('thư tịch')) lifeSkills.recordActivity('ls_books', Math.max(10, delta));
+    else if (low.includes('thăm dò')) lifeSkills.recordActivity('ls_explore', Math.max(10, delta));
+    else if (low.includes('biết đồ')) lifeSkills.recordActivity('ls_map', Math.max(10, delta));
+  }
+  syncDiscovery();
+}
+
 function buildStoryEvalContext(): StoryEvaluationContext {
+  const eff = getTotalHeroStats();
+  const partyUids = new Set<number>();
+  for (const pid of heroProfile.partyIds) {
+    const npc = allNpcs.find((n) => n.id === pid);
+    if (npc?.uid) partyUids.add(npc.uid);
+  }
+  const deadNpcUids = new Set<number>();
+  for (const f of scenario.flags) {
+    if (f.startsWith('npc_dead_')) {
+      const uid = Number(f.slice('npc_dead_'.length));
+      if (Number.isFinite(uid) && uid > 0) deadNpcUids.add(uid);
+    }
+  }
+  const mapNpcUids = new Set<number>();
+  const npcLocations = new Map<number, { mapId: string; a: number; b: number }>();
+  for (const n of allNpcs) {
+    if (n.uid) npcLocations.set(n.uid, { mapId: n.mapId, a: n.a, b: n.b });
+  }
+  for (const sp of npcManager.spawned) {
+    if (sp.def.uid) {
+      mapNpcUids.add(sp.def.uid);
+      npcLocations.set(sp.def.uid, { mapId: currentMap?.id ?? sp.def.mapId, a: sp.a, b: sp.b });
+    }
+  }
+  const activePet = heroProfile.getActivePet();
+  const ownedPetUids = new Set<number>();
+  for (const pid of heroProfile.ownedPets) {
+    const pet = catalogs.pets.find((p) => p.id === pid);
+    if (pet?.uid) ownedPetUids.add(pet.uid);
+  }
+
   return {
     scenario,
     flags: scenario.flags,
@@ -175,16 +433,37 @@ function buildStoryEvalContext(): StoryEvaluationContext {
     closedStories: storyEngine.closedStories,
     timedOutStories: storyEngine.timedOutStories,
     currentMapId: currentMap?.id,
+    currentWorldMapId: currentMap ? worldMapUI.findRegionForMap(currentMap.id) : undefined,
+    onWorldMap: worldMapUI.isOpen,
+    heroPos: { a: hero.a, b: hero.b },
     day: timeSystem.day,
     quarter: quarterOfDay(timeSystem.hour),
+    gender: heroGender,
     level: player.level,
     fame: heroProfile.fame,
+    fameLevel: getFameLevel(heroProfile.fame),
     silver: player.silver,
+    hp: Math.min(eff.maxHp, heroCurrentHp),
+    maxHp: eff.maxHp,
+    mp: Math.min(eff.maxMp, heroCurrentMp),
+    maxMp: eff.maxMp,
     stamina: heroProfile.stamina,
     maxStamina: heroProfile.maxStamina,
     mood: heroProfile.mood,
     maxMood: heroProfile.maxMood,
+    partyUids,
+    partyMaxSize: 5,
+    deadNpcUids,
+    mapNpcUids,
+    npcLocations,
+    activePetUid: activePet?.uid ?? null,
+    ownedPetUids,
+    activeBuffs: heroActiveBuffs,
+    activeTraits: new Set(heroProfile.activeTraitIds),
     joinedFaction: factionManager.joinedFactionId,
+    eliminatedFactions: factionManager.eliminatedIds,
+    lastBattleResult: storyEngine.lastBattleResult ?? lastBattleResultCode,
+    talkingNpcUid: currentTalkingNpcUid,
     isDlcMaskEnabled: (mask) => {
       if ((mask & 2) && !dlcSystem.isEnabled('dlc1')) return false;
       if ((mask & 4) && !dlcSystem.isEnabled('dlc2')) return false;
@@ -192,6 +471,41 @@ function buildStoryEvalContext(): StoryEvaluationContext {
       if ((mask & 16) && !dlcSystem.isEnabled('dlc4')) return false;
       if ((mask & 32) && !dlcSystem.isEnabled('dlc5')) return false;
       return true;
+    },
+    isWorldMapCityVisible: (mapId) => worldDiscovery.isLocationVisible(mapId, currentMap?.id),
+    isBuildingBroken: (saveId) => worldMutations.destroyedBuildings.includes(`${currentMap?.id ?? ''}:${saveId}`),
+    getNpcRelation: (npcUid) => {
+      const n = findNpcByUid(npcUid);
+      return n ? relations.getFavor(n.id, n.initialFavor) : 0;
+    },
+    getNpcAffection: (npcUid) => {
+      const n = findNpcByUid(npcUid);
+      return n ? Math.max(0, relations.getFavor(n.id, n.initialFavor)) : 0;
+    },
+    getNpcMet: (npcUid) => {
+      const n = findNpcByUid(npcUid);
+      return n ? relations.hasMet(n.id) : false;
+    },
+    getNpcAtFief: (npcUid) => {
+      const n = findNpcByUid(npcUid);
+      const id = n?.id ?? `npc_${npcUid}`;
+      return Object.values(fiefSharedData.garrison).some(
+        (arr) => arr.includes(id) || arr.includes(String(npcUid)),
+      );
+    },
+    getNpcBagItemCount: (npcUid, itemId) => {
+      const prof = calendar.getNpcProfile(npcUid);
+      return prof?.npcInventory.find((e) => e.itemId === itemId || e.rawName === itemId)?.qty ?? 0;
+    },
+    getNpcMoney: (npcUid) => calendar.getNpcProfile(npcUid)?.silver ?? 0,
+    getFactionFame: (factionId) => factionManager.getFame(factionId),
+    getItemCount: (itemId) => player.getItemQty(itemId),
+    hasEquippedItem: (itemId) => Object.values(player.equipment).includes(itemId),
+    getKungfuLevel: (kfId) => kungfu.levels[kfId] ?? 0,
+    getPropertyValue: (propName, npcUid) => getStoryPropertyValue(propName, npcUid),
+    getPetRelation: (npcUid) => {
+      const pet = catalogs.pets.find((p) => p.uid === npcUid);
+      return pet ? (heroProfile.petStates[pet.id]?.loyalty ?? 0) : 0;
     },
   };
 }
@@ -203,6 +517,9 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
       else scenario.flags.delete(tag);
       syncDiscovery();
     },
+    onTagNum: () => {
+      notifyReact();
+    },
     onMoney: (delta) => {
       player.addSilver(delta);
       refreshPlayerBadge();
@@ -211,15 +528,31 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
       if (delta > 0) player.addItem(itemId, delta);
       else if (delta < 0) player.removeItem(itemId, -delta);
     },
-    onRelation: (npcUid, delta) => {
-      const found = allNpcs.find((n) => n.uid === npcUid);
+    onRecipeUnlock: (itemId) => {
+      scenario.setFlag(`recipe_${itemId}`);
+      notifyReact();
+    },
+    onRelation: (npcUid, delta, mode) => {
+      const found = findNpcByUid(npcUid);
       if (found) {
-        relations.addFavor(found.id, delta);
+        if (mode === 1) {
+          const cur = relations.getFavor(found.id, found.initialFavor);
+          relations.addFavor(found.id, delta - cur);
+        } else {
+          relations.addFavor(found.id, delta);
+        }
+        npcManager.refreshRelationColors(relations);
+      }
+    },
+    onAffection: (npcUid, mode) => {
+      const found = findNpcByUid(npcUid);
+      if (found) {
+        relations.addFavor(found.id, mode === 0 ? 15 : -15);
         npcManager.refreshRelationColors(relations);
       }
     },
     onParty: (npcUid, join) => {
-      const found = allNpcs.find((n) => n.uid === npcUid);
+      const found = findNpcByUid(npcUid);
       if (found) {
         if (join) heroProfile.partyIds.add(found.id);
         else heroProfile.partyIds.delete(found.id);
@@ -232,15 +565,163 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
       if (mRes.daoPointGained > 0) heroProfile.daoPoints += mRes.daoPointGained;
       refreshPlayerBadge();
     },
-    onProp: (propName, delta) => {
-      if (propName.includes('名声') || propName.toLowerCase().includes('fame')) {
-        heroProfile.fame = Math.max(0, heroProfile.fame + delta);
-      } else if (propName.includes('体力')) {
-        heroProfile.stamina = Math.max(0, Math.min(heroProfile.maxStamina, heroProfile.stamina + delta));
-      } else if (propName.includes('心情')) {
-        heroProfile.mood = Math.max(0, Math.min(heroProfile.maxMood, heroProfile.mood + delta));
+    onKungfuExp: (amount) => {
+      const mRes = kungfu.gainCombatExp(amount);
+      if (mRes.daoPointGained > 0) heroProfile.daoPoints += mRes.daoPointGained;
+      notifyReact();
+    },
+    onKungfuChange: (kfId, level, mode, npcUid) => {
+      if (npcUid !== 0) return;
+      if (mode === 1) {
+        delete kungfu.levels[kfId];
+      } else {
+        kungfu.learnKungfu(kfId);
+        kungfu.levels[kfId] = Math.max(kungfu.levels[kfId] ?? 1, level || 1);
+      }
+      refreshPlayerBadge();
+      notifyReact();
+    },
+    onBuffChange: (buffId, add, _mode, npcUid) => {
+      if (npcUid === 0) {
+        if (add) heroActiveBuffs.add(buffId);
+        else heroActiveBuffs.delete(buffId);
+      } else {
+        if (add) scenario.setFlag(`buff_${npcUid}_${buffId}`);
+        else scenario.removeFlag(`buff_${npcUid}_${buffId}`);
+      }
+      notifyReact();
+    },
+    onHpChange: (delta, mode, npcUid, pct, per) => {
+      if (npcUid !== 0) return;
+      const eff = getTotalHeroStats();
+      const amt = pct && per !== undefined ? Math.round(eff.maxHp * per) : delta;
+      heroCurrentHp = Math.max(1, Math.min(eff.maxHp, mode === 1 ? amt : heroCurrentHp + amt));
+      notifyReact();
+    },
+    onEpChange: (delta, mode, npcUid, pct, per) => {
+      if (npcUid !== 0) return;
+      const eff = getTotalHeroStats();
+      const amt = pct && per !== undefined ? Math.round(eff.maxMp * per) : delta;
+      heroCurrentMp = Math.max(0, Math.min(eff.maxMp, mode === 1 ? amt : heroCurrentMp + amt));
+      notifyReact();
+    },
+    onRepChange: (delta) => {
+      heroProfile.fame = Math.max(0, heroProfile.fame + delta);
+      syncDiscovery();
+      notifyReact();
+    },
+    onProp: (propName, delta, vMode, npcUid) => {
+      applyStoryPropertyDelta(propName, delta, vMode, npcUid);
+      notifyReact();
+    },
+    onTeamProp: (propName, delta) => {
+      applyStoryPropertyDelta(propName, delta, 0, 0);
+      notifyReact();
+    },
+    onAvatarChange: (avatar, npcUid) => {
+      if (npcUid === 0 && avatar) {
+        player.charId = avatar;
+        void hero.setAppearance(avatar);
+        notifyReact();
+      }
+    },
+    onPortraitChange: (portrait, npcUid) => {
+      if (npcUid === 0 && portrait) {
+        player.charId = portrait;
+        notifyReact();
+      }
+    },
+    onForceNpcDead: (npcUid) => {
+      const found = findNpcByUid(npcUid);
+      if (found) {
+        defeatedEnemiesToday.add(found.id);
+        syncResidents(true);
+      }
+    },
+    onNpcDestination: (npcUid, mapId, x, y) => {
+      const found = findNpcByUid(npcUid);
+      if (found) {
+        found.mapId = mapId;
+        found.a = x;
+        found.b = y;
+        syncResidents(true);
+      }
+    },
+    onNpcHome: (npcUid, mapId, x, y) => {
+      const found = findNpcByUid(npcUid);
+      if (found) {
+        found.mapId = mapId;
+        found.a = x;
+        found.b = y;
+        syncResidents(true);
+      }
+    },
+    onNpcFaction: (npcUid, mode) => {
+      const found = findNpcByUid(npcUid);
+      if (found && mode === 1) {
+        found.faction = 'Tự do';
+        found.factionId = 0;
+      }
+    },
+    onNpcItem: () => {},
+    onNpcMoney: () => {},
+    onNpcExp: () => {},
+    onFactionChange: (faction, mode, _quitType, keepVal) => {
+      const facEntry = faction
+        ? factionManager.getFaction(faction)
+        : factionManager.joinedFactionId
+          ? factionManager.getFaction(factionManager.joinedFactionId)
+          : undefined;
+      const factionName = facEntry?.name || faction || factionManager.joinedFactionId || '';
+      if (mode === 0) {
+        if (faction) factionManager.joinFaction(faction);
+        if (factionName) {
+          scenario.setFlag(`Gia nhập ${factionName}`);
+          scenario.removeFlag(`Rời khỏi ${factionName}`);
+        }
+        if (faction && faction !== factionName) {
+          scenario.setFlag(`Gia nhập ${faction}`);
+          scenario.removeFlag(`Rời khỏi ${faction}`);
+        }
+        scenario.setFlag('Gia Nhập Môn Phái');
+      } else {
+        if (
+          !faction ||
+          factionManager.joinedFactionId === faction ||
+          factionManager.joinedFactionId === factionName
+        ) {
+          factionManager.joinedFactionId = null;
+          factionManager.rank = 0;
+          if (!keepVal) factionManager.tribute = 0;
+        }
+        if (factionName) {
+          scenario.setFlag(`Rời khỏi ${factionName}`);
+          scenario.removeFlag(`Gia nhập ${factionName}`);
+        }
+        if (faction && faction !== factionName) {
+          scenario.setFlag(`Rời khỏi ${faction}`);
+          scenario.removeFlag(`Gia nhập ${faction}`);
+        }
+        if (!factionManager.joinedFactionId) {
+          scenario.removeFlag('Gia Nhập Môn Phái');
+        }
       }
       syncDiscovery();
+      notifyReact();
+    },
+    onFactionFame: (faction, delta, mode) => {
+      if (mode === 1) factionManager.fameByFaction[faction] = delta;
+      else factionManager.addFame(faction, delta);
+      notifyReact();
+    },
+    onFactionFunction: (faction) => {
+      openReactPanel('faction', { factionTab: 'faction' });
+      showToast(`⛩ Mở giao diện môn phái: ${faction}`, 2200);
+    },
+    onFactionNpcProp: () => {},
+    onFactionUniqueDead: (faction) => {
+      factionManager.destroyFaction(faction);
+      notifyReact();
     },
     onMapIcon: (mapId, show) => {
       if (show) {
@@ -248,14 +729,61 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
         syncDiscovery();
       }
     },
+    onCabIcon: () => {},
+    onCabCancel: () => {},
+    onTimeGrow: (quarters) => {
+      timeSystem.advanceShichen(quarters / 8);
+      syncResidents();
+      notifyReact();
+    },
+    onTimeLimit: () => {
+      notifyReact();
+    },
+    onTimeLimitCancel: () => {
+      notifyReact();
+    },
+    onStoryClose: (targetId) => {
+      storyEngine.markClosed(targetId);
+      notifyReact();
+    },
+    onStoryFail: (sid) => {
+      storyEngine.markClosed(sid);
+      notifyReact();
+    },
+    onStoryTimeout: (sid) => {
+      storyEngine.markTimedOut(sid);
+      notifyReact();
+    },
+    onHunterState: () => {},
+    onShowLog: (_k, msg) => {
+      if (msg) showToast(msg, 2600);
+    },
+    onHearsay: (_k, msg) => {
+      if (msg) addDynamicNews(msg);
+    },
+    onNews: (_nt, _k, msg) => {
+      if (msg) addDynamicNews(msg);
+    },
+    onFightRequest: () => {},
     onFight: (battleName, req) => {
       const bid = req?.battleId || battleName;
       launchBattle(bid, undefined, (outcome) => {
         const resumed = storyEngine.resumeAfterFight(outcome);
-        if (resumed?.nextNodeId) {
-          void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
-            if (g) window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: { graph: g, initialNodeId: resumed.nextNodeId } }));
-          });
+        if (resumed) {
+          if (resumed.nextNodeId) {
+            void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
+              if (g) {
+                window.dispatchEvent(
+                  new CustomEvent('wuxia-play-story', {
+                    detail: { graph: g, initialNodeId: resumed.nextNodeId },
+                  }),
+                );
+              }
+            });
+          } else {
+            storyEngine.markCompleted(resumed.storyId, timeSystem.day);
+            notifyReact();
+          }
         }
       });
     },
@@ -270,13 +798,65 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
   };
 }
 
-async function runHeadlessGraphsForCandidates(candidateIds: string[]): Promise<void> {
+function isDevTemplateStory(storyId: string): boolean {
+  return /^Test-|^100_syy_|^battle_test_/i.test(storyId);
+}
+
+function isWorldMapOnlyStory(graph: MasterStoryGraph): boolean {
+  if (graph.maps.length > 0 || graph.id === 'Role1-4') return false;
+  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
+  const hasWorldMapCond = conds.some(
+    (c) =>
+      c.c === 'WorldMapAreaCondition' ||
+      (c.c === 'EnterAreaCondition' && c.mapId === -1 && Boolean(c.neg)),
+  );
+  const hasSceneCond = conds.some(
+    (c) => c.c === 'EnterAreaCondition' && (c.mapId ?? 0) > 0 && !c.neg,
+  );
+  return hasWorldMapCond && !hasSceneCond;
+}
+
+function hasStepOrProximityTrigger(graph: MasterStoryGraph): boolean {
+  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
+  return conds.some(
+    (c) =>
+      (c.c === 'EnterAreaCondition' && !c.totalMap && Boolean(c.area)) ||
+      c.c === 'CloseToNpcCondition' ||
+      c.c === 'NpcSightInCondition' ||
+      c.c === 'ClickBuildingCondition',
+  );
+}
+
+function hasTimeOrFollowupTrigger(graph: MasterStoryGraph): boolean {
+  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
+  return conds.some(
+    (c) =>
+      c.c === 'BetweenClockCondition' ||
+      c.c === 'LunarCalendarCondition' ||
+      c.c === 'GameDayPassCondition' ||
+      c.c === 'HaveStoryFinishCondition',
+  );
+}
+
+async function runHeadlessGraphsForCandidates(
+  candidateIds: string[],
+  onWorldMap = false,
+): Promise<void> {
   if (!storyEngine.index || candidateIds.length === 0) return;
-  const ctx = buildStoryEvalContext();
+  const ctx: StoryEvaluationContext = {
+    ...buildStoryEvalContext(),
+    onWorldMap: onWorldMap || worldMapUI.isOpen,
+  };
   const cb = buildHeadlessStoryCallbacks();
-  for (const sid of candidateIds.slice(0, 48)) {
+  for (const sid of new Set(candidateIds)) {
     if (nonHeadlessStoryIds.has(sid)) continue;
-    if (storyEngine.completedStories.has(sid) || storyEngine.closedStories.has(sid)) continue;
+    if (
+      storyEngine.completedStories.has(sid) ||
+      storyEngine.closedStories.has(sid) ||
+      storyEngine.timedOutStories.has(sid)
+    ) {
+      continue;
+    }
     const g = await storyEngine.getStoryGraph(sid);
     if (!g) continue;
     if (!g.headless) {
@@ -285,6 +865,109 @@ async function runHeadlessGraphsForCandidates(candidateIds: string[]): Promise<v
     }
     await storyEngine.executeHeadlessGraph(g, ctx, cb);
   }
+}
+
+async function runPendingHeadlessChecks(onWorldMap = false): Promise<void> {
+  if (!storyEngine.index) return;
+  const suspended = [
+    ...Object.keys(storyEngine.suspendedNodes),
+    ...scenario.suspendedNodes.keys(),
+  ];
+  const mapIds = currentMap ? storyEngine.getMapStoryIds(currentMap.id) : [];
+  const candidates = [
+    ...suspended,
+    ...mapIds,
+    ...(storyEngine.index.global ?? []),
+  ];
+  await runHeadlessGraphsForCandidates(candidates, onWorldMap);
+}
+
+async function checkAndTriggerMapStories(options: {
+  trigger: 'map_enter' | 'tile_step' | 'proximity' | 'shichen_tick' | 'worldmap';
+  onWorldMap?: boolean;
+}): Promise<void> {
+  const mapId = currentMap?.id ?? '';
+  const onWm = Boolean(options.onWorldMap || worldMapUI.isOpen);
+  if (!mapId && !onWm) return;
+  if (
+    loadingMap ||
+    storyCheckInFlight ||
+    shellActive ||
+    combatUI.isOpen ||
+    dialogueUI.isOpen ||
+    characterUI.isOpen ||
+    relationsUI.isOpen
+  ) {
+    return;
+  }
+  if (!onWm && worldMapUI.isOpen) return;
+
+  storyCheckInFlight = true;
+  try {
+    const ctx: StoryEvaluationContext = {
+      ...buildStoryEvalContext(),
+      onWorldMap: onWm,
+    };
+    const pending = await storyEngine.getPendingMapStories(mapId, ctx);
+    const match = pending.find((entry) => {
+      const g = entry.graph;
+      if (isDevTemplateStory(g.id)) return false;
+      if (!onWm && isWorldMapOnlyStory(g)) return false;
+      const isSuspended = storyEngine.getSuspendedNodeIds(g.id, scenario).length > 0;
+      if (options.trigger === 'tile_step' || options.trigger === 'proximity') {
+        return isSuspended || hasStepOrProximityTrigger(g);
+      }
+      if (options.trigger === 'shichen_tick') {
+        return isSuspended || hasTimeOrFollowupTrigger(g);
+      }
+      return true;
+    });
+    if (!match) return;
+    if (
+      loadingMap ||
+      shellActive ||
+      combatUI.isOpen ||
+      dialogueUI.isOpen ||
+      (!onWm && currentMap?.id !== mapId)
+    ) {
+      return;
+    }
+    if (onWm && worldMapUI.isOpen) {
+      worldMapUI.close();
+    }
+    storyEngine.markStarted(match.graph, timeSystem.day);
+    storyDirector.begin();
+    notifyReact();
+    window.dispatchEvent(
+      new CustomEvent('wuxia-play-story', {
+        detail: { graph: match.graph, initialNodeId: match.initialNodeId },
+      }),
+    );
+  } finally {
+    storyCheckInFlight = false;
+  }
+}
+
+async function handleExpiredStoryTimers(
+  expiredTimers: ReturnType<ScenarioVM['checkExpiredTimers']>,
+): Promise<void> {
+  for (const rec of expiredTimers) {
+    if (rec.timeoutNodeId) {
+      const g = await storyEngine.getStoryGraph(rec.storyId);
+      if (g && g.nodes[rec.timeoutNodeId]) {
+        storyEngine.completedStories.delete(rec.storyId);
+        storyEngine.suspendStory(rec.storyId, [rec.timeoutNodeId], scenario);
+        continue;
+      }
+    }
+    scenario.setFlag(`timeout_${rec.storyId}`);
+    storyEngine.markTimedOut(rec.storyId);
+  }
+  await runPendingHeadlessChecks(worldMapUI.isOpen);
+  await checkAndTriggerMapStories({
+    trigger: 'shichen_tick',
+    onWorldMap: worldMapUI.isOpen,
+  });
 }
 
 function isMapLocked(mapId: string, mapName?: string): boolean {
@@ -427,8 +1110,6 @@ function syncResidents(force = false): void {
     hero.clearPath();
     showToast('Nhân vật đã đổi địa điểm theo lịch.');
   }
-  const visibleGates = getVisibleGateways(currentMap).length;
-  statusText.textContent = currentMap.name + ' · ' + npcManager.spawned.length + ' NPC · ' + visibleGates + ' cổng';
 }
 
 let currentMap: MapData | null = null;
@@ -440,8 +1121,6 @@ let shellActive = true;
 
 const keys = new Set<string>();
 let dragStart: { x: number; y: number; moved: boolean } | null = null;
-let fpsFrames = 0;
-let fpsAccum = 0;
 
 function showToast(msg: string, duration = 2400): void {
   toastEl.textContent = msg;
@@ -453,7 +1132,13 @@ function showToast(msg: string, duration = 2400): void {
 }
 
 function toggleStealthMode(): void {
-  hero.setStealth(!hero.stealth);
+  const next = !hero.stealth;
+  if (next) {
+    meditationManager.stopMeditation();
+    sitManager.stopSit();
+    killStanceActive = false;
+  }
+  hero.setStealth(next);
   audio.playUi('click');
   notifyReact();
   showToast(
@@ -470,6 +1155,8 @@ function toggleMeditationMode(): void {
     sitManager.stopSit();
     showToast('Đã đứng dậy kết thúc Tọa Thiền / Điều Tức.', 1800);
   } else {
+    hero.setStealth(false);
+    killStanceActive = false;
     sitAccumSec = 0;
     const hasInternal = Boolean(kungfu.equippedInternal);
     if (hasInternal) meditationManager.startMeditation();
@@ -483,6 +1170,100 @@ function toggleMeditationMode(): void {
     );
   }
   notifyReact();
+}
+
+function getStance(): HeroStance {
+  if (meditationManager.meditating || sitManager.sitting) return 'meditate';
+  if (hero.stealth) return 'stealth';
+  if (killStanceActive) return 'kill';
+  return 'normal';
+}
+
+function setStance(stance: HeroStance): void {
+  if (stance === 'normal') {
+    hero.setStealth(false);
+    meditationManager.stopMeditation();
+    sitManager.stopSit();
+    killStanceActive = false;
+    audio.playUi('click');
+    notifyReact();
+    return;
+  }
+  if (stance === 'stealth') {
+    meditationManager.stopMeditation();
+    sitManager.stopSit();
+    killStanceActive = false;
+    hero.setStealth(true);
+    audio.playUi('click');
+    notifyReact();
+    showToast('👁 Đã bật Đi lặng lẽ (Tiềm hành).', 2200);
+    return;
+  }
+  if (stance === 'meditate') {
+    if (!meditationManager.meditating && !sitManager.sitting) {
+      toggleMeditationMode();
+    }
+    return;
+  }
+  if (stance === 'kill') {
+    hero.setStealth(false);
+    meditationManager.stopMeditation();
+    sitManager.stopSit();
+    killStanceActive = true;
+    audio.playUi('click');
+    notifyReact();
+    showToast('⚔ Đã bật Sát khí — tương tác hoặc nhấn vào NPC để giao chiến trực tiếp!', 2600);
+  }
+}
+
+function getActiveTraitBadges(): HudTraitBadge[] {
+  const out: HudTraitBadge[] = [];
+  for (const tid of heroProfile.activeTraitIds) {
+    const tr = catalogs.traits.find((t) => t.id === tid || String(t.uid) === tid);
+    if (tr) out.push({ id: tr.id, name: tr.name, desc: tr.desc });
+    if (out.length >= 3) break;
+  }
+  if (out.length === 0 && player.traitName) {
+    out.push({ id: 'starter_trait', name: player.traitName, desc: 'Thiên phú khởi đầu' });
+  }
+  return out;
+}
+
+function getHudPromptTarget(): HudPromptTarget | null {
+  if (loadingMap || isModalOpen()) return null;
+  if (npcManager.nearestNpc) {
+    const n = npcManager.nearestNpc.def;
+    const label = killStanceActive
+      ? `⚔ Giao chiến · ${n.name}`
+      : n.isWildBeast
+        ? (hero.stealth ? `🗡 Đột kích · ${n.name}` : `⚔ Giao chiến · ${n.name}`)
+        : hero.stealth
+          ? `Ám hành · ${n.name}`
+          : `Nói chuyện · ${n.name}`;
+    return {
+      kind: 'npc',
+      id: n.id,
+      label,
+      subLabel: n.title || undefined,
+      hotkey: 'E',
+    };
+  }
+  const objPrompt = worldInteractables.getNearestPrompt();
+  if (objPrompt) return objPrompt;
+  const gw = hero.nearestGateway;
+  if (gw && gw.targetMapId !== '0') {
+    const target = gw.targetMapId;
+    const label = /^100[0-7]$/.test(target)
+      ? `Ra ${catalogs.overworldRegions.find((r) => r.id === target)?.name ?? `Khu vực ${target}`}`
+      : `Vào ${(mapsIndex.find((m) => m.id === target)?.name ?? `Map ${target}`).replace(/\s*\(\d+\)\s*$/, '')}`;
+    return {
+      kind: 'gateway',
+      id: target,
+      label,
+      hotkey: 'E',
+    };
+  }
+  return null;
 }
 
 function buildDynamicCombatSkills(): SkillDef[] {
@@ -632,6 +1413,29 @@ function buildDynamicCombatSkills(): SkillDef[] {
   return out;
 }
 
+function enterMapCombatVisuals(extraNpcIds: Iterable<string> = []): void {
+  hero.container.visible = false;
+  const hiddenIds = new Set<string>(extraNpcIds);
+  for (const pid of heroProfile.partyIds) {
+    hiddenIds.add(pid);
+    const npc = allNpcs.find((n) => n.id === pid);
+    if (npc?.uid) hiddenIds.add(String(npc.uid));
+  }
+  if (activeBattleNpc) {
+    hiddenIds.add(activeBattleNpc.id);
+    if (activeBattleNpc.uid) hiddenIds.add(String(activeBattleNpc.uid));
+  }
+  for (const u of combatUI.engine.units) {
+    for (const sp of npcManager.spawned) {
+      if (sp.def.name === u.name || `e_${sp.def.id}` === u.id) {
+        hiddenIds.add(sp.def.id);
+        if (sp.def.uid) hiddenIds.add(String(sp.def.uid));
+      }
+    }
+  }
+  npcManager.setCombatHiddenNpcs(hiddenIds);
+}
+
 function launchBattle(
   battleId: string,
   options?: { ambush?: boolean; skipFormation?: boolean; enemyNames?: string[] },
@@ -641,9 +1445,22 @@ function launchBattle(
   worldMapUI.close();
   relationsUI.close();
   characterUI.close();
+  killStanceActive = false;
   lastBattleVictoryResult = null;
   lastBattleEnemyNames = options?.enemyNames ?? [];
   pendingBattleOutcomeCb = onComplete ?? null;
+  const preHide = new Set<string>();
+  const pendingReq = storyEngine.pendingFight;
+  if (pendingReq?.npcUid) preHide.add(String(pendingReq.npcUid));
+  if (options?.enemyNames) {
+    for (const sp of npcManager.spawned) {
+      if (options.enemyNames.includes(sp.def.name)) {
+        preHide.add(sp.def.id);
+        if (sp.def.uid) preHide.add(String(sp.def.uid));
+      }
+    }
+  }
+  enterMapCombatVisuals(preHide);
   const cache = getCombatCatalogsCache();
   const inBattlefields = Boolean(
     cache.battlefields[battleId] ||
@@ -654,9 +1471,12 @@ function launchBattle(
       playerLevel: player.level,
       ambush: options?.ambush,
       skipFormation: options?.skipFormation,
+    }).then(() => {
+      if (combatUI.isOpen) enterMapCombatVisuals(preHide);
     });
   } else {
     combatUI.open(battleId);
+    if (combatUI.isOpen) enterMapCombatVisuals(preHide);
   }
 }
 
@@ -700,7 +1520,10 @@ function openNpcBattle(npc: NpcDef, mode: 'spar' | 'hostile' | 'ambush'): void {
   worldMapUI.close();
   relationsUI.close();
   characterUI.close();
+  killStanceActive = false;
   activeBattleNpc = npc;
+  const participantIds = new Set<string>([npc.id]);
+  if (npc.uid) participantIds.add(String(npc.uid));
   if (mode === 'hostile' || mode === 'ambush') {
     relations.addFavor(npc.id, mode === 'ambush' ? -45 : -35);
     if (npc.factionId) {
@@ -744,6 +1567,8 @@ function openNpcBattle(npc: NpcDef, mode: 'spar' | 'hostile' | 'ambush'): void {
       .slice(0, 2);
     const slots: Array<[number, number]> = [[5, 1], [5, 3]];
     nearbyAllies.forEach((ally, idx) => {
+      participantIds.add(ally.def.id);
+      if (ally.def.uid) participantIds.add(String(ally.def.uid));
       enemies.push({
         id: `e_${ally.def.id}`,
         name: ally.def.name,
@@ -775,11 +1600,103 @@ function openNpcBattle(npc: NpcDef, mode: 'spar' | 'hostile' | 'ambush'): void {
     rewardSilver: mode === 'spar' ? 20 : (isBeast ? 45 : 95) + (enemies.length - 1) * 35,
     enemies,
   };
+  enterMapCombatVisuals(participantIds);
   combatUI.openCustomEncounter(enc, mode === 'ambush');
+}
+
+function buildGatheringSession(kind: GatheringKind, node: WorldInteractable): GatheringSession {
+  const skillMap: Record<GatheringKind, GatheringSession['requiredSkillId']> = {
+    mine: 'ls_mining',
+    chop: 'ls_logging',
+    herb: 'ls_herb',
+    fish: 'ls_fish',
+    bug: 'ls_bug',
+  };
+  const fallbackMap: Record<GatheringKind, { itemId: string; name: string }> = {
+    mine: { itemId: '27502', name: 'Thiết Khoáng Thạch' },
+    chop: { itemId: '28002', name: 'Gỗ Tùng Khô' },
+    herb: { itemId: '27003', name: 'Hoàng Kỳ Thảo' },
+    fish: { itemId: '26101', name: 'Cá Chép Sông' },
+    bug: { itemId: '29006', name: 'Kim Giáp Trùng' },
+  };
+  const matchPattern: Record<GatheringKind, RegExp> = {
+    mine: /khoáng|thiết|đồng|ngọc|thạch/i,
+    chop: /gỗ|mộc|tùng|trúc|củi/i,
+    herb: /thảo|dược|sâm|linh chi|cam thảo/i,
+    fish: /cá|tôm|cua|lươn|rùa/i,
+    bug: /trùng|bướm|dế|nhện|bọ|ong/i,
+  };
+
+  const candidates = shopCatalog
+    .filter((it) => (it.category === 'material' || it.type === 'consumable') && matchPattern[kind].test(it.name))
+    .slice(0, 6);
+  const possibleDrops =
+    candidates.length > 0
+      ? candidates.map((it) => ({
+          itemId: it.id,
+          name: it.name,
+          weight: Math.max(10, 100 - (it.rarityTier ?? 0) * 18),
+          rarity: it.rarityTier ?? 0,
+        }))
+      : [
+          {
+            itemId: fallbackMap[kind].itemId,
+            name: node.rewardItemName || fallbackMap[kind].name,
+            weight: 100,
+            rarity: 1,
+          },
+        ];
+
+  const mapNum = Number(currentMap?.id ?? 0);
+  const tier = mapNum >= 20000 ? 2 : 1;
+  return {
+    kind,
+    nodeId: node.id,
+    nodeName: node.label,
+    mapId: currentMap?.id ?? '1100',
+    tier,
+    requiredSkillId: skillMap[kind],
+    possibleDrops,
+  };
+}
+
+function handleGatheringComplete(node: WorldInteractable, result: GatheringResult): void {
+  if (!adminMode.enabled && result.staminaCost > 0) {
+    heroProfile.spendStamina(result.staminaCost);
+  }
+  timeSystem.advanceShichen(node.hoursCost || 1);
+  const sk = lifeSkills.recordActivity(result.skillId, result.xpGained);
+  for (const it of result.items) {
+    const resolved = player.getItem(it.itemId) ?? player.getItemByRawName(it.name);
+    player.addItem(resolved?.id ?? it.itemId, it.qty);
+  }
+  if (result.success) {
+    worldInteractables.markConsumed(node);
+    audio.playUi('win');
+  } else {
+    audio.playUi('click');
+  }
+  syncResidents();
+  refreshPlayerBadge();
+  notifyReact();
+  const itemSummary = result.items.map((i) => `【${i.name}】×${i.qty}`).join(', ');
+  showToast(
+    `${result.success ? '✦ Thu hoạch' : '📘 Thực hành'} ${node.label}: +${result.xpGained} EXP${itemSummary ? ` · ${itemSummary}` : ''}${sk.leveledUp ? ` · ★ LÊN CẤP ${sk.level}!` : ''}`,
+    3600,
+  );
 }
 
 function handleWorldInteractable(node: WorldInteractable): void {
   if (node.consumed) return;
+  scenario.setFlag(`clicked_${node.id}`);
+  if (node.label) scenario.setFlag(`clicked_${node.label}`);
+  if (node.unlockSecretFlag) scenario.setFlag(`clicked_${node.unlockSecretFlag}`);
+  if (currentMap?.id === '5006' && node.kind === 'altar') {
+    scenario.setFlag('clicked_Role1-1 thần Kham');
+  } else if (currentMap?.id === '20100' && node.kind === 'altar') {
+    scenario.setFlag('clicked_M20100-12 Anh hùng pho tượng');
+  }
+  if (worldInteractables.dispatchInteractHook(node, currentMap?.id)) return;
   if (node.kind === 'sleep') {
     audio.playUi('click');
     window.dispatchEvent(new CustomEvent('wuxia-open-sleep', { detail: node.label }));
@@ -794,6 +1711,11 @@ function handleWorldInteractable(node: WorldInteractable): void {
     audio.playUi('click');
     window.dispatchEvent(new CustomEvent('game-panel', { detail: 'craft' }));
     showToast(`⚒ Đã mở bàn ${node.label}!`, 2000);
+    return;
+  }
+  if (node.kind === 'bounty_board') {
+    audio.playUi('click');
+    openReactPanel('bounty_board', { bountyCityMapId: node.bountyCityMapId || currentMap?.id || '20100' });
     return;
   }
   if (node.kind === 'well') {
@@ -866,13 +1788,13 @@ function handleWorldInteractable(node: WorldInteractable): void {
     return;
   }
 
-  // Gathering: mine, chop, herb, fish, bug
+  // Fallback Gathering: mine, chop, herb, fish, bug
   if (!adminMode.enabled && !heroProfile.spendStamina(node.staminaCost)) {
     showToast(`Thể lực không đủ (cần ${node.staminaCost}) — hãy tìm giường ngủ nghỉ!`);
     return;
   }
   timeSystem.advanceShichen(node.hoursCost);
-  const skillId = node.skillId ?? 'ls_mine';
+  const skillId = node.skillId ?? 'ls_mining';
   const res = lifeSkills.recordActivity(skillId, 55);
   const silverGain = node.rewardSilver + res.level * 6;
   player.addSilver(silverGain);
@@ -907,7 +1829,8 @@ function walkAndInteractNode(node: WorldInteractable): void {
     hero.setPath(path);
     if (!camera.following) camera.follow();
   } else {
-    handleWorldInteractable(node);
+    pendingInteractNode = null;
+    showToast('Không thể đi tới vị trí đó', 1600);
   }
 }
 
@@ -929,6 +1852,8 @@ function enterGateway(gw: MapData['gateways'][number]): void {
   if (/^100[0-7]$/.test(gw.targetMapId) && currentMap) {
     audio.playUi('door');
     worldMapUI.openOverworld(gw.targetMapId, currentMap.id);
+    void runPendingHeadlessChecks(true);
+    void checkAndTriggerMapStories({ trigger: 'worldmap', onWorldMap: true });
     return;
   }
   const targetExists = mapsIndex.some((m) => m.id === gw.targetMapId);
@@ -986,6 +1911,10 @@ const dialogueUI = new DialogueUI(relations, {
       `🐎 Thuê xe ngựa tới ${route.name} (-${route.fare} Bạc, ${route.hours} canh giờ)${ls.leveledUp ? ` · Thức đồ lên cấp ${ls.level}!` : ''}`,
       3000,
     );
+    if (currentMap?.id === '1100' && route.mapId !== '1100' && route.mapId !== '1301' && route.mapId !== '1400') {
+      scenario.setFlag('left_nameless_village');
+      syncDiscovery();
+    }
     void openMap(route.mapId, undefined, currentMap?.id);
   },
   onFlag: (flag) => {
@@ -1001,13 +1930,22 @@ const dialogueUI = new DialogueUI(relations, {
   },
   onAction: (npc, action) => {
     if (action === 'story') {
-      const ids = npc.uid ? storyEngine.getNpcStoryIds(npc.uid) : [];
+      const ctx: StoryEvaluationContext = {
+        ...buildStoryEvalContext(),
+        talkingNpcUid: npc.uid ?? currentTalkingNpcUid ?? null,
+      };
       void (async () => {
-        const graph = await storyEngine.pickNextStory(ids, scenario.flags);
-        if (graph) {
-          window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: graph }));
-        } else if (ids[0]) {
-          await playStoryById(ids[0]);
+        const pending = await storyEngine.getPendingNpcStories(npc.uid, ctx);
+        const entry = pending[0];
+        if (entry) {
+          storyEngine.markStarted(entry.graph, timeSystem.day);
+          storyDirector.begin();
+          notifyReact();
+          window.dispatchEvent(
+            new CustomEvent('wuxia-play-story', {
+              detail: { graph: entry.graph, initialNodeId: entry.initialNodeId },
+            }),
+          );
         } else {
           showToast(`${npc.name} hiện không có sự kiện cốt truyện mới.`);
         }
@@ -1015,7 +1953,7 @@ const dialogueUI = new DialogueUI(relations, {
       return;
     }
     if (action === 'trade') {
-      lifeSkills.recordActivity('ls_speech', 15);
+      lifeSkills.recordActivity('ls_eloquence', 15);
       window.dispatchEvent(new CustomEvent('game-panel', { detail: 'shop' }));
       return;
     }
@@ -1195,6 +2133,7 @@ const dialogueUI = new DialogueUI(relations, {
     }
   },
   onClose: () => {
+    currentTalkingNpcUid = null;
     npcManager.stopTalking();
     keys.clear();
   },
@@ -1247,7 +2186,14 @@ const worldMapUI = new WorldMapUI({
     if (c.stamina > 0 || c.hours > 0) {
       showToast(`🧭 Lên đường (-${c.stamina} Thể lực · +${c.hours} canh giờ)`, 2400);
     }
-    void openMap(mapId, undefined, fromMapId ?? currentMap?.id);
+    const originMapId = fromMapId ?? currentMap?.id;
+    if (originMapId === '1100' && mapId !== '1100' && mapId !== '1301' && mapId !== '1400') {
+      scenario.setFlag('left_nameless_village');
+      syncDiscovery();
+    }
+    void runPendingHeadlessChecks(true);
+    void checkAndTriggerMapStories({ trigger: 'worldmap', onWorldMap: true });
+    void openMap(mapId, undefined, originMapId);
   },
   onWalkToGate: (a, b) => {
     if (!collision) return;
@@ -1344,14 +2290,9 @@ function getPartySummary(): PartyMemberSummary[] {
 }
 
 function refreshPlayerBadge(): void {
-  const portrait = $<HTMLImageElement>('hero-face');
-  portrait.src = getPortraitUrl(player.charId);
-  portrait.alt = player.name;
-  $('hud-name').textContent = player.name;
-  const stats = getTotalHeroStats();
-  $('hud-hp').textContent = 'HP ' + stats.maxHp;
-  $('hud-mp').textContent = 'MP ' + stats.maxMp;
-  $('hud-level').textContent = `Lv.${player.level}`;
+  const eff = getTotalHeroStats();
+  heroCurrentHp = Math.min(eff.maxHp, Math.max(1, heroCurrentHp));
+  heroCurrentMp = Math.min(eff.maxMp, Math.max(0, heroCurrentMp));
 }
 
 const characterUI = new CharacterUI(player, {
@@ -1616,6 +2557,9 @@ const combatUI = new CombatUI(
   },
   (reason) => {
     keys.clear();
+    hero.container.visible = true;
+    npcManager.setCombatHiddenNpcs(new Set());
+    lastBattleResultCode = reason === 'victory' ? 0 : reason === 'defeat' ? 1 : 3;
     activeBattleNpc = null;
     hostileAggroCooldown = 6;
     npcManager.setAggroGrace(5.5);
@@ -1648,15 +2592,32 @@ const combatUI = new CombatUI(
   },
 );
 
-function isModalOpen(): boolean {
+const combatMapOverlay = new CombatMapOverlay(renderer, {
+  onCellClick: (gx, gy) => {
+    void combatUI.handleMapCellClick(gx, gy);
+  },
+  onCellHover: (gx, gy) => {
+    combatUI.handleMapHover(gx, gy);
+  },
+});
+combatUI.setOverlay(combatMapOverlay);
+combatUI.setAnchorProvider(() => {
+  if (!collision) return { originA: 0, originB: 0, blockedCells: new Set<string>() };
+  return computeCombatAnchor(hero.a, hero.b, collision);
+});
+
+function isNonCombatModalOpen(): boolean {
   return (
     shellActive ||
     dialogueUI.isOpen ||
     worldMapUI.isOpen ||
     relationsUI.isOpen ||
-    combatUI.isOpen ||
     characterUI.isOpen
   );
+}
+
+function isModalOpen(): boolean {
+  return isNonCombatModalOpen() || combatUI.isOpen;
 }
 
 function setLoading(show: boolean, title = '', detail = '', pct = 0): void {
@@ -1676,6 +2637,11 @@ function openNpcDialogue(npc: NpcDef): void {
     openNpcBattle(npc, hero.stealth ? 'ambush' : 'hostile');
     return;
   }
+  if (killStanceActive) {
+    openNpcBattle(npc, 'hostile');
+    return;
+  }
+  currentTalkingNpcUid = npc.uid ?? null;
   player.markCondition('talk_npc', npc.id);
   scenario.setFlag(`talked_${npc.id}`);
   if (npc.uid) {
@@ -1830,8 +2796,7 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     npcManager.clear(renderer.entityLayer);
     currentMap = mapData;
     collision = new CollisionGrid(mapData);
-    mapSelect.value = mapId;
-    minimapTitle.textContent = mapData.name.replace(/\s*\(\d+\)\s*$/, '');
+    if (minimapTitle) minimapTitle.textContent = mapData.name.replace(/\s*\(\d+\)\s*$/, '');
     const mmColor = document.getElementById('minimap-color-img') as HTMLImageElement | null;
     if (mmColor) {
       const cUrl = catalogs.colorMinimaps[mapId] || catalogs.areaMinimaps.hdImages[mapId];
@@ -1855,11 +2820,14 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     const [sa, sb] = resolveEntranceSpawn(mapData, collision, spawnPoint, prevMapId);
     fowManager.revealAround(mapId, sa, sb, 7);
     hero.place(sa, sb, 1.35);
+    lastStoryTileKey = `${mapId}:${Math.round(sa)},${Math.round(sb)}`;
+    lastStoryNearestNpcId = '';
     accessible = collision.reachableFrom(sa, sb);
     lastSchedule = '';
     syncResidents();
     worldInteractables.populateForMap(mapData, collision, renderer.entityLayer, sa, sb);
     pendingInteractNode = null;
+    activeMiningInteractable = null;
     scenario.setFlag(`visited_${mapId}`);
     worldDiscovery.recordVisit(mapId, regionId);
     syncDiscovery();
@@ -1867,7 +2835,7 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     audio.playBgmForMap(mapId);
     player.save(mapId, sa, sb);
     notifyReact();
-    void runHeadlessGraphsForCandidates([...storyEngine.getMapStoryIds(mapId), ...(storyEngine.index?.global ?? [])]);
+    void runPendingHeadlessChecks(false);
 
     // Play authentic city arrival MP4 cutscene (Day/Night) on first visit to major cities (20100..20500)
     let playedVideo = false;
@@ -1886,15 +2854,10 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
       }
     }
 
-    // Auto-trigger canonical Unity StoryGraph for this map when conditions match (progressive story flow!)
+    // Auto-trigger canonical & pending Unity StoryGraphs for ALL maps when conditions match
     const triggerMapStory = async () => {
-      const autoGraph = await storyEngine.getAutoTriggerStory(mapId, scenario.flags);
-      if (autoGraph && currentMap?.id === mapId) {
-        storyEngine.markStarted(autoGraph, timeSystem.day);
-        storyDirector.begin();
-        notifyReact();
-        window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: autoGraph }));
-      }
+      if (currentMap?.id !== mapId) return;
+      await checkAndTriggerMapStories({ trigger: 'map_enter', onWorldMap: false });
     };
     if (playedVideo) {
       const onVidEnd = () => {
@@ -1912,10 +2875,6 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     mapData.name = displayName;
     camera.snapToTarget(hero.a, hero.b, hero.x, hero.y);
     showSceneTitleBanner(mapId, displayName);
-
-    const npcCount = npcManager.spawned.length;
-    const visGatesCount = getVisibleGateways(mapData).length;
-    statusText.textContent = `${mapData.name} · ${mapData.rows.length.toLocaleString('vi')} đối tượng · ${npcCount} NPC · ${visGatesCount} cổng · ${collision.blocks.size.toLocaleString('vi')} ô chặn`;
   } catch (err) {
     console.error('openMap failed:', mapId, err);
     showToast(`Lỗi khi mở map ${mapId}: ${String(err)}`, 4000);
@@ -1928,15 +2887,11 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
 function toggleCollisionDebug(): void {
   debugCollision = !debugCollision;
   renderer.setDebugCollision(debugCollision);
-  debugLegend.hidden = !debugCollision;
-  btnCollision.textContent = `Va chạm: ${debugCollision ? 'Bật' : 'Tắt'}`;
-  btnCollision.classList.toggle('active', debugCollision);
+  if (debugLegend) debugLegend.hidden = !debugCollision;
 }
 
 function toggleGhost(): void {
   hero.ghost = !hero.ghost;
-  btnGhost.textContent = `Xuyên vật: ${hero.ghost ? 'Bật' : 'Tắt'}`;
-  btnGhost.classList.toggle('active', hero.ghost);
   if (!hero.ghost && collision && !collision.isWalkable(hero.a, hero.b)) {
     const [sa, sb] = collision.findNearestWalkable(hero.a, hero.b);
     hero.place(sa, sb);
@@ -1945,9 +2900,13 @@ function toggleGhost(): void {
 }
 
 function interact(): void {
-  // Prioritize nearby NPC conversation, then World Interactable (Sleep/Mine/Chop/Herb/Chest), then Gateway
+  // Prioritize nearby NPC conversation (or direct combat in Sát stance), then World Interactable, then Gateway
   if (npcManager.nearestNpc) {
-    openNpcDialogue(npcManager.nearestNpc.def);
+    if (killStanceActive) {
+      openNpcBattle(npcManager.nearestNpc.def, 'hostile');
+    } else {
+      openNpcDialogue(npcManager.nearestNpc.def);
+    }
     return;
   }
   if (worldInteractables.nearest && !worldInteractables.nearest.consumed) {
@@ -1960,90 +2919,17 @@ function interact(): void {
 }
 
 function bindEvents(): void {
-  const tabs=$('game-tabs');
-  let reactPanel='none';
-  const paintTabs=()=>{
-    const active=characterUI.isOpen ? $('char-overlay').dataset.active :
-      relationsUI.isOpen ? 'relations' : worldMapUI.isOpen ? 'map' : reactPanel;
-    tabs.hidden=!active || active==='none' || dialogueUI.isOpen || combatUI.isOpen;
-    tabs.querySelectorAll<HTMLButtonElement>('button').forEach(btn=>{
-      btn.setAttribute('aria-pressed',String(active===btn.dataset.menu));
-    });
-    tabs.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
-  };
-  const observer=new MutationObserver(paintTabs);
-  for(const id of ['char-overlay','relations-overlay','worldmap-overlay','dialogue-overlay','combat-overlay']) {
-    observer.observe($(id),{attributes:true,attributeFilter:['hidden','data-active']});
+  const observer = new MutationObserver(() => {
+    notifyReact();
+  });
+  for (const id of ['char-overlay', 'relations-overlay', 'worldmap-overlay', 'dialogue-overlay', 'combat-overlay']) {
+    const el = document.getElementById(id);
+    if (el) observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'data-active'] });
   }
-  window.addEventListener('wuxia-screen-change',e=>{
-    reactPanel=(e as CustomEvent).detail.overlay??'none';
-    paintTabs();
-  });
-  paintTabs();
-  tabs.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
-    btn.onclick = () => {
-      const key = btn.dataset.menu!;
-      audio.playUi('tab');
-      characterUI.close();
-      relationsUI.close();
-      worldMapUI.close();
-      const reactPanels = ['life', 'kungfu', 'meridian', 'shop', 'craft', 'fief', 'journal', 'save', 'appearance', 'achievements', 'handbook'];
-      window.dispatchEvent(new CustomEvent('game-panel', { detail: reactPanels.includes(key) ? key : 'none' }));
-      if (key === 'stats' || key === 'bag' || key === 'quests') characterUI.open(key);
-      if (key === 'relations') relationsUI.open(allNpcs);
-      if (key === 'map' && currentMap) worldMapUI.openSmart(currentMap.id);
-    };
-  });
-  const cameraPanel = $<HTMLDetailsElement>('camera-panel');
-  document.addEventListener('pointerdown', e => {
-    if (!cameraPanel.contains(e.target as Node)) cameraPanel.open = false;
-  });
-  mapSelect.addEventListener('change', () => {
-    $<HTMLDetailsElement>('camera-panel').open = false;
-    mapSelect.blur();
-    void openMap(mapSelect.value);
-  });
 
-  $('btn-bag').addEventListener('click', () => characterUI.open('bag'));
-  $('hud-portrait').addEventListener('click', () => characterUI.open('stats'));
-  $('mini-toggle').addEventListener('click', () => {
-    const panel = $('minimap-wrap');
-    panel.hidden = !panel.hidden;
-    $('mini-toggle').setAttribute('aria-expanded', String(!panel.hidden));
-  });
   document.getElementById('minimap-expand')?.addEventListener('click', () => {
     if (currentMap) worldMapUI.open(currentMap.id, 'area');
   });
-  btnCharacter.addEventListener('click', () => {
-    dialogueUI.close();
-    worldMapUI.close();
-    relationsUI.close();
-    combatUI.close();
-    characterUI.toggle('stats');
-  });
-  btnCombat.addEventListener('click', () => {
-    dialogueUI.close();
-    worldMapUI.close();
-    relationsUI.close();
-    characterUI.close();
-    combatUI.open();
-  });
-  btnWorldMap.addEventListener('click', () => {
-    if (currentMap) worldMapUI.toggle(currentMap.id);
-  });
-  btnRelations.addEventListener('click', () => {
-    relationsUI.toggle(allNpcs);
-  });
-  btnCollision.addEventListener('click', toggleCollisionDebug);
-  btnGhost.addEventListener('click', toggleGhost);
-  btnFollow.addEventListener('click', () => {
-    camera.follow();
-    camera.snapToTarget(hero.a, hero.b, hero.x, hero.y);
-  });
-  btnFit.addEventListener('click', () => camera.fitBounds());
-  btnZoomIn.addEventListener('click', () => camera.zoomAt(1.35));
-  btnZoomOut.addEventListener('click', () => camera.zoomAt(1 / 1.35));
-  gatewayPrompt.addEventListener('click', interact);
 
   window.addEventListener('resize', () => {
     camera.resize(renderer.app.screen.width, renderer.app.screen.height);
@@ -2055,13 +2941,17 @@ function bindEvents(): void {
     const k = e.key.toLowerCase();
 
     if (k === 'escape') {
-      $<HTMLDetailsElement>('camera-panel').open = false;
-      $('minimap-wrap').hidden = true;
-      $('mini-toggle').setAttribute('aria-expanded','false');
+      const mmWrap = document.getElementById('minimap-wrap');
+      if (mmWrap) mmWrap.hidden = true;
       dialogueUI.close();
       worldMapUI.close();
       relationsUI.close();
-      combatUI.close();
+      if (combatUI.isOpen) {
+        const out = combatUI.engine.outcome;
+        const reason =
+          out === 'victory' ? 'victory' : out === 'defeat' ? 'defeat' : 'manual';
+        combatUI.close(reason);
+      }
       characterUI.close();
       return;
     }
@@ -2075,14 +2965,6 @@ function bindEvents(): void {
       worldMapUI.close();
       relationsUI.close();
       characterUI.toggle();
-      return;
-    }
-
-    if (k === 'b' && !dialogueUI.isOpen) {
-      worldMapUI.close();
-      relationsUI.close();
-      characterUI.close();
-      combatUI.open();
       return;
     }
 
@@ -2123,20 +3005,33 @@ function bindEvents(): void {
   window.addEventListener('blur', () => keys.clear());
 
   gameRoot.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || isModalOpen()) return;
+    if (e.button !== 0 || isNonCombatModalOpen()) return;
     dragStart = { x: e.clientX, y: e.clientY, moved: false };
     gameRoot.setPointerCapture(e.pointerId);
   });
 
   gameRoot.addEventListener('pointermove', (e) => {
-    if (!dragStart) return;
-    const dx = e.clientX - dragStart.x;
-    const dy = e.clientY - dragStart.y;
-    if (Math.hypot(dx, dy) > 6) dragStart.moved = true;
-    if (dragStart.moved) {
-      camera.panByScreenDelta(dx, dy);
-      dragStart.x = e.clientX;
-      dragStart.y = e.clientY;
+    if (dragStart) {
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      if (Math.hypot(dx, dy) > 6) dragStart.moved = true;
+      if (dragStart.moved) {
+        camera.panByScreenDelta(dx, dy);
+        dragStart.x = e.clientX;
+        dragStart.y = e.clientY;
+      }
+      return;
+    }
+    if (isNonCombatModalOpen()) return;
+    const rect = gameRoot.getBoundingClientRect();
+    if (combatUI.isOpen) {
+      const cell = combatMapOverlay.pickScreenPoint(e.clientX, e.clientY, camera, rect);
+      if (cell) combatUI.handleMapHover(cell[0], cell[1]);
+      return;
+    }
+    if (collision) {
+      const [wx, wy] = camera.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      worldInteractables.setHoveredAtWorldPos(wx, wy);
     }
   });
 
@@ -2145,9 +3040,17 @@ function bindEvents(): void {
     if (!dragStart) return;
     const wasClick = !dragStart.moved;
     dragStart = null;
-    if (!wasClick || !collision || isModalOpen()) return;
+    if (!wasClick || !collision || isNonCombatModalOpen()) return;
 
     const rect = gameRoot.getBoundingClientRect();
+
+    // Route map clicks directly to on-map isometric CombatUI without moving roaming hero
+    if (combatUI.isOpen) {
+      const cell = combatMapOverlay.pickScreenPoint(e.clientX, e.clientY, camera, rect);
+      if (cell) void combatUI.handleMapCellClick(cell[0], cell[1]);
+      return;
+    }
+
     const [wx, wy] = camera.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
 
     // Check if player clicked on an NPC
@@ -2180,7 +3083,7 @@ function bindEvents(): void {
   gameRoot.addEventListener(
     'wheel',
     (e) => {
-      if (isModalOpen()) return;
+      if (isNonCombatModalOpen()) return;
       e.preventDefault();
       const rect = gameRoot.getBoundingClientRect();
       const ox = e.clientX - rect.left - rect.width / 2;
@@ -2323,12 +3226,27 @@ async function bootstrap(): Promise<void> {
         openReactPanel('bounty_board', { bountyCityMapId: cityMapId });
       },
       onOpenGathering: (kind, node) => {
+        audio.playUi('click');
         if (kind === 'mine') {
-          audio.playUi('click');
+          activeMiningInteractable = node;
           openReactPanel('mining', { miningNodeId: node.id });
         } else {
-          handleWorldInteractable(node);
+          const session = buildGatheringSession(kind, node);
+          window.dispatchEvent(new CustomEvent('wuxia-open-gathering', { detail: { session, node } }));
         }
+      },
+      onOpenLockpick: (node) => {
+        audio.playUi('click');
+        window.dispatchEvent(new CustomEvent('wuxia-open-lockpick', { detail: node }));
+      },
+      onOpenSleep: (node) => {
+        audio.playUi('click');
+        window.dispatchEvent(new CustomEvent('wuxia-open-sleep', { detail: node.label }));
+      },
+      onOpenCraft: (node) => {
+        audio.playUi('click');
+        window.dispatchEvent(new CustomEvent('game-panel', { detail: 'craft' }));
+        showToast(`⚒ Đã mở bàn ${node.label}!`, 2000);
       },
     });
 
@@ -2571,10 +3489,6 @@ async function bootstrap(): Promise<void> {
         ),
     });
 
-    mapSelect.replaceChildren(
-      ...mapsIndex.map((m) => new Option(`${m.name} (${m.draw.toLocaleString('vi')})`, m.id)),
-    );
-
     window.addEventListener('wuxia-screen-change', (ev) => {
       const detail = (ev as CustomEvent<{ screen: string; overlayOpen?: boolean } | string>).detail;
       if (typeof detail === 'string') {
@@ -2654,7 +3568,7 @@ async function bootstrap(): Promise<void> {
         if (!player.removeItem(item.id, 1)) return;
         const next = relations.addFavor(npc.id, favorGain);
         heroProfile.addVirtue('etiquette', affinity === 'love' ? 4 : 2);
-        const sp = lifeSkills.recordActivity('ls_speech', affinity === 'love' ? 40 : 25);
+        const sp = lifeSkills.recordActivity('ls_eloquence', affinity === 'love' ? 40 : 25);
         npcManager.refreshRelationColors(relations);
         audio.playUi('win');
         refreshPlayerBadge();
@@ -2726,6 +3640,11 @@ async function bootstrap(): Promise<void> {
         resumeMotion = {};
         heroProfile.reset();
         lifeSkills.reset();
+        killStanceActive = false;
+        currentTalkingNpcUid = null;
+        lastBattleResultCode = null;
+        activeMiningInteractable = null;
+        heroActiveBuffs.clear();
         dlcSystem.difficultyId = profile.difficultyId;
         dlcSystem.difficultyName = profile.difficultyName;
         dlcSystem.expMult = profile.expMult;
@@ -2757,6 +3676,9 @@ async function bootstrap(): Promise<void> {
         player.baseStats.atk += profile.bonus.atk ?? 0;
         player.baseStats.def += profile.bonus.def ?? 0;
         player.baseStats.spd += profile.bonus.spd ?? 0;
+        const freshEff = getTotalHeroStats();
+        heroCurrentHp = freshEff.maxHp;
+        heroCurrentMp = freshEff.maxMp;
 
         if (isAdmin) {
           applyAdminUnlocks();
@@ -2899,7 +3821,7 @@ async function bootstrap(): Promise<void> {
         if (player.silver < item.price) return;
         player.addSilver(-item.price);
         player.addItem(item.id, 1);
-        const tr = lifeSkills.recordActivity('ls_trade', 25);
+        const tr = lifeSkills.recordActivity('ls_commerce', 25);
         audio.playUi('click');
         refreshPlayerBadge();
         notifyReact();
@@ -2908,7 +3830,7 @@ async function bootstrap(): Promise<void> {
       onSellItem: (itemId) => {
         const res = player.sellItem(itemId);
         if (res.sold) {
-          const tr = lifeSkills.recordActivity('ls_trade', 20);
+          const tr = lifeSkills.recordActivity('ls_commerce', 20);
           audio.playUi('click');
           refreshPlayerBadge();
           notifyReact();
@@ -2919,7 +3841,7 @@ async function bootstrap(): Promise<void> {
         if (player.silver < cost) return;
         if (forge.upgrade(slot)) {
           player.addSilver(-cost);
-          const sm = lifeSkills.recordActivity('ls_smith', 45);
+          const sm = lifeSkills.recordActivity('ls_weapon', 45);
           audio.playUi('forge');
           refreshPlayerBadge();
           notifyReact();
@@ -3040,10 +3962,21 @@ async function bootstrap(): Promise<void> {
       },
       onStoryClosed: (closedId) => {
         storyDirector.cleanup();
+        if (
+          storyEngine.pendingFight?.storyId === closedId ||
+          storyEngine.getSuspendedNodeIds(closedId, scenario).length > 0
+        ) {
+          notifyReact();
+          return;
+        }
         // Authentic seamless opening chain: after Role1-1 in Forest 5006 -> transition automatically to Phá Miếu (1301)!
         if (closedId === 'Role1-1' && currentMap?.id === '5006') {
-          if (!scenario.flags.has('Role1-1破庙治疗') && !scenario.flags.has('Role1-1绑架洛千雪') && !scenario.flags.has('Role1-1绑架燕子窝弟子')) {
-            scenario.setFlag('Role1-1破庙治疗');
+          if (
+            !scenario.flags.has('Role1-1_temple_heal') &&
+            !scenario.flags.has('Role1-1_kidnap_luo') &&
+            !scenario.flags.has('Role1-1_kidnap_yanzi')
+          ) {
+            scenario.setFlag('Role1-1_temple_heal');
           }
           scenario.setFlag('prologue_temple_done');
           syncDiscovery();
@@ -3061,11 +3994,17 @@ async function bootstrap(): Promise<void> {
           syncDiscovery();
           showToast('✦ Đêm đầu tại Phá Miếu đã qua — hãy ra cửa Miếu Hoang tiến về Mê Tung Lâm & Vô Danh Tiểu Thôn!', 4200);
         }
+        syncDiscovery();
         notifyReact();
       },
       onStoryActions: {
+        ...buildHeadlessStoryCallbacks(),
         playerName: player.name,
         playerPortraitId: player.charId,
+        scenario,
+        evalContext: () => buildStoryEvalContext(),
+        resolveItemName: (itemId) =>
+          player.getItem(itemId)?.name ?? player.getItemByRawName(itemId)?.name,
         onDirectorStep: (step) => {
           storyDirector.execute(step);
         },
@@ -3088,16 +4027,21 @@ async function bootstrap(): Promise<void> {
           else if (delta < 0) player.removeItem(itemId, -delta);
           notifyReact();
         },
-        onRelation: (npcUid, delta) => {
-          const found = allNpcs.find((n) => n.uid === npcUid);
+        onRelation: (npcUid, delta, mode) => {
+          const found = findNpcByUid(npcUid);
           if (found) {
-            relations.addFavor(found.id, delta);
+            if (mode === 1) {
+              const cur = relations.getFavor(found.id, found.initialFavor);
+              relations.addFavor(found.id, delta - cur);
+            } else {
+              relations.addFavor(found.id, delta);
+            }
             npcManager.refreshRelationColors(relations);
           }
           notifyReact();
         },
         onParty: (npcUid, join) => {
-          const found = allNpcs.find((n) => n.uid === npcUid);
+          const found = findNpcByUid(npcUid);
           if (found) {
             if (join) heroProfile.partyIds.add(found.id);
             else heroProfile.partyIds.delete(found.id);
@@ -3112,15 +4056,8 @@ async function bootstrap(): Promise<void> {
           refreshPlayerBadge();
           notifyReact();
         },
-        onProp: (propName, delta) => {
-          if (propName.includes('名声') || propName.toLowerCase().includes('fame')) {
-            heroProfile.fame = Math.max(0, heroProfile.fame + delta);
-          } else if (propName.includes('体力')) {
-            heroProfile.stamina = Math.max(0, Math.min(heroProfile.maxStamina, heroProfile.stamina + delta));
-          } else if (propName.includes('心情')) {
-            heroProfile.mood = Math.max(0, Math.min(heroProfile.maxMood, heroProfile.mood + delta));
-          }
-          syncDiscovery();
+        onProp: (propName, delta, vMode, npcUid) => {
+          applyStoryPropertyDelta(propName, delta, vMode, npcUid);
           notifyReact();
         },
         onMapIcon: (mapId, show) => {
@@ -3140,16 +4077,35 @@ async function bootstrap(): Promise<void> {
           const bid = req?.battleId || battleName;
           launchBattle(bid, undefined, (outcome) => {
             const resumed = storyEngine.resumeAfterFight(outcome);
-            if (resumed?.nextNodeId) {
-              void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
-                if (g) {
-                  window.dispatchEvent(
-                    new CustomEvent('wuxia-play-story', {
-                      detail: { graph: g, initialNodeId: resumed.nextNodeId },
-                    }),
-                  );
+            if (resumed) {
+              if (resumed.nextNodeId) {
+                void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
+                  if (g) {
+                    window.dispatchEvent(
+                      new CustomEvent('wuxia-play-story', {
+                        detail: { graph: g, initialNodeId: resumed.nextNodeId },
+                      }),
+                    );
+                  }
+                });
+              } else {
+                storyEngine.markCompleted(resumed.storyId, timeSystem.day);
+                if (resumed.storyId === 'Role1-1' && currentMap?.id === '5006') {
+                  if (
+                    !scenario.flags.has('Role1-1_temple_heal') &&
+                    !scenario.flags.has('Role1-1_kidnap_luo') &&
+                    !scenario.flags.has('Role1-1_kidnap_yanzi')
+                  ) {
+                    scenario.setFlag('Role1-1_temple_heal');
+                  }
+                  scenario.setFlag('prologue_temple_done');
+                  syncDiscovery();
+                  void openMap('1301', undefined, '5006');
+                  return;
                 }
-              });
+                syncDiscovery();
+                notifyReact();
+              }
             }
           });
         },
@@ -3163,6 +4119,54 @@ async function bootstrap(): Promise<void> {
           persistUnlockedEnding(endingId);
           notifyReact();
           window.dispatchEvent(new CustomEvent('wuxia-open-ending', { detail: { endingId } }));
+        },
+        onTutorial: (resources) => {
+          if (resources && resources.length > 0) {
+            openReactPanel('tutorial', { tutorialEntryId: resources[0] });
+          } else {
+            openReactPanel('tutorial');
+          }
+        },
+        onVideo: (videoPath) => {
+          const v = catalogs.videoManifest.videos.find(
+            (x) => x.id === videoPath || x.url === videoPath,
+          );
+          window.dispatchEvent(
+            new CustomEvent('wuxia-play-video', {
+              detail: v ?? { id: videoPath, url: videoPath, title: 'Đoạn phim cốt truyện' },
+            }),
+          );
+        },
+        onAuction: (_name, onDone) => {
+          openReactPanel('auction', {
+            auctionMapId: currentMap?.id,
+            onStoryAuctionDone: onDone,
+          });
+        },
+        onSicBo: (_name, onDone) => {
+          openReactPanel('gambling', {
+            gamblingMode: 'sicbo',
+            onStorySicBoDone: onDone,
+          });
+        },
+        onSolveRiddles: (group, count, onDone) => {
+          openReactPanel('riddle', {
+            riddleGroup: group,
+            riddleCount: count,
+            onStoryRiddlesDone: onDone,
+          });
+        },
+        onShowBonds: (_npcUid, onDone) => {
+          openReactPanel('bonds', {
+            bondTab: 'bonds',
+            onStoryBondsDone: onDone,
+          });
+        },
+        onRestoreRelation: (onDone) => {
+          openReactPanel('bonds', {
+            bondTab: 'restore',
+            onStoryRestoreDone: onDone,
+          });
         },
       },
       onAdminAction: (action) => {
@@ -3402,19 +4406,28 @@ async function bootstrap(): Promise<void> {
       onRiddleRewards: (sil, rep) => {
         if (sil > 0) player.addSilver(sil);
         if (rep > 0) heroProfile.fame += rep;
-        lifeSkills.recordActivity('ls_speech', 35);
+        lifeSkills.recordActivity('ls_eloquence', 35);
         refreshPlayerBadge();
         notifyReact();
         showToast(`🏮 Giải đố xuất sắc: +${sil} Bạc · +${rep} Danh vọng!`, 3000);
       },
       onMiningYield: (itemId, qty, xp) => {
-        const it = player.getItem(itemId) ?? player.getItemByRawName(itemId);
-        if (it) player.addItem(it.id, qty);
-        else player.addSilver(qty * 25);
-        lifeSkills.recordActivity('ls_mine', xp);
-        audio.playUi('forge');
+        if (itemId && qty > 0) {
+          const it = player.getItem(itemId) ?? player.getItemByRawName(itemId);
+          if (it) player.addItem(it.id, qty);
+          else player.addSilver(qty * 25);
+          if (activeMiningInteractable) {
+            worldInteractables.markConsumed(activeMiningInteractable);
+            activeMiningInteractable = null;
+          }
+        }
+        if (xp > 0) lifeSkills.recordActivity('ls_mining', xp);
+        audio.playUi(qty > 0 ? 'forge' : 'click');
         refreshPlayerBadge();
         notifyReact();
+      },
+      onMiningClosed: () => {
+        activeMiningInteractable = null;
       },
       onToggleMountPet: (petId) => {
         heroProfile.setMountedPet(petId);
@@ -3612,8 +4625,32 @@ async function bootstrap(): Promise<void> {
       onReturnToTitle: () => {
         storyDirector.cleanup();
         keys.clear();
+        killStanceActive = false;
+        currentTalkingNpcUid = null;
+        heroActiveBuffs.clear();
       },
       onToast: (msg) => showToast(msg, 2800),
+      openCharacterPanel: (tab) => {
+        characterUI.open(tab);
+      },
+      openRelationsPanel: () => {
+        relationsUI.open(allNpcs);
+      },
+      openWorldMap: () => {
+        if (currentMap) worldMapUI.open(currentMap.id);
+      },
+      getStance: () => getStance(),
+      onStanceChange: (stance) => {
+        setStance(stance);
+      },
+      getHudPromptTarget: () => getHudPromptTarget(),
+      onInteractNearest: () => {
+        interact();
+      },
+      getActiveTraitBadges: () => getActiveTraitBadges(),
+      onCompleteGathering: (node, result) => {
+        handleGatheringComplete(node, result);
+      },
     });
 
     renderer.app.ticker.add((ticker) => {
@@ -3626,7 +4663,13 @@ async function bootstrap(): Promise<void> {
         const qNow = quarterOfDay(timeSystem.hour);
         if (qNow !== lastTickQuarter) {
           lastTickQuarter = qNow;
-          void runHeadlessGraphsForCandidates([...storyEngine.getMapStoryIds(currentMap.id), ...(storyEngine.index?.global ?? [])]);
+          const expiredTimers = scenario.checkExpiredTimers(timeSystem.day, qNow);
+          if (expiredTimers.length > 0) {
+            void handleExpiredStoryTimers(expiredTimers);
+          } else {
+            void runPendingHeadlessChecks(false);
+            void checkAndTriggerMapStories({ trigger: 'shichen_tick', onWorldMap: false });
+          }
         }
         syncResidents();
         const pad = gamepadController.poll();
@@ -3667,6 +4710,24 @@ async function bootstrap(): Promise<void> {
         const visibleGates = getVisibleGateways(currentMap);
         hero.update(dt * petBoost, dx, dy, keys.has('shift') || pad.pressed.sprint, collision, visibleGates);
         worldInteractables.update(hero.a, hero.b);
+
+        const curTileKey = `${currentMap.id}:${Math.round(hero.a)},${Math.round(hero.b)}`;
+        const curNearestNpcId = npcManager.nearestNpc?.def.id ?? '';
+        if (curTileKey !== lastStoryTileKey || curNearestNpcId !== lastStoryNearestNpcId) {
+          const proximityChanged = curNearestNpcId !== lastStoryNearestNpcId;
+          lastStoryTileKey = curTileKey;
+          lastStoryNearestNpcId = curNearestNpcId;
+          if (
+            Object.keys(storyEngine.suspendedNodes).length > 0 ||
+            scenario.suspendedNodes.size > 0
+          ) {
+            void runPendingHeadlessChecks(false);
+          }
+          void checkAndTriggerMapStories({
+            trigger: proximityChanged ? 'proximity' : 'tile_step',
+            onWorldMap: false,
+          });
+        }
 
         // AUTO-ENTER GATEWAY: stepping onto a glowing blue gateway tile transitions automatically without pressing E!
         if (hero.steppedGateway) {
@@ -3725,44 +4786,14 @@ async function bootstrap(): Promise<void> {
       }
       renderer.renderFrame(camera, getVisibleGateways(currentMap), hero.path);
 
-      // Update contextual E prompt (NPC first, then WorldInteractable, then Gateway info)
-      if (!isModalOpen() && npcManager.nearestNpc) {
-        gatewayPrompt.hidden = false;
-        const n = npcManager.nearestNpc.def;
-        gatewayPromptText.textContent = n.isWildBeast
-          ? (hero.stealth ? `🗡 Đột kích · ${n.name}` : `⚔ Giao chiến · ${n.name}`)
-          : hero.stealth
-            ? `Ám hành · ${n.name}`
-            : `Trò chuyện · ${n.name}`;
-      } else if (!isModalOpen() && worldInteractables.nearest && !worldInteractables.nearest.consumed) {
-        gatewayPrompt.hidden = false;
-        gatewayPromptText.textContent = worldInteractables.nearest.label;
-      } else if (!isModalOpen() && hero.nearestGateway) {
-        gatewayPrompt.hidden = false;
-        const target = hero.nearestGateway.targetMapId;
-        if (target === '0') {
-          gatewayPromptText.textContent = 'Cửa chưa nối đích';
-        } else if (/^100[0-7]$/.test(target)) {
-          const regName =
-            catalogs.overworldRegions.find((r) => r.id === target)?.name ?? `Khu vực ${target}`;
-          gatewayPromptText.textContent = `Bước vào để ra ${regName}`;
-        } else {
-          const destName = mapsIndex.find((m) => m.id === target)?.name ?? `Map ${target}`;
-          gatewayPromptText.textContent = `Bước vào ${destName.replace(/\s*\(\d+\)\s*$/, '')}`;
-        }
-      } else {
-        gatewayPrompt.hidden = true;
-      }
-
-      coordBadge.textContent = `Ô: ${Math.round(hero.a)}, ${Math.round(hero.b)}`;
-      zoomBadge.textContent = `${Math.round(camera.zoom / camera.referenceZoom * 100)}%`;
-
-      fpsFrames++;
-      fpsAccum += ticker.deltaMS;
-      if (fpsAccum >= 500) {
-        fpsBadge.textContent = `${Math.round((fpsFrames * 1000) / fpsAccum)} FPS`;
-        fpsFrames = 0;
-        fpsAccum = 0;
+      // Keep React HudOverlay contextual interaction badge synchronized with nearest NPC / node / gateway
+      const nextPrompt = getHudPromptTarget();
+      const nextSig = nextPrompt
+        ? `${nextPrompt.kind}:${nextPrompt.id}:${nextPrompt.label}:${nextPrompt.subLabel ?? ''}`
+        : '';
+      if (nextSig !== lastHudPromptSignature) {
+        lastHudPromptSignature = nextSig;
+        notifyReact();
       }
     });
   } catch (err) {

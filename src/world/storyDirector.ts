@@ -40,10 +40,19 @@ interface StoryTempActor {
   dir: 'Z' | 'B';
   facingRight: boolean;
   action: AnimAction;
+  holdPose: boolean;
   container: Container;
   sprite: Sprite;
   label: Text;
   animator: CharacterAnimator;
+}
+
+interface ActionTimerState {
+  action: AnimAction;
+  remain: number;
+  holdPose: boolean;
+  holdLastFrame: boolean;
+  snappedLast?: boolean;
 }
 
 interface ActiveMove {
@@ -95,20 +104,73 @@ const EMOTE_GLYPHS: Record<string, { sym: string; color: number }> = {
   ku: { sym: '💦', color: 0xcceeff },
 };
 
-function mapUnityAction(raw: string): AnimAction {
-  const s = (raw || '').toLowerCase();
-  if (/skill|jue|zhao|cast/.test(s)) return 'skill';
-  if (/attack|gongji|kan|ci|pi|da|fight/.test(s)) return 'attack';
-  if (/parry|gedang|def/.test(s)) return 'parry';
-  if (/hurt|shouji|bei|beat|hit/.test(s)) return 'hit';
-  if (/die|dead|dao|yun|faint|sleep|lie/.test(s)) return 'die';
-  if (/sit|zuo|medit|dazuo/.test(s)) return 'sit';
-  if (/work|craft|mine|fish|cook/.test(s)) return 'work1';
-  if (/walk|run|move|dash/.test(s)) return 'walk';
-  if (/spe3/.test(s)) return 'spe3';
-  if (/spe2/.test(s)) return 'spe2';
-  if (/spe1|bow|salute|cheer|laugh/.test(s)) return 'spe1';
-  return 'stand2';
+export interface ResolvedUnityAction {
+  action: AnimAction;
+  holdPose: boolean;
+  holdLastFrame: boolean;
+}
+
+export function resolveUnityAction(raw: string): ResolvedUnityAction {
+  const s = (raw || '').trim().toLowerCase();
+  if (!s) return { action: 'stand1', holdPose: false, holdLastFrame: false };
+
+  // Terminal / downed / fainted poses (held indefinitely until another anim/move/cleanup)
+  if (/deadlast/.test(s)) {
+    return { action: 'die', holdPose: true, holdLastFrame: true };
+  }
+  if (/down|fall|knockdown/.test(s)) {
+    return { action: 'die', holdPose: true, holdLastFrame: false };
+  }
+  if (/die|dead|dao|yun|faint|lie/.test(s)) {
+    return { action: 'die', holdPose: true, holdLastFrame: false };
+  }
+
+  // Sitting / meditating / sleeping poses (held)
+  if (/sit|zuo|medit|dazuo|sleep|rest|kneel|kowtow|pray/.test(s)) {
+    return { action: 'sit', holdPose: true, holdLastFrame: false };
+  }
+
+  // Greetings / salutes / bows (brief emote pulse)
+  if (/hello|salute|bow|greet/.test(s)) {
+    return { action: 'spe1', holdPose: false, holdLastFrame: false };
+  }
+
+  // Combat / movement / work clips
+  if (/skill|jue|zhao|cast|ability/.test(s)) {
+    return { action: 'skill', holdPose: false, holdLastFrame: false };
+  }
+  if (/attack|gongji|kan|ci|pi|da|fight|anqi|hidwep|sattack/.test(s)) {
+    return { action: 'attack', holdPose: false, holdLastFrame: false };
+  }
+  if (/parry|gedang|defend/.test(s)) {
+    return { action: 'parry', holdPose: false, holdLastFrame: false };
+  }
+  if (/hurt|shouji|bei|beat|hit|break|crash/.test(s)) {
+    return { action: 'hit', holdPose: false, holdLastFrame: false };
+  }
+  if (/work|craft|mine|fish|cook|dig|living/.test(s)) {
+    return { action: 'work1', holdPose: false, holdLastFrame: false };
+  }
+  if (/walk|run|move|dash|qianxing/.test(s)) {
+    return { action: 'walk', holdPose: false, holdLastFrame: false };
+  }
+  if (/spe3/.test(s)) {
+    return { action: 'spe3', holdPose: false, holdLastFrame: false };
+  }
+  if (/spe2/.test(s)) {
+    return { action: 'spe2', holdPose: false, holdLastFrame: false };
+  }
+  if (/spe1|special1|cheer|laugh/.test(s)) {
+    return { action: 'spe1', holdPose: false, holdLastFrame: false };
+  }
+  if (/stand|idle|normal|up/.test(s)) {
+    return { action: 'stand1', holdPose: false, holdLastFrame: false };
+  }
+  return { action: 'stand2', holdPose: false, holdLastFrame: false };
+}
+
+export function mapUnityAction(raw: string): AnimAction {
+  return resolveUnityAction(raw).action;
 }
 
 /**
@@ -119,7 +181,7 @@ function mapUnityAction(raw: string): AnimAction {
 export class StoryDirector {
   private readonly tempActors = new Map<number, StoryTempActor>();
   private readonly moves = new Map<number, ActiveMove>();
-  private readonly actionTimers = new Map<number, { action: AnimAction; remain: number }>();
+  private readonly actionTimers = new Map<number, ActionTimerState>();
   private readonly emotes: EmoteBubble[] = [];
   private readonly fxList: FxBurst[] = [];
   private readonly pausedSchedules = new Set<number>();
@@ -288,6 +350,7 @@ export class StoryDirector {
       dir,
       facingRight,
       action: 'stand1',
+      holdPose: false,
       container,
       sprite: sp,
       label,
@@ -393,6 +456,9 @@ export class StoryDirector {
         const tx = step.x ?? 0;
         const ty = step.y ?? 0;
         if (tx !== 0 || ty !== 0) {
+          this.actionTimers.delete(uid);
+          const temp = this.tempActors.get(uid);
+          if (temp) temp.holdPose = false;
           this.moves.set(uid, { targetA: tx, targetB: ty, speedPx: step.dash ? 320 : 145 });
         }
         break;
@@ -438,8 +504,27 @@ export class StoryDirector {
 
       case 'anim': {
         const uid = step.uid ?? 0;
-        const mapped = mapUnityAction(step.a ?? '');
-        this.actionTimers.set(uid, { action: mapped, remain: 1.15 });
+        const resolved = resolveUnityAction(step.a ?? '');
+        if (uid === 0) {
+          void this.hero.animator.preload([resolved.action], ['Z', 'B']);
+        } else {
+          const temp = this.tempActors.get(uid);
+          if (temp) {
+            temp.action = resolved.action;
+            temp.holdPose = resolved.holdPose;
+            void temp.animator.preload([resolved.action], ['Z', 'B']);
+          } else {
+            const res = this.npcManager.findByUid(uid);
+            if (res) void res.animator.preload([resolved.action], ['Z', 'B']);
+          }
+        }
+        this.actionTimers.set(uid, {
+          action: resolved.action,
+          remain: 1.15,
+          holdPose: resolved.holdPose,
+          holdLastFrame: resolved.holdLastFrame,
+          snappedLast: false,
+        });
         break;
       }
 
@@ -677,19 +762,38 @@ export class StoryDirector {
       if (step >= 1) this.moves.delete(uid);
     }
 
-    // 2. Tick action animations
+    // 2. Tick action animations (holdPose keeps downed/dead/meditating/sitting actors in pose)
     for (const [uid, at] of this.actionTimers.entries()) {
-      at.remain -= dt;
-      const act: AnimAction = at.remain > 0 ? at.action : 'stand1';
+      if (!at.holdPose) {
+        at.remain -= dt;
+      }
+      const keepActive = at.holdPose || at.remain > 0;
+      const act: AnimAction = keepActive ? at.action : 'stand1';
+      const sampleDt = at.holdLastFrame && !at.snappedLast ? 10 : dt;
+      if (at.holdLastFrame && !at.snappedLast) {
+        at.snappedLast = true;
+      }
       if (uid === 0) {
-        this.hero.sampleStoryFrame(dt, act);
+        this.hero.sampleStoryFrame(sampleDt, act);
       } else {
         const temp = this.tempActors.get(uid);
-        if (temp) temp.action = act;
+        if (temp) {
+          temp.action = act;
+          temp.holdPose = at.holdPose && keepActive;
+          if (sampleDt > dt) temp.animator.sample(sampleDt, 1.0);
+        }
         const res = this.npcManager.findByUid(uid);
-        if (res) res.animator.setState('Z', act);
+        if (res) {
+          res.animator.setState(res.animator.dir || 'Z', act);
+          if (sampleDt > dt) {
+            const tex = res.animator.sample(sampleDt, 1.0);
+            if (tex && !res.sprite.destroyed) res.sprite.texture = tex;
+          }
+        }
       }
-      if (at.remain <= 0) this.actionTimers.delete(uid);
+      if (!at.holdPose && at.remain <= 0) {
+        this.actionTimers.delete(uid);
+      }
     }
 
     // 3. Animate all temporary story actors + keep Hero idling smoothly

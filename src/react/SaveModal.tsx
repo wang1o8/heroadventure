@@ -3,14 +3,13 @@ import { getPortraitUrl } from '../core/portraitResolver';
 import { deleteSaveSlot, listSaveSlots, migrateSaveSlot, putSaveSlot, type FullSaveSlot } from '../core/saveDB';
 
 interface SaveModalProps {
+  initialTab?: 'save' | 'load' | 'settings';
   muted: boolean;
   bgmVolume: number;
   sfxVolume: number;
   thumbnails: Record<string, string>;
-  fiefUnlocked?: boolean;
   onOpenAchievements?: () => void;
   onOpenHandbook?: () => void;
-  onOpenFief?: () => void;
   onOpenCloudSave?: () => void;
   onOpenMods?: () => void;
   onOpenTutorial?: () => void;
@@ -23,14 +22,13 @@ interface SaveModalProps {
 }
 
 export function SaveModal({
+  initialTab = 'save',
   muted,
   bgmVolume,
   sfxVolume,
   thumbnails,
-  fiefUnlocked = false,
   onOpenAchievements,
   onOpenHandbook,
-  onOpenFief,
   onOpenCloudSave,
   onOpenMods,
   onOpenTutorial,
@@ -41,8 +39,13 @@ export function SaveModal({
   onLoadSlot,
   onClose,
 }: SaveModalProps) {
+  const [tab, setTab] = useState<'save' | 'load' | 'settings'>(initialTab);
   const [slots, setSlots] = useState<FullSaveSlot[]>([]);
   const [statusMsg, setStatusMsg] = useState('');
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const refresh = () => {
     void listSaveSlots().then(setSlots);
@@ -89,8 +92,8 @@ export function SaveModal({
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2>Hệ Thống · Lưu Trữ & Hồ Sơ Giang Hồ</h2>
-            <p className="modal-sub">6 ô lưu độc lập, thiết lập âm thanh, Thành tựu (163), Thiên Hạ Đồ Giám và DLC</p>
+            <h2>Hệ Thống · Lưu Trữ &amp; Hồ Sơ Giang Hồ</h2>
+            <p className="modal-sub">6 ô lưu độc lập, thiết lập âm thanh, Thành tựu (163) và Thiên Hạ Đồ Giám</p>
           </div>
           <div className="r-panel-head-right">
             {onOpenAchievements && (
@@ -99,13 +102,8 @@ export function SaveModal({
             {onOpenHandbook && (
               <button className="btn btn-sm" onClick={onOpenHandbook}>📖 Đồ giám</button>
             )}
-            {onOpenFief && (
-              <button className="btn btn-sm" onClick={onOpenFief}>
-                {fiefUnlocked ? '🏡 Gia viên & DLC' : '🔒 Gia viên & DLC'}
-              </button>
-            )}
             {onOpenCloudSave && (
-              <button className="btn btn-sm" onClick={onOpenCloudSave}>☁ Cloud Lưu</button>
+              <button className="btn btn-sm" onClick={onOpenCloudSave}>☁ Lưu cục bộ</button>
             )}
             {onOpenMods && (
               <button className="btn btn-sm" onClick={onOpenMods}>🧩 Mods</button>
@@ -121,11 +119,23 @@ export function SaveModal({
           </div>
         </div>
 
+        <div className="rel-tools" style={{ marginBottom: 12 }}>
+          <button type="button" className={`btn ${tab === 'save' ? 'active btn-accent' : ''}`} onClick={() => setTab('save')}>
+            💾 Lưu trữ
+          </button>
+          <button type="button" className={`btn ${tab === 'load' ? 'active btn-accent' : ''}`} onClick={() => setTab('load')}>
+            📂 Đọc lưu trữ
+          </button>
+          <button type="button" className={`btn ${tab === 'settings' ? 'active btn-accent' : ''}`} onClick={() => setTab('settings')}>
+            ⚙ Hệ thống
+          </button>
+        </div>
+
         {statusMsg && <p className="r-muted" style={{ marginBottom: 10 }}>{statusMsg}</p>}
 
-        <div className="r-two-col orig-save-layout">
-          <section className="r-box">
-            <h3>Hồ Sơ Lưu Trữ (6 Ô)</h3>
+        {(tab === 'save' || tab === 'load') && (
+          <section className="r-box" style={{ marginBottom: 12 }}>
+            <h3>{tab === 'save' ? 'Lưu Tiến Trình Vào Hồ Sơ (6 Ô)' : 'Chọn Hồ Sơ Để Đọc Lưu Trữ (6 Ô)'}</h3>
             <div className="r-stack">
               {slotIds.map((id) => {
                 const data = slots.find((s) => s.slotId === id);
@@ -155,18 +165,26 @@ export function SaveModal({
                       )}
                     </div>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                      <button
-                        className="btn btn-sm btn-accent"
-                        onClick={async () => {
-                          await onSaveSlot(id);
-                          refresh();
-                        }}
-                      >
-                        Lưu
-                      </button>
+                      {tab === 'save' && (
+                        <button
+                          className="btn btn-sm btn-accent"
+                          onClick={async () => {
+                            await onSaveSlot(id);
+                            refresh();
+                            setStatusMsg(`Đã lưu tiến trình vào Ô #${id}!`);
+                          }}
+                        >
+                          Lưu
+                        </button>
+                      )}
                       {data && (
                         <>
-                          <button className="btn btn-sm" onClick={() => onLoadSlot(data)}>Tải</button>
+                          <button
+                            className={`btn btn-sm ${tab === 'load' ? 'btn-accent' : ''}`}
+                            onClick={() => onLoadSlot(data)}
+                          >
+                            Tải
+                          </button>
                           <button className="btn btn-sm" onClick={() => handleExport(data)} title="Xuất file JSON">Xuất</button>
                           <button
                             className="btn btn-sm"
@@ -185,9 +203,11 @@ export function SaveModal({
               })}
             </div>
           </section>
+        )}
 
+        {tab === 'settings' && (
           <section className="r-box orig-settings-box">
-            <h3>Thiết Lập Âm Thanh & Hiển Thị</h3>
+            <h3>Thiết Lập Âm Thanh &amp; Hiển Thị</h3>
             <div className="r-stack">
               <div className="r-row-card">
                 <div>
@@ -231,21 +251,22 @@ export function SaveModal({
                 <h3>Phím Tắt Giang Hồ</h3>
                 <div className="orig-hotkey-list">
                   <div><kbd>WASD</kbd><span>Di chuyển (Shift chạy)</span></div>
-                  <div><kbd>E</kbd><span>Nói chuyện / Qua cổng</span></div>
-                  <div><kbd>I</kbd><span>Nhân vật & Túi đồ</span></div>
-                  <div><kbd>K</kbd><span>Võ công tâm pháp</span></div>
-                  <div><kbd>V</kbd><span>Kinh mạch & Võ đạo</span></div>
+                  <div><kbd>E</kbd><span>Tương tác / Nói chuyện / Qua cổng</span></div>
+                  <div><kbd>I</kbd><span>Nhân vật &amp; Túi đồ</span></div>
+                  <div><kbd>K</kbd><span>Võ học tâm pháp</span></div>
+                  <div><kbd>V</kbd><span>Võ đạo &amp; Kinh mạch</span></div>
                   <div><kbd>N</kbd><span>Năng lực (25 kỹ năng)</span></div>
                   <div><kbd>P</kbd><span>Quan hệ thế lực</span></div>
-                  <div><kbd>J</kbd><span>Ký sự · 15.789 Sự kiện · Video</span></div>
+                  <div><kbd>J</kbd><span>Nhật ký giang hồ</span></div>
                   <div><kbd>M</kbd><span>Đại bản đồ thế giới</span></div>
-                  <div><kbd>B</kbd><span>Đấu trường chiến đấu</span></div>
-                  <div><kbd>O</kbd><span>Hệ thống & Lưu / Tải</span></div>
+                  <div><kbd>Q</kbd><span>Ẩn thân (Tiềm hành)</span></div>
+                  <div><kbd>Z</kbd><span>Đả tọa điều tức</span></div>
+                  <div><kbd>O</kbd><span>Lưu trữ &amp; Hệ thống</span></div>
                 </div>
               </div>
             </div>
           </section>
-        </div>
+        )}
       </div>
     </div>
   );

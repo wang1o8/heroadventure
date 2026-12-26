@@ -88,7 +88,7 @@ export async function loadPagodaConfig(): Promise<PagodaConfigData> {
 
 function buffIdToCard(config: PagodaConfigData, buffId: number, target: 'self' | 'enemy'): PagodaBuffCard {
   const num = buffId % 1000; // 40301 -> 301, 40412 -> 412
-  const locKey = target === 'self' ? `通天塔己方${num}` : `通天塔敌方${num}`;
+  const locKey = target === 'self' ? `pagoda_self_${num}` : `pagoda_enemy_${num}`;
   const desc = config.buffLoc[locKey] ?? `Hiệu ứng Thông Thiên Tháp #${buffId}`;
   return {
     buffId,
@@ -126,9 +126,9 @@ export class PagodaManager {
       mapId: '600',
       name: 'Thông Thiên Tháp',
       shopNpcId: 10111,
-      stageBattles: { floor5: ['通天塔05层战斗1'], floor1267: ['通天塔1267层战斗1'], floor3489: ['通天塔3489层战斗1'] },
-      bossPot: [{ minFloor: 1, bosses: ['通天塔Boss301'] }],
-      entouragePot: ['通天塔普通怪1'],
+      stageBattles: { floor5: ['pagoda_floor_05_1'], floor1267: ['pagoda_floor_1267_1'], floor3489: ['pagoda_floor_3489_1'] },
+      bossPot: [{ minFloor: 1, bosses: ['pagoda_boss_301'] }],
+      entouragePot: ['pagoda_mob_1'],
       bossBuffPot: [40101],
       playerBuffsSelf: [40301, 40302, 40303],
       playerBuffsEnemy: [40401, 40402, 40403],
@@ -180,7 +180,7 @@ export class PagodaManager {
       pool = this.config.stageBattles.floor3489;
     }
 
-    const battleId = pool[Math.floor(this.rng() * pool.length)] ?? '通天塔1267层战斗1';
+    const battleId = pool[Math.floor(this.rng() * pool.length)] ?? 'pagoda_floor_1267_1';
 
     let bossName: string | undefined;
     if (isBossFloor) {

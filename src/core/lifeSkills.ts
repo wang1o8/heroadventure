@@ -15,12 +15,33 @@ export interface LifeSkillDef {
 }
 
 export const LIFE_SKILL_CATEGORIES: Record<LifeSkillDef['category'], string> = {
-  gathering: 'Thu thập (采集)',
-  crafting: 'Chế tạo (制造)',
-  appraisal: 'Giám định (鉴定)',
-  survival: 'Sinh tồn (生存)',
-  street: 'Thị tỉnh (市井)',
+  gathering: 'Thu thập',
+  crafting: 'Chế tạo',
+  appraisal: 'Giám định',
+  survival: 'Sinh tồn',
+  street: 'Thị tỉnh',
 };
+
+export type GatheringKind = 'mine' | 'chop' | 'herb' | 'fish' | 'bug';
+
+export interface GatheringSession {
+  kind: GatheringKind;
+  nodeId: string;
+  nodeName: string;
+  mapId: string;
+  tier: number;
+  requiredSkillId: 'ls_mining' | 'ls_logging' | 'ls_herb' | 'ls_fish' | 'ls_bug';
+  possibleDrops: Array<{ itemId: string; name: string; weight: number; rarity: number }>;
+}
+
+export interface GatheringResult {
+  success: boolean;
+  perfectHits: number;
+  items: Array<{ itemId: string; name: string; qty: number }>;
+  xpGained: number;
+  skillId: GatheringSession['requiredSkillId'];
+  staminaCost: number;
+}
 
 export const LIFE_SKILLS: LifeSkillDef[] = [
   // Gathering

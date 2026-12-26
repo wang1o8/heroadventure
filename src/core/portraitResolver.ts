@@ -69,12 +69,20 @@ export function getDlc3PortraitUrl(portraitId: string): string | null {
   return null;
 }
 
+const DEFAULT_FALLBACK_PORTRAIT = './assets/portraits_exact/-9142582866511476932.png';
+
 export function resolvePortraitUrl(
   portraitIdOrPathId: string,
   opts?: { variantIndex?: number; preferDlc3?: boolean },
 ): string {
   const variantIndex = opts?.variantIndex ?? 0;
-  if (!portraitIdOrPathId) return './assets/portraits_exact/100.png';
+  if (!portraitIdOrPathId) {
+    const defaultList = byName['100'];
+    if (defaultList && defaultList.length > 0) {
+      return `./assets/portraits_exact/${defaultList[0]}.png`;
+    }
+    return DEFAULT_FALLBACK_PORTRAIT;
+  }
   if (portraitIdOrPathId.startsWith('./assets/') || portraitIdOrPathId.startsWith('/assets/')) {
     return portraitIdOrPathId;
   }
@@ -98,6 +106,9 @@ export function resolvePortraitUrl(
   const baseList = byName[base];
   if (baseList && baseList.length > 0) {
     return `./assets/portraits_exact/${baseList[0]}.png`;
+  }
+  if (portraitIdOrPathId === '100') {
+    return DEFAULT_FALLBACK_PORTRAIT;
   }
   return `./assets/portraits_exact/${portraitIdOrPathId}.png`;
 }

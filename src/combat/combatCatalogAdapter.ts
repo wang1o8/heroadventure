@@ -71,6 +71,19 @@ const cache: CombatCatalogsCache = {
 
 let loadPromise: Promise<CombatCatalogsCache> | null = null;
 
+const PLACEHOLDER_ACTOR_NAMES = new Set(['kh\u00f4ng', 'none', '\u65e0', 'null', '']);
+
+function isPlaceholderActor(key?: string | null): boolean {
+  if (!key) return true;
+  return PLACEHOLDER_ACTOR_NAMES.has(key.trim().toLowerCase());
+}
+
+function isHeroPlaceholder(key?: string | null): boolean {
+  if (!key) return false;
+  const norm = key.trim().toLowerCase();
+  return norm === '\u00e2u d\u01b0\u01a1ng th\u1ea7n' || norm === 'hero';
+}
+
 function indexCache(): void {
   cache.aurasById = new Map(cache.auras.map((a) => [a.id, a]));
   cache.kungfuById = new Map();
@@ -102,8 +115,8 @@ export function setCombatCatalogsData(data: {
   if (data.npcs) {
     cache.npcsByKey.clear();
     for (const n of data.npcs) {
-      cache.npcsByKey.set(n.id, n);
-      if (n.name) cache.npcsByKey.set(n.name, n);
+      if (!isPlaceholderActor(n.id)) cache.npcsByKey.set(n.id, n);
+      if (n.name && !isPlaceholderActor(n.name)) cache.npcsByKey.set(n.name, n);
       if (n.uid !== undefined) cache.npcsByKey.set(String(n.uid), n);
     }
   }
@@ -244,14 +257,14 @@ function inferVfxAndStatus(
   } else if (/nội thương|âm|cầm|tiêu|địch|quạt|chấn động/i.test(low) || damageType === 'internal') {
     vfx = /âm|cầm|tiêu|địch/i.test(low) ? 'dark' : 'qi_wave';
     debuff = { id: 'internal_injury', name: 'Nội Thương', turns: 2, value: 10 + rarity * 3 };
-  } else if (/thương|长兵|trường|côn|bút|tiễn|âm khí|ám khí|châm/i.test(low)) {
+  } else if (/thương|trường|côn|bút|tiễn|âm khí|ám khí|châm/i.test(low)) {
     vfx = 'pierce';
     if (rarity >= 2) debuff = { id: 'armor_break', name: 'Phá Giáp', turns: 2, value: 0.28 };
   } else if (/chưởng|quyền|chỉ|cước|trảo/i.test(low)) {
     vfx = 'palm';
     if (/chỉ|huyệt/i.test(low)) debuff = { id: 'stun', name: 'Điểm Huyệt', turns: 1, value: 1 };
     else if (rarity >= 2) debuff = { id: 'internal_injury', name: 'Nội Thương', turns: 2, value: 9 };
-  } else if (/kiếm|御剑/i.test(low)) {
+  } else if (/kiếm/i.test(low)) {
     vfx = rarity >= 3 ? 'qi_wave' : 'slash';
     if (rarity >= 2) debuff = { id: 'bleed', name: 'Chảy Máu', turns: 2, value: 11 + rarity * 3 };
   }
@@ -332,7 +345,7 @@ export const KungfuSkillAdapter = {
         5,
         kf.range && kf.range > 0
           ? kf.range
-          : kf.outerType === '长兵' || kf.outerType === '乐器' || kf.outerType === 'Ám khí'
+          : kf.outerType === 'Trường binh' || kf.outerType === 'Âm luật' || kf.outerType === 'Ám khí'
             ? 2
             : shape !== 'single'
               ? 2
@@ -512,11 +525,12 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
   for (const entry of raw.inst ?? []) {
     const val = entry.v?.[0] ?? 0;
     const k = entry.k;
-    if (k === 'D_Hp' || k === '生命') out.healHp += val;
-    else if (k === 'D_Hp%') out.healHpPct += val > 5 ? val / 100 : val * 0.2;
-    else if (k === 'D_Ep' || k === '内力') out.restoreMp += val;
-    else if (k === 'D_Ep%' || k === 'D_Ep%%') out.restoreMpPct += val > 5 ? val / 100 : val * 0.2;
-    else if (k === 'B_集气') out.atbDelta += val;
+    const kl = k.toLowerCase();
+    if (k === 'D_Hp' || kl === 'hp' || kl === 'sinh lực' || kl === 'sinh luc') out.healHp += val;
+    else if (k === 'D_Hp%' || kl === 'hp%' || kl === 'sinh lực%') out.healHpPct += val > 5 ? val / 100 : val * 0.2;
+    else if (k === 'D_Ep' || kl === 'ep' || kl === 'mp' || kl === 'nội lực' || kl === 'noi luc') out.restoreMp += val;
+    else if (k === 'D_Ep%' || k === 'D_Ep%%' || kl === 'ep%' || kl === 'mp%' || kl === 'nội lực%') out.restoreMpPct += val > 5 ? val / 100 : val * 0.2;
+    else if (k === 'B_ATB' || kl === 'b_atb' || kl === 'b_tập khí' || kl === 'tập khí' || kl === 'atb') out.atbDelta += val;
     else if (k === 'B_NegPoison') {
       if (val < 0) out.cures.push('poison');
       else out.appliesBuffs.push({ id: 'poison', name: 'Trúng Độc', turns: 2, value: Math.max(12, Math.abs(val)) });
@@ -538,23 +552,24 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
   for (const entry of raw.cont ?? []) {
     const val = entry.v?.[0] ?? 0;
     const k = entry.k;
-    if (k.startsWith('攻击%') || k.startsWith('天赋外功伤害') || k === '额外伤害系数') {
+    const kl = k.toLowerCase();
+    if (kl.startsWith('atk%') || kl.startsWith('talent_outer_dmg') || kl === 'extra_dmg_coef' || kl.startsWith('công kích%') || kl.startsWith('cong kich%') || kl.startsWith('thiên phú ngoại công') || kl === 'hệ số sát thương thêm' || k === 'atkPct') {
       const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/(?:công kích|tổn thương)[^\d]*(\d+)%/i]) ?? 10) / 100;
       out.atkPct += sign * Math.abs(pct);
-    } else if (k.startsWith('防御%') || k === '天赋伤害减免') {
+    } else if (kl.startsWith('def%') || kl.startsWith('talent_dmg_reduce') || kl.startsWith('phòng ngự%') || kl.startsWith('phong ngu%') || kl === 'thiên phú giảm sát thương' || k === 'defPct') {
       const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/(?:phòng ngự|tổn thương giảm|giảm bớt)[^\d]*(\d+)%/i]) ?? 12) / 100;
       out.defPct += sign * Math.abs(pct);
-    } else if (k.startsWith('集气速度')) {
+    } else if (kl.startsWith('atb_speed') || kl.startsWith('tốc độ tập khí') || kl.startsWith('tập khí') || k === 'spdPct' || k === 'atbPct') {
       const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/tập khí[^\d]*(\d+)%/i]) ?? 10) / 100;
       out.spdPct += sign * Math.abs(pct);
-    } else if (k === '暴击') {
+    } else if (kl === 'crit' || kl === 'bạo kích' || kl === 'bạo kích%' || k === 'critPct') {
       const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/bạo kích[^\d]*(\d+)%/i]) ?? 8) / 100;
       out.critPct += sign * Math.abs(pct);
-    } else if (k === '命中') {
+    } else if (kl === 'trúng đích' || kl === 'hit' || k === 'hitPct') {
       if (raw.positive === false) {
         out.appliesBuffs.push({ id: 'blind', name: raw.name || 'Giảm Trúng Đích', turns: Math.max(1, raw.lifeTime || 2), value: 0.25 });
       }
-    } else if (k === '轻功%' || k === '轻功') {
+    } else if (kl === 'dodge%' || kl === 'dodge' || kl === 'khinh công%' || kl === 'khinh công' || k === 'dodgePct') {
       const pct = val !== 0 ? val / 100 : 0.1;
       out.dodgePct += sign * Math.abs(pct);
     }
@@ -877,8 +892,8 @@ function buildEnemyFromName(
   playerLevel = 1,
 ): EnemyDef {
   const npc = cache.npcsByKey.get(enemyKey);
-  const lvMatch = enemyKey.match(/(\d+)\s*级/);
-  const lv = npc?.level ?? (lvMatch ? Number(lvMatch[1]) : Math.max(1, playerLevel));
+  const lvMatch = enemyKey.match(/(?:cấp|cap|lv\.?)\s*(\d+)|(\d+)\s*(?:cấp|cap)/i);
+  const lv = npc?.level ?? (lvMatch ? Number(lvMatch[1] ?? lvMatch[2]) : Math.max(1, playerLevel));
   const isBoss = Boolean(npc?.boss) || /boss|trưởng|chủ|vương|tông sư|cốc chủ|chưởng môn/i.test(enemyKey);
   const isBeast = /xà|rắn|sói|lang|hổ|báo|hùng|gấu|lợn|dã|trùng|cổ/i.test(enemyKey);
 
@@ -897,7 +912,7 @@ function buildEnemyFromName(
 
   const displayName = npc?.name && !/^[\u4e00-\u9fff]+$/.test(npc.name)
     ? npc.name
-    : enemyKey.replace(/^R\d+-\d+/, '').replace(/^新Role\d+-\d+-/, '');
+    : enemyKey.replace(/^R\d+-\d+/, '').replace(/^(?:Tan)?Role\d+-\d+-/, '');
 
   return {
     id: `e_${index}_${enemyKey}`,
@@ -972,8 +987,8 @@ export function buildBattleSetupFromBattleFieldData(
       allyPositions: [],
       alliesControlable: false,
       obstacles,
-      victoryConds: ['击杀|敌方'],
-      loseConds: ['击杀|主角'],
+      victoryConds: ['kill|enemy'],
+      loseConds: ['kill|hero'],
       expBonus: 120,
       kfExpBonus: 90,
       loots: [],
@@ -987,7 +1002,9 @@ export function buildBattleSetupFromBattleFieldData(
   const allyPositions = projectToGridSlots(bf.allyArea ?? [], defaultAllySlots, used, 'center');
   const enemySlots = projectToGridSlots(bf.enemyArea ?? [], defaultEnemySlots, used, 'right');
 
-  const forceSet = new Set(bf.forceMembers ?? []);
+  const forceSet = new Set(
+    (bf.forceMembers ?? []).filter((fm) => !isPlaceholderActor(fm) && !isHeroPlaceholder(fm)),
+  );
   const selectionPool: RosterMemberSpec[] = playerRoster.map((m) => ({
     ...m,
     isForced: Boolean(m.isForced || m.isHero || forceSet.has(m.id) || (m.rawName && forceSet.has(m.rawName)) || forceSet.has(m.name)),
@@ -997,7 +1014,7 @@ export function buildBattleSetupFromBattleFieldData(
 
   // Ensure forced story members who aren't in roster yet appear cleanly
   for (const fm of bf.forceMembers ?? []) {
-    if (fm === '欧阳晨') continue; // Hero placeholder
+    if (isPlaceholderActor(fm) || isHeroPlaceholder(fm)) continue; // Hero & empty placeholders
     const exists = selectionPool.some((p) => p.id === fm || p.rawName === fm || p.name === fm);
     if (!exists) {
       const npc = cache.npcsByKey.get(fm);
@@ -1019,6 +1036,7 @@ export function buildBattleSetupFromBattleFieldData(
 
   // Also include selectionMembers if specified in BattleFieldData
   for (const sm of bf.selectionMembers ?? []) {
+    if (isPlaceholderActor(sm) || isHeroPlaceholder(sm)) continue;
     const exists = selectionPool.some((p) => p.id === sm || p.rawName === sm || p.name === sm);
     if (!exists) {
       const npc = cache.npcsByKey.get(sm);
@@ -1038,26 +1056,30 @@ export function buildBattleSetupFromBattleFieldData(
     }
   }
 
-  const allies: RosterMemberSpec[] = (bf.allies ?? []).map((aKey, idx) => {
-    const npc = cache.npcsByKey.get(aKey);
-    return {
-      id: `npc_ally_${idx}_${aKey}`,
-      rawName: aKey,
-      name: npc?.name || aKey,
-      sprite: `./assets/sprites/Z${npc?.spriteId || '100'}_stand1_01.png`,
-      maxHp: 230 + (options.playerLevel ?? 1) * 22,
-      maxMp: 100,
-      atk: 35 + (options.playerLevel ?? 1) * 4,
-      def: 12 + (options.playerLevel ?? 1) * 2,
-      spd: 14,
-      actorKey: aKey,
-    };
-  });
+  const allies: RosterMemberSpec[] = (bf.allies ?? [])
+    .filter((aKey) => !isPlaceholderActor(aKey) && !isHeroPlaceholder(aKey))
+    .map((aKey, idx) => {
+      const npc = cache.npcsByKey.get(aKey);
+      return {
+        id: `npc_ally_${idx}_${aKey}`,
+        rawName: aKey,
+        name: npc?.name || aKey,
+        sprite: `./assets/sprites/Z${npc?.spriteId || '100'}_stand1_01.png`,
+        maxHp: 230 + (options.playerLevel ?? 1) * 22,
+        maxMp: 100,
+        atk: 35 + (options.playerLevel ?? 1) * 4,
+        def: 12 + (options.playerLevel ?? 1) * 2,
+        spd: 14,
+        actorKey: aKey,
+      };
+    });
 
-  const enemies: EnemyDef[] = (bf.enemies ?? []).map((eKey, idx) => {
-    const pos = enemySlots[idx % Math.max(1, enemySlots.length)] ?? [5, idx % 5];
-    return buildEnemyFromName(eKey, idx, pos[0], pos[1], options.playerLevel);
-  });
+  const enemies: EnemyDef[] = (bf.enemies ?? [])
+    .filter((eKey) => !isPlaceholderActor(eKey) && !isHeroPlaceholder(eKey))
+    .map((eKey, idx) => {
+      const pos = enemySlots[idx % Math.max(1, enemySlots.length)] ?? [5, idx % 5];
+      return buildEnemyFromName(eKey, idx, pos[0], pos[1], options.playerLevel);
+    });
 
   const occupiedAll: Array<[number, number]> = [
     ...playerFormationSlots,
@@ -1074,7 +1096,7 @@ export function buildBattleSetupFromBattleFieldData(
     mapId: bf.mapId || '1100',
     encounter: {
       id: bf.id,
-      name: bf.id.replace(/^新/, ''),
+      name: bf.id.replace(/^Tân\s*/i, ''),
       desc: `Trận chiến tại map ${bf.mapId || 'giang hồ'}`,
       rewardExp,
       rewardSilver,
@@ -1124,6 +1146,7 @@ export function getEligibleSwornCombos(
   if (playerAlive.length < 2) return [];
 
   const matchesActor = (u: CombatUnit, key: string): boolean => {
+    if (isPlaceholderActor(key)) return false;
     return (
       u.id === key ||
       u.rawName === key ||
@@ -1140,9 +1163,10 @@ export function getEligibleSwornCombos(
   const usedPairs = new Set<string>();
 
   for (const cfg of cache.swornCombos) {
-    if (!cfg.actorIds || cfg.actorIds.length < 2) continue;
-    const u1 = playerAlive.find((u) => matchesActor(u, cfg.actorIds[0]));
-    const u2 = playerAlive.find((u) => u.id !== u1?.id && matchesActor(u, cfg.actorIds[1]));
+    const validActorIds = (cfg.actorIds ?? []).filter((id) => !isPlaceholderActor(id));
+    if (validActorIds.length < 2) continue;
+    const u1 = playerAlive.find((u) => matchesActor(u, validActorIds[0]));
+    const u2 = playerAlive.find((u) => u.id !== u1?.id && matchesActor(u, validActorIds[1]));
     if (!u1 || !u2) continue;
     const dist = Math.abs(u1.gx - u2.gx) + Math.abs(u1.gy - u2.gy);
     if (dist > maxPairDist) continue;
@@ -1180,6 +1204,7 @@ export function getEligibleSwornCombos(
   const hero = playerAlive.find((u) => u.id === 'hero');
   if (hero && swornAllyIds.length > 0) {
     for (const allyId of swornAllyIds) {
+      if (isPlaceholderActor(allyId)) continue;
       const partner = playerAlive.find((u) => u.id !== hero.id && (u.id === allyId || u.id === `ally_${allyId}` || u.rawName === allyId || u.name === allyId));
       if (!partner) continue;
       const dist = Math.abs(hero.gx - partner.gx) + Math.abs(hero.gy - partner.gy);

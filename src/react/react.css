@@ -453,46 +453,716 @@
 .story-dialog .story-skip { margin-left:8px }
 @media(max-width:600px){.story-dialog{grid-template-columns:1fr}.story-dialog .r-preview-portrait{height:145px}}
 
-.hud-features-wrap {
+/* ===== Image-3 Authentic HUD Overlay (6 Clean Zones, Zero Black Boxes) ===== */
+.hud-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 32;
+  pointer-events: none;
+  color: #f7ebd0;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+.hud-overlay img {
+  image-rendering: pixelated;
+  display: block;
+}
+
+.hud-overlay button {
+  font-family: inherit;
+}
+
+/* Zone 1: Top-Left (Traits + Currency + Transparent Quest Text) */
+.hud-top-left {
+  position: fixed;
+  top: 10px;
+  left: 14px;
+  z-index: 34;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(460px, 56vw);
+  pointer-events: none;
+}
+
+.hud-status-strip {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 2px 6px;
+  background: linear-gradient(90deg, rgba(18, 13, 8, 0.52) 0%, rgba(18, 13, 8, 0.22) 78%, transparent 100%);
+  border-radius: 999px;
+}
+
+.hud-traits-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hud-trait-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px 2px 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f8ecd0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96), 0 0 6px rgba(0, 0, 0, 0.85);
+}
+
+.hud-trait-seal {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: #ffe7a8;
+  background: url('/assets/ui/StateCoinBg.png') center/100% 100% no-repeat;
+  flex-shrink: 0;
+}
+
+.hud-trait-name {
+  max-width: 96px;
+  line-height: 1.15;
+}
+
+.hud-currency-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hud-currency-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff3d2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96), 0 0 6px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+.hud-currency-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.hud-jade-wrap {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: url('/assets/ui/StateCoinBg.png') center/100% 100% no-repeat;
+}
+
+/* Transparent Quest Text — NO dark square card */
+.hud-quest-transparent {
+  pointer-events: auto;
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  margin: 0;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 295px;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.hud-quest-transparent:hover {
+  transform: translateX(3px);
+  filter: brightness(1.12);
+}
+
+.hud-quest-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffd97a;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 8px rgba(0, 0, 0, 0.9);
+}
+
+.hud-quest-diamond {
+  color: #7ee3f0;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.hud-quest-hint {
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  font-weight: 600;
+  color: #f6eedc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 8px rgba(0, 0, 0, 0.9);
+}
+
+.hud-admin-wrap {
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
 }
 
-.hud-features-toggle {
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(212, 175, 102, 0.45);
-  background: rgba(24, 17, 11, 0.86);
-  color: #f4dfac;
-  font-size: 12px;
-  font-weight: 600;
+.hud-admin-pill {
+  background: linear-gradient(135deg, #6b221e, #3a1210);
+  border: 1px solid #f2c968;
+  color: #ffe8ad;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
   cursor: pointer;
-  backdrop-filter: blur(4px);
-}
-.hud-features-toggle.active,
-.hud-features-toggle:hover {
-  border-color: #f2c968;
-  background: rgba(58, 38, 18, 0.92);
-  color: #fff2cc;
 }
 
-.hud-features-drawer {
+.hud-admin-drawer {
   display: grid;
-  grid-template-columns: repeat(2, minmax(112px, 1fr));
-  gap: 5px;
-  padding: 8px;
+  grid-template-columns: repeat(2, auto);
+  gap: 6px;
+  padding: 10px;
   border-radius: 8px;
-  border: 1px solid rgba(212, 175, 102, 0.45);
-  background: rgba(18, 13, 9, 0.94);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  max-width: 260px;
+  background: rgba(28, 20, 13, 0.94);
+  border: 1px solid #c99d4e;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58);
 }
-.hud-features-drawer .btn {
-  justify-content: flex-start;
-  text-align: left;
+
+/* Zone 2: Top-Right (Utility Trio + Rotating 12-Shichen Clock + Ngày X) */
+.hud-top-right {
+  position: fixed;
+  top: 8px;
+  right: 12px;
+  z-index: 34;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.hud-util-trio {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.hud-util-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 56px;
+  border: none;
+  background: transparent;
+  color: #f6ead0;
+  cursor: pointer;
+  padding: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.78));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.hud-util-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.22) drop-shadow(0 0 6px rgba(255, 214, 118, 0.72));
+}
+
+.hud-util-btn img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.hud-util-btn span {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.96);
+}
+
+.hud-clock-block {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.hud-clock-dial {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.65));
+}
+
+.hud-clock-wheel,
+.hud-clock-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hud-clock-wheel {
+  background: url('/assets/ui/TimePanel_Wheel.png') center/cover no-repeat;
+  transition: transform 0.6s ease;
+}
+
+.hud-clock-sun,
+.hud-clock-moon {
+  position: absolute;
+  left: 50%;
+  width: 16%;
+  transform: translateX(-50%);
+}
+
+.hud-clock-sun { top: 2px; }
+.hud-clock-moon { bottom: 2px; }
+
+.hud-shichen-mark {
+  position: absolute;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #2b1a0c;
+  text-shadow: 0 0 2px #f4d69c;
+  pointer-events: none;
+}
+
+.hud-clock-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 58px;
+  padding: 2px 3px;
+  border-radius: 8px;
+  background: rgba(34, 24, 15, 0.9);
+  border: 1px solid rgba(212, 175, 104, 0.55);
+  text-align: center;
+  line-height: 1.15;
+}
+
+.hud-clock-center strong {
+  display: block;
+  font-size: 10px;
+  color: #ffe3a4;
+}
+
+.hud-clock-center span {
+  display: block;
+  font-size: 9px;
+  color: #d7c39c;
+}
+
+.hud-days-pill {
+  margin-top: -10px;
+  width: 92px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: url('/assets/ui/Days.png') center/100% 100% no-repeat;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff2cf;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+  z-index: 2;
+}
+
+/* Zone 3: Right-Edge Vertical Bar (5 Icon Buttons ONLY) */
+.hud-right-bar {
+  position: fixed;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-44%);
+  z-index: 34;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hud-right-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 66px;
+  border: none;
+  background: transparent;
+  color: #f8ebd0;
+  cursor: pointer;
+  padding: 0;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.75));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.hud-right-btn:hover {
+  transform: translateX(-3px) scale(1.04);
+  filter: brightness(1.22) drop-shadow(0 0 8px rgba(255, 214, 118, 0.75));
+}
+
+.hud-right-btn img {
+  width: 50px;
+  height: 50px;
+  object-fit: contain;
+}
+
+.hud-right-btn span {
   font-size: 11.5px;
-  padding: 5px 7px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 6px rgba(0, 0, 0, 0.9);
+}
+
+/* Circular Frame Button Shared by Bottom-Left & Bottom-Right */
+.hud-circle-btn {
+  width: 64px;
+  height: 64px;
+  border: none;
+  border-radius: 50%;
+  background: url('/assets/ui/StateCoinBg.png') center/100% 100% no-repeat;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  color: #f6e7c6;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.75));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.hud-circle-btn:hover,
+.hud-circle-btn.active {
+  transform: scale(1.06);
+  filter: brightness(1.2) drop-shadow(0 0 10px rgba(246, 200, 102, 0.75));
+}
+
+/* Zone 4: Bottom-Left Circular Menu + Compact Meta Popover */
+.hud-bottom-left {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 36;
+  pointer-events: auto;
+}
+
+.hud-hamburger-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 24px;
+}
+
+.hud-hamburger-bars i {
+  display: block;
+  height: 3.5px;
+  border-radius: 2px;
+  background: #f6ebd0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.hud-meta-popover {
+  position: absolute;
+  left: 0;
+  bottom: 74px;
+  min-width: 176px;
+  padding: 8px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(40, 29, 19, 0.96), rgba(24, 17, 11, 0.98));
+  border: 1.5px solid #c99d4e;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-meta-popover button {
+  text-align: left;
+  padding: 7px 12px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(54, 39, 25, 0.68);
+  color: #f6e7c6;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.hud-meta-popover button:hover {
+  background: rgba(98, 67, 34, 0.9);
+  border-color: #ebc272;
+  color: #fff6da;
+}
+
+.hud-meta-popover button.hud-meta-danger {
+  margin-top: 2px;
+  border-top: 1px solid rgba(186, 152, 92, 0.25);
+  color: #f7b8ad;
+}
+
+/* Zone 5: Bottom-Center 3-Way Stance Strip (Ẩn / Đả tọa / Sát) */
+.hud-bottom-center {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 34;
+  pointer-events: auto;
+}
+
+.hud-stance-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hud-stance-wing {
+  position: relative;
+  width: 112px;
+  height: 54px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.72));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.hud-stance-wing.left {
+  margin-right: -12px;
+}
+
+.hud-stance-wing.right {
+  margin-left: -12px;
+}
+
+.hud-stance-wing img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.hud-stance-wing span {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 15px;
+  font-weight: 800;
+  color: #2b1a0c;
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.65);
+  pointer-events: none;
+}
+
+.hud-stance-wing.left span {
+  right: 26px;
+}
+
+.hud-stance-wing.right span {
+  left: 26px;
+}
+
+.hud-stance-wing:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.12) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.8));
+}
+
+.hud-stance-wing.active {
+  filter: brightness(1.16) drop-shadow(0 0 10px rgba(255, 214, 118, 0.85));
+}
+
+.hud-stance-wing.right.active {
+  filter: sepia(0.25) saturate(1.4) drop-shadow(0 0 12px rgba(232, 72, 56, 0.92));
+}
+
+.hud-stance-wing.right.active span {
+  color: #8c1912;
+}
+
+.hud-stance-meditate {
+  position: relative;
+  z-index: 2;
+  width: 68px;
+  height: 68px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.hud-stance-meditate img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.hud-stance-meditate:hover {
+  transform: scale(1.06);
+}
+
+.hud-stance-meditate.active {
+  filter: brightness(1.18) drop-shadow(0 0 14px rgba(255, 208, 102, 0.95));
+}
+
+/* Zone 6: Bottom-Right Contextual Circular Interact Button */
+.hud-bottom-right {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.hud-interact-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(30, 21, 13, 0.88);
+  border: 1px solid rgba(212, 173, 104, 0.7);
+  color: #fff2cf;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  max-width: 240px;
+}
+
+.hud-interact-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.hud-interact-hint kbd {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f5dfb0;
+  color: #2b1a0c;
+  font-size: 11px;
+  font-weight: 800;
+  border: none;
+}
+
+.hud-interact-btn {
+  position: relative;
+  width: 68px;
+  height: 68px;
+}
+
+.hud-interact-bubble {
+  width: 38px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.hud-interact-dots {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #462e18;
+  pointer-events: none;
+}
+
+/* Gathering / Mining / Lockpick Minigame Polish (Zero Black Square Boxes) */
+.minigame-stage,
+.lockpick-stage {
+  position: relative;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(44, 33, 22, 0.92), rgba(28, 21, 14, 0.95));
+  border: 1px solid rgba(196, 156, 92, 0.55);
+}
+
+.minigame-track {
+  position: relative;
+  height: 34px;
+  border-radius: 6px;
+  background: rgba(24, 17, 11, 0.85);
+  border: 1px solid #967546;
+  overflow: hidden;
+}
+
+.minigame-sweetspot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(242, 208, 107, 0.42);
+  border-left: 2px solid #ffe48f;
+  border-right: 2px solid #ffe48f;
+}
+
+.minigame-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  transform: translateX(-50%);
+  background: #fff1b8;
+  box-shadow: 0 0 10px #ffd86b;
+}
+
+@media (max-width: 780px) {
+  .hud-top-left {
+    max-width: 54vw;
+  }
+  .hud-util-trio {
+    gap: 4px;
+  }
+  .hud-util-btn {
+    width: 46px;
+  }
+  .hud-util-btn img {
+    width: 36px;
+    height: 36px;
+  }
+  .hud-clock-dial {
+    width: 96px;
+    height: 96px;
+  }
+  .hud-right-bar {
+    right: 8px;
+    gap: 6px;
+  }
+  .hud-right-btn {
+    width: 54px;
+  }
+  .hud-right-btn img {
+    width: 42px;
+    height: 42px;
+  }
+  .hud-stance-wing {
+    width: 94px;
+    height: 46px;
+  }
+  .hud-stance-meditate {
+    width: 56px;
+    height: 56px;
+  }
+  .hud-interact-hint {
+    display: none;
+  }
 }

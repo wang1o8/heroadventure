@@ -189,7 +189,7 @@ export class UITailorPanel {
   }
 
   getArmorRecipes(): TailorRecipeEntry[] {
-    return this.dataset.recipes['能力_制造_护甲'] ?? [];
+    return this.dataset.recipes['armor_craft'] ?? [];
   }
 
   getAllCraftRecipes(): TailorRecipeEntry[] {

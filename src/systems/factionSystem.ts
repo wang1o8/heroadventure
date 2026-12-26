@@ -149,7 +149,7 @@ export class FactionManager {
     const val = this.getFame(factionId);
     return (
       this.dataset.fameLevels.find((fl) => val >= fl.min && val <= fl.max) ?? {
-        id: '中立',
+        id: 'neutral',
         name: 'Trung lập',
         min: -5,
         max: 5,

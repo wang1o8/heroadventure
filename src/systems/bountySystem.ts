@@ -112,13 +112,27 @@ const WILD_BEAST_HUNT_MAPS: Record<number, string> = {
 };
 
 const FAVTAG_MATCH_KEYWORDS: Record<string, RegExp> = {
-  '食物': /lương thực|màn thầu|bánh|cơm|thịt|cá|cháo|mì|bột/i,
-  'Lương thực': /lương thực|màn thầu|bánh|cơm|thịt|cá|cháo|mì|bột/i,
-  '肉食': /thịt|gà|lợn|bò|dê|nai|cừu/i,
-  '酒': /rượu|tửu|nho|nếp/i,
-  '茶': /trà|chè/i,
-  '药材': /thảo|dược|sâm|linh chi|đan|thuốc/i,
-  '矿石': /khoáng|thiết|đồng|bạc|vàng|thạch/i,
+  'Lương thực': /lương thực|màn thầu|bánh|cơm|thịt|(?:^|\s)cá(?=$|\s)|cháo|(?:^|\s)mì(?=$|\s)|bột/i,
+  'Thịt': /thịt|(?:^|\s)gà(?=$|\s)|(?:^|\s)lợn(?=$|\s)|(?:^|\s)bò(?=$|\s)|(?:^|\s)dê(?=$|\s)|(?:^|\s)nai(?=$|\s)|(?:^|\s)cừu(?=$|\s)/i,
+  'Rượu': /rượu|tửu|nếp/i,
+  'Trà': /(?:^|\s)trà(?=$|\s)|(?:^|\s)chè(?=$|\s)/i,
+  'Thảo dược': /thảo dược|dược|nhân sâm|linh chi|thuốc/i,
+  'Khoáng thạch': /khoáng|thiết|đồng|bạc|vàng|thạch/i,
+  'Cổ vật': /cổ vật|(?:^|\s)cổ(?=$|\s)|ngọc|đỉnh|lư|bảo/i,
+  'Thư họa': /tranh|thư họa|(?:^|\s)bút(?=$|\s)|mực/i,
+  'Trang sức': /trang sức|ngọc|nhẫn|vòng|trâm|bội|chuỗi/i,
+  'Dược liệu': /thảo dược|dược|linh chi|nhân sâm/i,
+  'Món ăn': /lương thực|canh súp|đồ ngọt|thịt|rượu|(?:^|\s)trà(?=$|\s)|màn thầu|bánh|cháo|(?:^|\s)mì(?=$|\s)|canh|súp/i,
+  'Hoa quả': /hoa quả|(?:^|\s)quả(?=$|\s)|táo|quả dâu|lệ chi|mộc qua|trái cây/i,
+  'Binh khí': /binh khí|kiếm|đao|thương|côn|quyền sáo|chủy thủ|đoản binh|quạt|tỳ bà|tiêu/i,
+  'Hộ giáp': /hộ giáp|giáp|áo|chiến bào|đạo bào|y phục|khải/i,
+  'Đan dược': /đan dược|(?:^|\s)đan(?=$|\s)|(?:^|\s)hoàn(?=$|\s)|(?:^|\s)tán(?=$|\s)|thuốc/i,
+  'Thủy sản': /thủy sản|hải sản|(?:^|\s)cá(?=$|\s)|(?:^|\s)tôm(?=$|\s)|(?:^|\s)cua(?=$|\s)|trai cò|hà bạng|(?:^|\s)ốc(?=$|\s)|(?:^|\s)sò(?=$|\s)|lươn|chạch/i,
+  'Gỗ tốt': /gỗ tốt|(?:^|\s)gỗ(?=$|\s)|mộc|nhánh cây|tùng|bách|đàn hương/i,
+  'Côn trùng': /côn trùng|ve sầu|dragonfly|(?:^|\s)bọ(?=$|\s)|giun|(?:^|\s)ong(?=$|\s)|kiến|tằm|dế/i,
+  'Ám khí': /ám khí|tụ tiễn|vôi phấn|phi hoàng thạch|phi đao|phi tiêu|độc châm/i,
+  'Độc vật': /độc vật|(?:^|\s)độc(?=$|\s)|rắn|rết|bọ cạp|nhện|thiên túc|cóc|thiềm thừ/i,
+  'Đồ chơi': /đồ chơi|nê ngẫu|bát lãng cổ|phong xa|diều|con quay|lục lạc/i,
 };
 
 function normalizeBountyTask(raw: BountyTaskRecord): BountyTaskRecord {
@@ -136,7 +150,7 @@ function normalizeBountyTask(raw: BountyTaskRecord): BountyTaskRecord {
     Boolean(raw.favTag || raw.rawFavTag);
   const taskType: BountyTaskRecord['taskType'] =
     raw.targetNpcId > 0
-      ? raw.rawKey?.includes('缉拿') || raw.title?.includes('Bắt')
+      ? raw.rawKey?.includes('Truy nã') || raw.title?.includes('Bắt') || raw.title?.includes('Truy nã')
         ? 'capture'
         : 'kill'
       : isItemDeliver
@@ -348,7 +362,7 @@ export class BountyHunterManager {
       const hasTag =
         Boolean(rawTag && item.favTags?.includes(rawTag)) ||
         Boolean(tag && item.favTags?.some((t) => t.toLowerCase() === tag.toLowerCase())) ||
-        Boolean(rx && rx.test(item.name));
+        Boolean(rx && (rx.test(item.name) || item.favTags?.some((t) => rx.test(t))));
       if (hasTag) {
         matched.push({ entry, item });
       }

@@ -204,7 +204,7 @@ export class CharacterUI {
 
           <div class="orig-wudui-box">
             <div class="orig-wudui-head">
-              <h3>Ngũ Đại Thuộc Tính (五维)</h3>
+              <h3>Ngũ Đại Thuộc Tính</h3>
               <span class="pill">Điểm tiềm năng: ${profile.freeAttrPoints}</span>
             </div>
             <div class="orig-wudui-grid" id="char-wudui-grid"></div>

@@ -1,7 +1,9 @@
-import { Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import { Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { CollisionGrid } from '../core/collision';
 import { gridToWorld, worldToGrid } from '../core/isoMath';
 import type { MapData } from '../types';
+
+export const INTERACT_RADIUS = 96;
 
 export type InteractableKind =
   | 'sleep'
@@ -20,6 +22,14 @@ export type InteractableKind =
   | 'bounty_board';
 
 export type GatheringKind = 'mine' | 'chop' | 'herb' | 'fish' | 'bug';
+
+export interface HudPromptTarget {
+  kind: 'npc' | 'object' | 'gateway' | 'story';
+  id: string;
+  label: string;
+  subLabel?: string;
+  hotkey?: string;
+}
 
 export interface WorldInteractable {
   id: string;
@@ -43,17 +53,15 @@ export interface WorldInteractable {
   y: number;
   consumed: boolean;
   container: Container;
-  ring: Graphics;
+  highlightGfx: Graphics;
   propSprite?: Sprite;
+  glowSprite?: Sprite;
   openSpriteUrl?: string;
-  labelText?: Text;
-  diamond?: Graphics;
 }
 
 const KIND_META: Record<
   InteractableKind,
   {
-    icon: string;
     label: string;
     color: number;
     skillId?: string;
@@ -63,29 +71,21 @@ const KIND_META: Record<
     drop: string;
   }
 > = {
-  sleep: { icon: '🛏', label: 'Giường / Nghỉ ngơi', color: 0x82c7ff, stamina: 0, hours: 0, silver: 0, drop: '' },
-  mine: { icon: '⛏', label: 'Mỏ khoáng thạch', color: 0xf4c762, skillId: 'ls_mine', stamina: 6, hours: 1, silver: 22, drop: 'Thiết Khoáng Thạch' },
-  chop: { icon: '🪓', label: 'Cây cổ thụ (Đốn củi)', color: 0x99d977, skillId: 'ls_wood', stamina: 6, hours: 1, silver: 18, drop: 'Gỗ Tùng Khô' },
-  herb: { icon: '🌿', label: 'Thảo dược dã ngoại', color: 0x6ce3a6, skillId: 'ls_herb', stamina: 5, hours: 1, silver: 20, drop: 'Hoàng Kỳ Thảo' },
-  fish: { icon: '🎣', label: 'Điểm câu cá', color: 0x6cc9f5, skillId: 'ls_fish', stamina: 6, hours: 1, silver: 24, drop: 'Cá Chép Sông' },
-  bug: { icon: '🦗', label: 'Bụi cỏ (Bắt côn trùng)', color: 0xd5a9ff, skillId: 'ls_bug', stamina: 5, hours: 1, silver: 20, drop: 'Kim Giáp Trùng' },
-  chest: { icon: '🧰', label: 'Rương kho báu', color: 0xffd566, skillId: 'ls_mechanism', stamina: 4, hours: 1, silver: 120, drop: 'Hành Nang Bí Bảo' },
-  pickup: { icon: '🎒', label: 'Nhặt vật phẩm', color: 0xffe28a, stamina: 0, hours: 0, silver: 15, drop: 'Quả Mọng Rừng' },
-  offering: { icon: '🍡', label: 'Nhặt đồ cúng bàn thờ', color: 0xffb36b, stamina: 0, hours: 0, silver: 10, drop: 'Màn Thầu Cúng' },
-  altar: { icon: '🙏', label: 'Thắp hương · Bái lạy', color: 0xffd07a, stamina: 0, hours: 0, silver: 0, drop: '' },
-  mechanism: { icon: '⚙', label: 'Cơ quan mật thất', color: 0xff9e54, skillId: 'ls_mechanism', stamina: 2, hours: 0, silver: 0, drop: '' },
-  well: { icon: '💧', label: 'Giếng nước mát', color: 0x76d6ff, stamina: 0, hours: 0, silver: 0, drop: '' },
-  craft_station: { icon: '⚒', label: 'Lò rèn / Chế tạo', color: 0xffae66, stamina: 0, hours: 0, silver: 0, drop: '' },
-  bounty_board: { icon: '📜', label: 'Bảng Treo Thưởng Nha Môn', color: 0xf6c768, stamina: 0, hours: 0, silver: 0, drop: '' },
+  sleep: { label: 'Giường / Nghỉ ngơi', color: 0x82c7ff, stamina: 0, hours: 0, silver: 0, drop: '' },
+  mine: { label: 'Mỏ khoáng thạch', color: 0xf4c762, skillId: 'ls_mining', stamina: 6, hours: 1, silver: 22, drop: 'Thiết Khoáng Thạch' },
+  chop: { label: 'Cây cổ thụ (Đốn củi)', color: 0x99d977, skillId: 'ls_logging', stamina: 6, hours: 1, silver: 18, drop: 'Gỗ Tùng Khô' },
+  herb: { label: 'Thảo dược dã ngoại', color: 0x6ce3a6, skillId: 'ls_herb', stamina: 5, hours: 1, silver: 20, drop: 'Hoàng Kỳ Thảo' },
+  fish: { label: 'Điểm câu cá', color: 0x6cc9f5, skillId: 'ls_fish', stamina: 6, hours: 1, silver: 24, drop: 'Cá Chép Sông' },
+  bug: { label: 'Bụi cỏ (Bắt côn trùng)', color: 0xd5a9ff, skillId: 'ls_bug', stamina: 5, hours: 1, silver: 20, drop: 'Kim Giáp Trùng' },
+  chest: { label: 'Rương kho báu', color: 0xffd566, skillId: 'ls_mechanism', stamina: 4, hours: 1, silver: 120, drop: 'Hành Nang Bí Bảo' },
+  pickup: { label: 'Nhặt vật phẩm', color: 0xffe28a, stamina: 0, hours: 0, silver: 15, drop: 'Quả Mọng Rừng' },
+  offering: { label: 'Nhặt đồ cúng bàn thờ', color: 0xffb36b, stamina: 0, hours: 0, silver: 10, drop: 'Màn Thầu Cúng' },
+  altar: { label: 'Thắp hương · Bái lạy', color: 0xffd07a, stamina: 0, hours: 0, silver: 0, drop: '' },
+  mechanism: { label: 'Cơ quan mật thất', color: 0xff9e54, skillId: 'ls_mechanism', stamina: 2, hours: 0, silver: 0, drop: '' },
+  well: { label: 'Giếng nước mát', color: 0x76d6ff, stamina: 0, hours: 0, silver: 0, drop: '' },
+  craft_station: { label: 'Lò rèn / Chế tạo', color: 0xffae66, stamina: 0, hours: 0, silver: 0, drop: '' },
+  bounty_board: { label: 'Bảng Treo Thưởng Nha Môn', color: 0xf6c768, stamina: 0, hours: 0, silver: 0, drop: '' },
 };
-
-const TAG_STYLE = new TextStyle({
-  fontFamily: 'Segoe UI, system-ui, sans-serif',
-  fontSize: 11,
-  fontWeight: '700',
-  fill: 0xfff3cc,
-  stroke: { color: 0x160f09, width: 3 },
-});
 
 interface CuratedSpec {
   kind: InteractableKind;
@@ -344,6 +344,69 @@ const CURATED_NODES: Record<string, CuratedSpec[]> = {
 export interface WorldInteractableHooks {
   onOpenBountyBoard?: (cityMapId: string, node: WorldInteractable) => void;
   onOpenGathering?: (kind: GatheringKind, node: WorldInteractable) => void;
+  onOpenLockpick?: (node: WorldInteractable) => void;
+  onOpenSleep?: (node: WorldInteractable) => void;
+  onOpenCraft?: (node: WorldInteractable) => void;
+  onInteractNode?: (node: WorldInteractable, mapId?: string) => boolean | void;
+}
+
+let activeInteractablesInstance: WorldInteractables | null = null;
+
+export function dispatchInteractHook(
+  node: WorldInteractable,
+  mapId?: string,
+  target?: WorldInteractables | WorldInteractableHooks,
+): boolean {
+  if (target instanceof WorldInteractables) {
+    return target.dispatchInteractHook(node, mapId);
+  }
+  if (target) {
+    return dispatchWithHooks(node, target, mapId);
+  }
+  if (activeInteractablesInstance) {
+    return activeInteractablesInstance.dispatchInteractHook(node, mapId);
+  }
+  return false;
+}
+
+function dispatchWithHooks(
+  node: WorldInteractable,
+  hooks: WorldInteractableHooks,
+  mapId?: string,
+): boolean {
+  if (node.consumed) return false;
+  if (node.kind === 'bounty_board' && hooks.onOpenBountyBoard) {
+    hooks.onOpenBountyBoard(node.bountyCityMapId || mapId || '20100', node);
+    return true;
+  }
+  if (
+    (node.kind === 'mine' ||
+      node.kind === 'chop' ||
+      node.kind === 'herb' ||
+      node.kind === 'fish' ||
+      node.kind === 'bug') &&
+    hooks.onOpenGathering
+  ) {
+    hooks.onOpenGathering(node.kind, node);
+    return true;
+  }
+  if (node.kind === 'chest' && hooks.onOpenLockpick) {
+    hooks.onOpenLockpick(node);
+    return true;
+  }
+  if (node.kind === 'sleep' && hooks.onOpenSleep) {
+    hooks.onOpenSleep(node);
+    return true;
+  }
+  if (node.kind === 'craft_station' && hooks.onOpenCraft) {
+    hooks.onOpenCraft(node);
+    return true;
+  }
+  if (hooks.onInteractNode) {
+    const handled = hooks.onInteractNode(node, mapId);
+    if (handled !== false) return true;
+  }
+  return false;
 }
 
 export class WorldInteractables {
@@ -353,6 +416,12 @@ export class WorldInteractables {
   readonly gatheredToday = new Set<string>();
   private lastDay = 1;
   private hooks: WorldInteractableHooks = {};
+  private nearestId: string | null = null;
+  private hoveredId: string | null = null;
+
+  constructor() {
+    activeInteractablesInstance = this;
+  }
 
   setHooks(hooks: WorldInteractableHooks): void {
     this.hooks = { ...this.hooks, ...hooks };
@@ -375,15 +444,51 @@ export class WorldInteractables {
   }
 
   dispatchInteractHook(node: WorldInteractable, mapId?: string): boolean {
-    if (node.kind === 'bounty_board' && this.hooks.onOpenBountyBoard) {
-      this.hooks.onOpenBountyBoard(node.bountyCityMapId || mapId || '20100', node);
-      return true;
+    return dispatchWithHooks(node, this.hooks, mapId);
+  }
+
+  getNearestPrompt(): HudPromptTarget | null {
+    if (!this.nearest || this.nearest.consumed) return null;
+    const n = this.nearest;
+    const subLabel =
+      n.kind === 'chest' && (n.lockLevel ?? 0) > 0 ? `Khóa Lv.${n.lockLevel}` : undefined;
+    return {
+      kind: 'object',
+      id: n.id,
+      label: n.label,
+      subLabel,
+      hotkey: 'E',
+    };
+  }
+
+  setHoveredOrNear(nearestId: string | null, hoveredId: string | null): void {
+    this.nearestId = nearestId;
+    this.hoveredId = hoveredId;
+    for (const n of this.nodes) {
+      const highlighted = !n.consumed && (n.id === nearestId || n.id === hoveredId);
+      n.highlightGfx.visible = highlighted;
+      if (n.glowSprite) {
+        n.glowSprite.visible = highlighted && n.glowSprite.texture !== Texture.EMPTY;
+      }
+      if (n.propSprite) {
+        n.propSprite.tint = highlighted ? 0xfff3b0 : 0xffffff;
+      }
     }
-    if (this.isGatheringKind(node.kind) && this.hooks.onOpenGathering) {
-      this.hooks.onOpenGathering(node.kind, node);
-      return true;
+  }
+
+  setHoveredAtWorldPos(wx: number | null, wy: number | null): WorldInteractable | null {
+    if (wx === null || wy === null) {
+      if (this.hoveredId !== null) {
+        this.setHoveredOrNear(this.nearestId, null);
+      }
+      return null;
     }
-    return false;
+    const hovered = this.findAtWorldPos(wx, wy);
+    const nextHoverId = hovered?.id ?? null;
+    if (nextHoverId !== this.hoveredId) {
+      this.setHoveredOrNear(this.nearestId, nextHoverId);
+    }
+    return hovered;
   }
 
   clear(entityLayer: Container): void {
@@ -393,6 +498,8 @@ export class WorldInteractables {
     }
     this.nodes.length = 0;
     this.nearest = null;
+    this.nearestId = null;
+    this.hoveredId = null;
   }
 
   onDayChanged(day: number): void {
@@ -414,11 +521,20 @@ export class WorldInteractables {
     maxW: number,
     maxH: number,
     yOffset = 2,
-  ): Sprite {
+  ): { propSprite: Sprite; glowSprite: Sprite } {
+    const glowSprite = new Sprite(Texture.EMPTY);
+    glowSprite.anchor.set(0.5, 0.88);
+    glowSprite.position.set(0, yOffset);
+    glowSprite.blendMode = 'add';
+    glowSprite.tint = 0xffe680;
+    glowSprite.alpha = 0.55;
+    glowSprite.visible = false;
+
     const sp = new Sprite(Texture.EMPTY);
     sp.anchor.set(0.5, 0.88);
     sp.position.set(0, yOffset);
-    container.addChildAt(sp, 1);
+
+    container.addChild(glowSprite, sp);
     void Assets.load(url)
       .then((tex) => {
         if (sp.destroyed) return;
@@ -427,9 +543,13 @@ export class WorldInteractables {
         sp.texture = t;
         const sc = Math.min(maxW / Math.max(1, t.width), maxH / Math.max(1, t.height), 1);
         sp.scale.set(sc);
+        if (!glowSprite.destroyed) {
+          glowSprite.texture = t;
+          glowSprite.scale.set(sc * 1.08);
+        }
       })
       .catch(() => {});
-    return sp;
+    return { propSprite: sp, glowSprite };
   }
 
   populateForMap(
@@ -511,45 +631,28 @@ export class WorldInteractables {
       container.zIndex = kind === 'altar' ? wy * 100 + 8500 : wy * 100 + (kind === 'offering' ? 40 : 4);
       container.visible = !consumed || isOpenedChest;
 
-      const ring = new Graphics();
-      ring
-        .ellipse(0, 0, 18, 8.5)
-        .fill({ color: meta.color, alpha: 0.14 })
-        .stroke({ color: meta.color, width: 1.8, alpha: 0.85 });
-      if (isOpenedChest) ring.visible = false;
-      container.addChild(ring);
+      // Crisp highlight outline ONLY shown when hero is within INTERACT_RADIUS or cursor hovers it
+      const highlightGfx = new Graphics();
+      const rx = kind === 'chest' ? 24 : 18;
+      const ry = kind === 'chest' ? 11 : 8.5;
+      highlightGfx
+        .ellipse(0, 0, rx, ry)
+        .fill({ color: 0xffe680, alpha: 0.16 })
+        .stroke({ color: 0xfff1a8, width: 2, alpha: 0.92 });
+      highlightGfx.visible = false;
+      container.addChild(highlightGfx);
 
       let propSprite: Sprite | undefined;
+      let glowSprite: Sprite | undefined;
       if (opts.spriteUrl) {
         const useUrl = isOpenedChest && opts.openSpriteUrl ? opts.openSpriteUrl : opts.spriteUrl;
         const maxW = kind === 'chest' ? 54 : kind === 'pickup' || kind === 'offering' ? 30 : 44;
         const maxH = kind === 'chest' ? 52 : kind === 'pickup' || kind === 'offering' ? 30 : 44;
-        propSprite = this.attachPropSprite(container, useUrl, maxW, maxH, kind === 'chest' ? 6 : 2);
+        const attached = this.attachPropSprite(container, useUrl, maxW, maxH, kind === 'chest' ? 6 : 2);
+        propSprite = attached.propSprite;
+        glowSprite = attached.glowSprite;
       }
 
-      const diamondY = opts.spriteUrl ? (kind === 'chest' ? -46 : -34) : -30;
-      const diamond = new Graphics();
-      diamond
-        .moveTo(0, diamondY - 8)
-        .lineTo(6, diamondY)
-        .lineTo(0, diamondY + 8)
-        .lineTo(-6, diamondY)
-        .closePath()
-        .fill({ color: meta.color })
-        .stroke({ color: 0x1b120b, width: 1.4 });
-      if (isOpenedChest) diamond.visible = false;
-
-      const lockTxt = kind === 'chest' && (opts.lockLevel ?? 0) > 0 ? ` (Khóa Lv.${opts.lockLevel})` : '';
-      const labelStr = isOpenedChest
-        ? `${meta.icon} ${opts.customLabel || meta.label} (Đã mở)`
-        : `${meta.icon} ${opts.customLabel || meta.label}${lockTxt}`;
-      const labelText = new Text({ text: labelStr, style: TAG_STYLE, resolution: 3 });
-      labelText.anchor.set(0.5, 1);
-      labelText.scale.set(0.75);
-      labelText.position.set(0, diamondY - 11);
-      if (isOpenedChest) labelText.alpha = 0.55;
-
-      container.addChild(diamond, labelText);
       entityLayer.addChild(container);
 
       this.nodes.push({
@@ -571,11 +674,10 @@ export class WorldInteractables {
         y: wy,
         consumed,
         container,
-        ring,
+        highlightGfx,
         propSprite,
+        glowSprite,
         openSpriteUrl: opts.openSpriteUrl,
-        labelText,
-        diamond,
       });
     };
 
@@ -673,27 +775,23 @@ export class WorldInteractables {
     if (node.kind === 'sleep' || node.kind === 'craft_station' || node.kind === 'bounty_board') return;
     const apply = (target: WorldInteractable) => {
       target.consumed = true;
+      target.highlightGfx.visible = false;
+      if (target.glowSprite) target.glowSprite.visible = false;
+      if (target.propSprite) target.propSprite.tint = 0xffffff;
       if (target.kind === 'chest' && target.propSprite && target.openSpriteUrl) {
-        target.ring.visible = false;
-        if (target.diamond) target.diamond.visible = false;
-        if (target.labelText) {
-          target.labelText.text = `🧰 ${target.label} (Đã mở)`;
-          target.labelText.alpha = 0.55;
-        }
         void Assets.load(target.openSpriteUrl)
           .then((tex) => {
             if (target.propSprite && !target.propSprite.destroyed) {
               const t = tex as Texture;
               t.source.scaleMode = 'nearest';
               target.propSprite.texture = t;
+              if (target.glowSprite && !target.glowSprite.destroyed) {
+                target.glowSprite.texture = t;
+              }
             }
           })
           .catch(() => {});
-      } else if (target.kind === 'altar' || target.kind === 'mechanism') {
-        target.ring.visible = false;
-        if (target.diamond) target.diamond.visible = false;
-        if (target.labelText) target.labelText.alpha = 0.5;
-      } else if (target.container) {
+      } else if (target.kind !== 'altar' && target.kind !== 'mechanism' && target.container) {
         target.container.visible = false;
       }
     };
@@ -703,7 +801,10 @@ export class WorldInteractables {
     if (real && real !== node) apply(real);
     if (node.kind === 'chest') this.openedChests.add(node.id);
     else this.gatheredToday.add(node.id);
-    if (this.nearest?.id === node.id) this.nearest = null;
+    if (this.nearest?.id === node.id) {
+      this.nearest = null;
+      this.setHoveredOrNear(null, this.hoveredId === node.id ? null : this.hoveredId);
+    }
   }
 
   findAtWorldPos(wx: number, wy: number): WorldInteractable | null {
@@ -717,18 +818,19 @@ export class WorldInteractables {
   }
 
   update(heroA: number, heroB: number): void {
-    const pulse = 0.72 + 0.28 * Math.sin(performance.now() * 0.006);
+    const [hx, hy] = gridToWorld(heroA, heroB);
     let best: WorldInteractable | null = null;
-    let bestD = 8.5;
+    let bestDistPx = INTERACT_RADIUS;
     for (const n of this.nodes) {
       if (n.consumed) continue;
-      n.ring.alpha = pulse;
-      const d = (heroA - n.a) ** 2 + (heroB - n.b) ** 2;
-      if (d < bestD) {
-        bestD = d;
+      const [sx, sy] = gridToWorld(n.a, n.b);
+      const dPx = Math.min(Math.hypot(hx - n.x, hy - n.y), Math.hypot(hx - sx, hy - sy));
+      if (dPx <= bestDistPx) {
+        bestDistPx = dPx;
         best = n;
       }
     }
     this.nearest = best;
+    this.setHoveredOrNear(best?.id ?? null, this.hoveredId);
   }
 }

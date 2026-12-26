@@ -169,6 +169,21 @@ export class MiningManager {
       };
     }
 
+    if (this.remainingCharges <= 0) {
+      return {
+        quality: 'miss',
+        progressDelta: 0,
+        progress: this.progress,
+        completed: false,
+        staminaSpent: 0,
+        durabilityLost: 0,
+        toolDurability: this.toolDurability,
+        yields: [],
+        xpGained: 0,
+        message: 'Điểm khai thác đã cạn kiệt lượt thu hoạch!',
+      };
+    }
+
     const staminaCost = Math.max(1, node.costEnergy || 3);
     if (options?.staminaAvailable !== undefined && options.staminaAvailable < staminaCost) {
       return {

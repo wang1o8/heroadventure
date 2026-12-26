@@ -173,6 +173,120 @@ STORY_GROUP_META: dict[str, tuple[str, int, str, str | None]] = {
     "DLC5清风遗痕": ("dlc_routes", 5, "DLC 5 · Thanh Phong Di Ngân", "dlc5"),
 }
 
+STORY_GROUP_SLUGS: dict[str, str] = {
+    "主线": "main_story",
+    "小虾米立志": "xiaoxiami_ambition",
+    "燕歌行的故事": "yan_gexing_story",
+    "将军府的差事": "general_manor_errands",
+    "叶家军的故事": "ye_family_army",
+    "燕云铁军的故事": "yanyun_iron_army",
+    "康王登基syy": "prince_kang_ascension",
+    "死亡结局": "death_endings",
+    "无名小村的故事": "nameless_village",
+    "破庙的故事": "ruined_temple",
+    "迷踪林的故事": "lost_woods",
+    "十字坡的故事": "shizi_slope",
+    "琳琅馆的故事": "linlang_pavilion",
+    "无名山洞的故事": "nameless_cave",
+    "野狼谷的故事": "wild_wolf_valley",
+    "论道峰的故事": "lundao_peak",
+    "飞瀑峰的故事": "waterfall_peak",
+    "大王寨的故事": "great_king_stockade",
+    "废弃院落的故事": "abandoned_courtyard",
+    "月老祠的故事": "yuelao_shrine",
+    "楚襄城的故事": "chuxiang_city",
+    "大梁城的故事": "daliang_city",
+    "夜摩坊的故事": "yemo_market",
+    "霖安城的故事": "linan_city",
+    "浮屠寺的故事": "futu_temple",
+    "东南地区": "southeast_region",
+    "炎城的故事": "yan_city",
+    "西域之行": "western_regions",
+    "长安客栈的故事": "changan_inn",
+    "火蟾洞的故事": "fire_toad_cave",
+    "燕云地区": "yanyun_region",
+    "行辕大营的故事": "headquarters_camp",
+    "释法寺的故事": "shifa_temple",
+    "儒圣馆的故事": "rusheng_academy",
+    "道玄宗的故事": "daoxuan_sect",
+    "琅琊剑阁事件": "langya_sword_pavilion",
+    "青风寨的故事": "qingfeng_stockade",
+    "神捕门事件": "shenbu_bureau",
+    "九江水寨事件": "jiujiang_water_fort",
+    "燕子窝事件": "yanzi_nest",
+    "万兽山庄的故事": "ten_thousand_beasts_manor",
+    "妙音坊的故事": "miaoyin_pavilion",
+    "九黎部落的故事": "jiuli_tribe",
+    "圣火宗的故事": "sacred_fire_sect",
+    "摸金门事件": "mojin_sect",
+    "冷皮帮的故事": "lengpi_gang",
+    "5门派切磋新事件syy": "five_sects_sparring",
+    "灭门自动退门事件syy": "sect_extinction_leave",
+    "伙伴的故事": "partner_stories",
+    "宠物": "pet_stories",
+    "楚襄城悬赏": "bounty_chuxiang",
+    "大梁城悬赏": "bounty_daliang",
+    "霖安城悬赏": "bounty_linan",
+    "悬赏-缉拿要犯类型任务syy": "bounty_wanted_fugitives",
+    "节日庆典": "festivals",
+    "藏宝图": "treasure_maps",
+    "骰子事件1syy": "dice_events_1",
+    "骰子事件2syy": "dice_events_2",
+    "老魔头系列事件syy": "old_demon_series",
+    "大地图事件": "overworld_events",
+    "状态事件": "status_events",
+    "客栈事件syy": "inn_events",
+    "江湖事件syy": "jianghu_encounters",
+    "马车通知事件syy": "carriage_notices",
+    "全局状态检测事件syy": "global_state_checks",
+    "成就事件syy": "achievement_events",
+    "工作室事件": "studio_events",
+    "临时补救事件": "quest_recovery_events",
+    "新增无记录任务syy": "unlogged_quests",
+    "临时事件syy": "sect_adjustment_events",
+    "善后补漏事件syy": "epilogue_cleanup_events",
+    "无记录无关紧要的事件syy": "minor_fame_events",
+    "2023年11月3日事件syy": "patch_2023_11_03",
+    "2023年11月22日事件syy": "patch_2023_11_22",
+    "2023年12月12日事件syy": "patch_2023_12_12",
+    "2024年1月22日事件syy": "patch_2024_01_22",
+    "2024年1月25日18:49:02新增": "patch_2024_01_25",
+    "2024年4月11日12:15:18新增补丁事件": "patch_2024_04_11",
+    "DLC九流门": "dlc_jiuliu_sect",
+    "DLC纪茯苓": "dlc_ji_fuling",
+    "DLC蓬莱岛": "dlc_penglai_island",
+    "DLC论剑大会": "dlc_sword_tournament",
+    "DLC5清风遗痕": "dlc5_qingfeng_legacy",
+}
+
+
+def load_resolved_loc() -> dict[str, str]:
+    loc_raw = json.loads((WEB / "scripts" / "LocDataSingleLanguage_Vietnamese.decoded.json").read_text(encoding="utf-8"))
+    vi = {i["$k"]: i["$v"] for i in loc_raw["__items"]}
+    loc_path = ROOT / "Config" / "json" / "LocData.json"
+    if loc_path.exists():
+        ld_raw = json.loads(loc_path.read_text(encoding="utf-8"))
+        ld_items = OdinRefDecoder(bytes(ld_raw["serializationData"]["SerializedBytes"])).parse().get("__items", [])
+        alias = {i["$k"]: i["$v"] for i in ld_items}
+        for k in list(alias.keys()):
+            if k in vi and vi[k]:
+                continue
+            seen: set[str] = set()
+            cur = k
+            while cur and cur not in seen:
+                seen.add(cur)
+                if cur in vi and vi[cur]:
+                    vi[k] = vi[cur]
+                    break
+                ent = alias.get(cur)
+                if not ent:
+                    break
+                if ent.get("VI"):
+                    vi[k] = ent["VI"]
+                    break
+                cur = ent.get("UName")
+    return vi
+
 
 def clean_vi(s: str) -> str:
     if not s:
@@ -207,8 +321,7 @@ def init_worker() -> None:
     _GEN = TypeTreeGenerator("2022.3.33f1")
     _GEN.load_local_dll_folder(str(ROOT / "Code" / "Il2CppOutput" / "DummyDll"))
 
-    loc_raw = json.loads((WEB / "scripts" / "LocDataSingleLanguage_Vietnamese.decoded.json").read_text(encoding="utf-8"))
-    _LOC = {i["$k"]: i["$v"] for i in loc_raw["__items"]}
+    _LOC = load_resolved_loc()
     cal = json.loads((WEB / "public" / "data" / "npc_calendar.json").read_text(encoding="utf-8"))
     _ACTOR_BY_UID = {
         int(uid): (a["name"], a.get("portraitId", ""), str(a.get("spriteId", "") or ""))
@@ -239,7 +352,7 @@ def extract_scenario_graphs_from_env(env) -> list[tuple[str, dict]]:
 
     out: list[tuple[str, dict]] = []
     for g in graphs:
-        gname = g.get("m_Name", "")
+        gname = (g.get("m_Name", "") or "").strip()
         if not gname:
             continue
         g_nodes = []
@@ -518,13 +631,27 @@ def extract_scenario_graphs_from_env(env) -> list[tuple[str, dict]]:
                     step_rec["delay"] = delay
                 steps.append(step_rec)
 
-        if steps:
-            rec: dict = {"s": steps}
-            if npc_ids:
-                rec["npcs"] = sorted(npc_ids)
-            if enter_map:
-                rec["map"] = enter_map
-            out.append((gname, rec))
+        if not steps:
+            # Check _LOC for <gname>_1..N or <gname> lines when Unity ScenarioGraph is empty
+            sub_idx = 1
+            while True:
+                lk = f"{gname}_{sub_idx}"
+                lv = clean_vi(_LOC.get(lk, ""))
+                if not lv:
+                    break
+                steps.append({"t": "talk", "uid": 0, "n": "{PlayerName}", "p": "100", "m": lv})
+                sub_idx += 1
+            if not steps and _LOC.get(gname):
+                lv = clean_vi(_LOC.get(gname, ""))
+                if lv:
+                    steps.append({"t": "talk", "uid": 0, "n": "{PlayerName}", "p": "100", "m": lv})
+
+        rec: dict = {"s": steps}
+        if npc_ids:
+            rec["npcs"] = sorted(npc_ids)
+        if enter_map:
+            rec["map"] = enter_map
+        out.append((gname, rec))
     return out
 
 
@@ -835,7 +962,7 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
         play_entries: list[int] = []
         for pid, (cls, nt) in node_map.items():
             if cls == "StoryHeadInfoNode":
-                for kfield in ("Key", "Key1", "Key2", "interactiveTitleKey"):
+                for kfield in ("Key", "Key1", "Key2", "HunterAimKey", "interactiveTitleKey"):
                     kv = str(nt.get(kfield, "") or "")
                     if kv and kv != "Talking_default" and loc.get(kv):
                         title_vi = clean_vi(loc[kv])
@@ -867,11 +994,23 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
         pid_to_short = {pid: f"n{i}" for i, pid in enumerate(node_map.keys())}
 
         def out_ids(nt: dict, port: str) -> list[str]:
-            return [pid_to_short[t] for t in get_port_targets(nt, port) if t in pid_to_short]
+            seen_ids: list[str] = []
+            for t in get_port_targets(nt, port):
+                if t in pid_to_short:
+                    sid_short = pid_to_short[t]
+                    if sid_short not in seen_ids:
+                        seen_ids.append(sid_short)
+            return seen_ids
 
         def first_out(nt: dict, port: str) -> str | None:
             ids = out_ids(nt, port)
             return ids[0] if ids else None
+
+        def attach_port(rec: dict[str, Any], nt: dict, port: str, key: str = "nx", multi_key: str | None = "nexts") -> None:
+            ids = out_ids(nt, port)
+            rec[key] = ids[0] if ids else None
+            if multi_key and len(ids) > 1:
+                rec[multi_key] = ids
 
         def collect_choices_or_branches(target_pids: list[int]) -> tuple[list[dict], list[dict], list[str]]:
             choices = []
@@ -885,11 +1024,14 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                     ckey = str(ct.get("textConfigKey", "") or "")
                     clabel = clean_vi(loc.get(ckey, "")) or ckey or "Tiếp tục"
                     ch_conds = collect_conditions(get_port_targets(ct, "conditionPort"), record_triggers=False)
+                    on_targets = out_ids(ct, "onChoicePort")
                     ch_rec: dict[str, Any] = {
                         "o": int(ct.get("order", 0)),
                         "l": clabel,
-                        "to": first_out(ct, "onChoicePort"),
+                        "to": on_targets[0] if on_targets else None,
                     }
+                    if len(on_targets) > 1:
+                        ch_rec["nexts"] = on_targets
                     if ch_conds:
                         ch_rec["conds"] = ch_conds
                     if ct.get("ShowIgorneCondition"):
@@ -897,17 +1039,32 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                     choices.append(ch_rec)
                 elif tcls == "RandomNode":
                     r_conds = collect_conditions(get_port_targets(ct, "conditionPort"), record_triggers=False)
+                    on_targets = out_ids(ct, "onChoicePort")
                     rb: dict[str, Any] = {
                         "w": int(ct.get("chance", 1) or 1),
-                        "to": first_out(ct, "onChoicePort"),
+                        "to": on_targets[0] if on_targets else None,
                     }
+                    if len(on_targets) > 1:
+                        rb["nexts"] = on_targets
                     if r_conds:
                         rb["conds"] = r_conds
                     rand_branches.append(rb)
                 elif tpid in pid_to_short:
-                    real_next.append(pid_to_short[tpid])
+                    s_id = pid_to_short[tpid]
+                    if s_id not in real_next:
+                        real_next.append(s_id)
             choices.sort(key=lambda c: c["o"])
             return choices, rand_branches, real_next
+
+        def format_choice_entry(c: dict[str, Any]) -> dict[str, Any]:
+            out_c: dict[str, Any] = {"l": c["l"], "to": c["to"]}
+            if "nexts" in c:
+                out_c["nexts"] = c["nexts"]
+            if "conds" in c:
+                out_c["conds"] = c["conds"]
+            if "ignoreCond" in c:
+                out_c["ignoreCond"] = c["ignoreCond"]
+            return out_c
 
         # Compile ALL 66 Action/Flow StoryNode classes (explicitly exclude SlgHoldNode!)
         for pid, (cls, nt) in node_map.items():
@@ -923,25 +1080,30 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
 
             # Flow & Timing (11)
             if cls == "StoryScenarioNode":
-                sk = str(nt.get("ScenarioKey", "") or "")
+                sk = str(nt.get("ScenarioKey", "") or "").strip()
                 choices, rand_branches, real_next = collect_choices_or_branches(get_port_targets(nt, "OutPort"))
                 node_rec: dict[str, Any] = {"t": "scen", "k": sk}
                 if choices:
-                    node_rec["ch"] = [{"l": c["l"], "to": c["to"], **({"conds": c["conds"]} if "conds" in c else {})} for c in choices]
+                    node_rec["ch"] = [format_choice_entry(c) for c in choices]
                 if rand_branches:
                     node_rec["rand"] = rand_branches
                 if real_next:
                     node_rec["nx"] = real_next[0]
+                    if len(real_next) > 1:
+                        node_rec["nexts"] = real_next
                 if not nt.get("CanSkip", 1):
                     node_rec["noSkip"] = 1
                 exec_nodes[nid] = node_rec
             elif cls == "ChoiceTextDialogNode":
                 ckey = str(nt.get("textConfigKey", "") or "")
                 clabel = clean_vi(loc.get(ckey, "")) or ckey or "Tiếp tục"
-                ch_conds = collect_conditions(get_port_targets(ct := nt, "conditionPort"), record_triggers=False)
-                node_rec = {"t": "choice", "l": clabel, "nx": first_out(nt, "onChoicePort")}
+                ch_conds = collect_conditions(get_port_targets(nt, "conditionPort"), record_triggers=False)
+                node_rec = {"t": "choice", "l": clabel}
+                attach_port(node_rec, nt, "onChoicePort", "nx", "nexts")
                 if ch_conds:
                     node_rec["conds"] = ch_conds
+                if nt.get("ShowIgorneCondition"):
+                    node_rec["ignoreCond"] = 1
                 exec_nodes[nid] = node_rec
             elif cls == "HoldNode":
                 hold_conds = collect_conditions(get_port_targets(nt, "conditionPort"), record_triggers=False)
@@ -952,24 +1114,26 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                 if nt.get("DoResult"):
                     node_rec["doResult"] = int(nt.get("DoResult", 0))
                 if choices:
-                    node_rec["ch"] = [{"l": c["l"], "to": c["to"], **({"conds": c["conds"]} if "conds" in c else {})} for c in choices]
-                elif rand_branches:
+                    node_rec["ch"] = [format_choice_entry(c) for c in choices]
+                if rand_branches:
                     node_rec["rand"] = rand_branches
-                elif real_next:
+                if real_next:
                     node_rec["nx"] = real_next[0]
+                    if len(real_next) > 1:
+                        node_rec["nexts"] = real_next
                 exec_nodes[nid] = node_rec
             elif cls == "RandomNode":
                 r_conds = collect_conditions(get_port_targets(nt, "conditionPort"), record_triggers=False)
                 node_rec = {
                     "t": "random",
                     "w": int(nt.get("chance", 1) or 1),
-                    "nx": first_out(nt, "onChoicePort"),
                 }
+                attach_port(node_rec, nt, "onChoicePort", "nx", "nexts")
                 if r_conds:
                     node_rec["conds"] = r_conds
                 exec_nodes[nid] = node_rec
             elif cls == "TimeLimitNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "timelimit",
                     "limit": int(nt.get("limitTime", 0)),
                     "unit": int(nt.get("timeUnit", 0)),
@@ -977,90 +1141,117 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                     "max": int(nt.get("numMax", 0)),
                     "npcId": int(nt.get("needNpcID", 0)),
                     "note": bool(nt.get("needToNote", False)),
-                    "nx": first_out(nt, "OutPort"),
-                    "go": first_out(nt, "Go"),
-                    "timeout": first_out(nt, "TimeOut"),
                 }
+                attach_port(node_rec, nt, "OutPort", "nx", "nexts")
+                attach_port(node_rec, nt, "Go", "go", "goNexts")
+                attach_port(node_rec, nt, "TimeOut", "timeout", "timeoutNexts")
+                exec_nodes[nid] = node_rec
             elif cls == "TimeLimitCancelNode":
-                exec_nodes[nid] = {"t": "timelimit_cancel", "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "timelimit_cancel"}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "TimeGrowNode":
-                exec_nodes[nid] = {"t": "timegrow", "v": int(nt.get("Num", 1)), "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "timegrow", "v": int(nt.get("Num", 1))}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "StoryCloseNode":
-                exec_nodes[nid] = {"t": "story_close", "target": str(nt.get("GraphName", "") or ""), "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "story_close", "target": str(nt.get("GraphName", "") or "")}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "StoryFailNode":
-                exec_nodes[nid] = {"t": "story_fail", "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "story_fail"}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "StoryTimeOutNode":
-                exec_nodes[nid] = {"t": "story_timeout", "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "story_timeout"}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
 
             # Flags & Logs (8)
             elif cls in ("WriteStringNode", "RemoveStringNode"):
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "flag" if cls == "WriteStringNode" else "unflag",
                     "tag": str(nt.get("Tag", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeTagNumNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "tagnum",
                     "tag": str(nt.get("TagName", "") or ""),
                     "mode": int(nt.get("changedMode", 0)),
                     "v": int(nt.get("Num", 0)),
                     "pct": bool(nt.get("usePercent", False)),
                     "per": float(nt.get("Per", 0.0) or 0.0),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "AddTipNode":
                 kv = str(nt.get("Key", "") or "")
-                exec_nodes[nid] = {"t": "tip", "m": clean_vi(loc.get(kv, "")) or kv, "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "tip", "m": clean_vi(loc.get(kv, "")) or kv}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "NoteActiveNode":
-                exec_nodes[nid] = {"t": "note", "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "note"}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "WriteHearsayNode":
                 kv = str(nt.get("Key", "") or "")
-                exec_nodes[nid] = {"t": "hearsay", "k": kv, "m": clean_vi(loc.get(kv, "")) or kv, "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "hearsay", "k": kv, "m": clean_vi(loc.get(kv, "")) or kv}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "AddNewsNode":
                 kv = str(nt.get("Key", "") or "")
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "news",
                     "newsType": int(nt.get("newsType", 0)),
                     "k": kv,
                     "m": clean_vi(loc.get(kv, "")) or kv,
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ShowLogNode":
                 kv = str(nt.get("logKey", "") or "")
-                exec_nodes[nid] = {"t": "showlog", "k": kv, "m": clean_vi(loc.get(kv, "")) or kv, "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "showlog", "k": kv, "m": clean_vi(loc.get(kv, "")) or kv}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
 
             # Economy / Items / Props (15)
             elif cls == "ChangeMoneyNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "money",
                     "type": int(nt.get("type", 0)),
                     "v": int(nt.get("Num", 0)),
                     "pct": bool(nt.get("usePercent", False)),
                     "per": float(nt.get("Per", 0.0) or 0.0),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeItemNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "item",
                     "id": str(nt.get("ItemID", 0)),
                     "v": int(nt.get("ItemNum", 1)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ItemPrizeSelectNode":
                 raw_items = nt.get("items") or []
                 items_list = [str(x) for x in raw_items] if isinstance(raw_items, list) else []
                 tk = str(nt.get("talkMsg", "") or "")
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "item_select",
                     "items": items_list,
                     "msg": clean_vi(loc.get(tk, "")) or tk,
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "UnLockRecipeNode":
-                exec_nodes[nid] = {"t": "recipe_unlock", "id": str(nt.get("ItemID", 0)), "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "recipe_unlock", "id": str(nt.get("ItemID", 0))}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangePropertyNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "prop",
                     "sel": int(nt.get("selectionMode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
@@ -1069,42 +1260,50 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                     "v": int(nt.get("Num", 0)),
                     "pct": bool(nt.get("usePercent", False)),
                     "per": float(nt.get("Per", 0.0) or 0.0),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeTeamPropertyNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "team_prop",
                     "k": str(nt.get("propertyType", "")),
                     "v": int(nt.get("Num", 0)),
                     "pct": bool(nt.get("usePercent", False)),
                     "per": float(nt.get("Per", 0.0) or 0.0),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls in ("ChangeHpNode", "ChangeEpNode"):
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "hp" if cls == "ChangeHpNode" else "ep",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
                     "v": int(nt.get("Num", 0)),
                     "pct": bool(nt.get("usePercent", False)),
                     "per": float(nt.get("Per", 0.0) or 0.0),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeExpNode":
-                exec_nodes[nid] = {"t": "exp", "v": int(nt.get("Num", 0)), "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "exp", "v": int(nt.get("Num", 0))}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeKungfuExpNode":
-                exec_nodes[nid] = {"t": "kf_exp", "v": int(nt.get("Num", 0)), "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "kf_exp", "v": int(nt.get("Num", 0))}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeKungfuNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "kungfu",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("npcID", 0)),
                     "kfId": str(nt.get("kungfuID", "") or ""),
                     "lv": int(nt.get("kungfuLv", 1)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeBuffNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "buff",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
@@ -1112,97 +1311,110 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                     "state": int(nt.get("state", 1)),
                     "buffId": str(nt.get("buffID", "") or ""),
                     "tag": str(nt.get("buffTag", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeRepNode":
-                exec_nodes[nid] = {"t": "rep", "v": int(nt.get("Num", 0)), "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "rep", "v": int(nt.get("Num", 0))}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangePlayerAvatarNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "avatar",
                     "uid": int(nt.get("partnerID", 0)),
                     "avatar": str(nt.get("AvatarName", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangePlayerPortaitNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "portrait",
                     "uid": int(nt.get("partnerID", 0)),
                     "portrait": str(nt.get("PortaitName", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
 
             # NPCs / Relations / Factions (17)
             elif cls == "ChangeNpcRelationNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "rel",
                     "sel": int(nt.get("selectionMode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
                     "mode": int(nt.get("changedMode", 0)),
                     "v": int(nt.get("Num", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeNpcAffectionNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "affection",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangePartnerNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "party",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
                     "join": bool(nt.get("state", 1)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ForceNpcDeadNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "force_dead",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeNpcDestinationNode":
                 pos = nt.get("pos") or {}
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "npc_dest",
                     "uid": int(nt.get("NpcID", 0)),
                     "mapId": str(nt.get("mapID", 0)),
                     "x": int(pos.get("x", 0)),
                     "y": int(pos.get("y", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeNpcHomeNode":
                 pos = nt.get("pos") or {}
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "npc_home",
                     "uid": int(nt.get("partnerID", 0)),
                     "mapId": str(nt.get("mapId", 0)),
                     "x": int(pos.get("x", 0)),
                     "y": int(pos.get("y", 0)),
                     "dir": int(nt.get("dir", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeNpcFactionNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "npc_faction",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
                     "jobId": int(nt.get("JobID", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeNpcItemNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "npc_item",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
                     "id": str(nt.get("ItemID", 0)),
                     "v": int(nt.get("ItemNum", 1)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeNpcMoneyNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "npc_money",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
@@ -1210,41 +1422,46 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                     "v": int(nt.get("Num", 0)),
                     "pct": bool(nt.get("usePercent", False)),
                     "per": float(nt.get("Per", 0.0) or 0.0),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeNpcExpNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "npc_exp",
                     "mode": int(nt.get("mode", 0)),
                     "uid": int(nt.get("partnerID", 0)),
                     "v": int(nt.get("Num", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeFactionNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "faction",
                     "mode": int(nt.get("changedMode", 0)),
                     "faction": str(nt.get("factionName", "") or ""),
                     "quitType": int(nt.get("quitType", 0)),
                     "keepVal": bool(nt.get("isKeepValue", False)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeFactionFameNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "faction_fame",
                     "faction": str(nt.get("FactionID", "") or ""),
                     "mode": int(nt.get("changedMode", 0)),
                     "v": int(nt.get("Num", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "ChangeFactionFunctionNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "faction_func",
                     "faction": str(nt.get("FactionID", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "FactionNpcPropertyNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "faction_npc_prop",
                     "jobId": int(nt.get("JobID", 0)),
                     "k": str(nt.get("propertyType", "") or ""),
@@ -1252,166 +1469,268 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
                     "itemId": str(nt.get("ItemID", 0)),
                     "itemNum": int(nt.get("ItemNum", 0)),
                     "buffId": str(nt.get("buffID", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "FactionUniqueNpcDeadNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "faction_unique_dead",
                     "faction": str(nt.get("FactionID", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "RestoreRelationNode":
-                exec_nodes[nid] = {
-                    "t": "restore_rel",
-                    "cost": first_out(nt, "OutPortCost"),
-                    "cancel": first_out(nt, "OutPortCancel"),
-                }
+                node_rec = {"t": "restore_rel"}
+                attach_port(node_rec, nt, "OutPortCost", "cost", "costNexts")
+                attach_port(node_rec, nt, "OutPortCancel", "cancel", "cancelNexts")
+                exec_nodes[nid] = node_rec
             elif cls == "ShowUIBondsNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "bonds",
                     "uid": int(nt.get("partnerID", 0)),
-                    "win": first_out(nt, "OutPortSuccess"),
-                    "lose": first_out(nt, "OutPortFail"),
                 }
+                attach_port(node_rec, nt, "OutPortSuccess", "win", "winNexts")
+                attach_port(node_rec, nt, "OutPortFail", "lose", "loseNexts")
+                exec_nodes[nid] = node_rec
 
             # World / Map / UI / Minigames (9)
             elif cls == "WorldMapIconTopNode":
                 tmid = str(nt.get("targetMap") or nt.get("mapID") or 0)
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "mapicon",
                     "id": tmid,
                     "worldMapId": str(nt.get("worldMapID", 0)),
                     "show": bool(nt.get("isShow", 1)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "CabIconVisibleNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "cab_icon",
                     "id": str(nt.get("iconID", 0)),
                     "show": bool(nt.get("isShow", 1)),
                     "instant": bool(nt.get("instantShow", False)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "CabCancelNode":
-                exec_nodes[nid] = {"t": "cab_cancel", "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "cab_cancel"}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "TutorialNode":
                 res = nt.get("resources") or []
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "tutorial",
                     "res": [str(x) for x in res] if isinstance(res, list) else ([str(res)] if res else []),
-                    "nx": first_out(nt, "OutPort"),
-                    "prize": first_out(nt, "PrizePort"),
                 }
+                attach_port(node_rec, nt, "OutPort", "nx", "nexts")
+                attach_port(node_rec, nt, "PrizePort", "prize", "prizeNexts")
+                exec_nodes[nid] = node_rec
             elif cls == "PlayVideoNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "video",
                     "path": str(nt.get("path", "") or ""),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
             elif cls == "AuctionNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "auction",
                     "name": str(nt.get("auctionName", "") or ""),
-                    "uiOut": first_out(nt, "uiOutPort"),
-                    "win": first_out(nt, "FinishPort"),
-                    "break": first_out(nt, "BreakPort"),
-                    "compereDead": first_out(nt, "CompereDiedPort"),
-                    "stealed": first_out(nt, "StealedPort"),
-                    "lose": first_out(nt, "BattleFailed"),
                 }
+                attach_port(node_rec, nt, "uiOutPort", "uiOut", "uiOutNexts")
+                attach_port(node_rec, nt, "FinishPort", "win", "winNexts")
+                attach_port(node_rec, nt, "BreakPort", "break", "breakNexts")
+                attach_port(node_rec, nt, "CompereDiedPort", "compereDead", "compereDeadNexts")
+                attach_port(node_rec, nt, "StealedPort", "stealed", "stealedNexts")
+                attach_port(node_rec, nt, "BattleFailed", "lose", "loseNexts")
+                exec_nodes[nid] = node_rec
             elif cls == "SicBoNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "sicbo",
                     "name": str(nt.get("sicBoName", "") or ""),
-                    "player": first_out(nt, "ByPlayerPort"),
-                    "banker": first_out(nt, "ByBankerPort"),
                 }
+                attach_port(node_rec, nt, "ByPlayerPort", "player", "playerNexts")
+                attach_port(node_rec, nt, "ByBankerPort", "banker", "bankerNexts")
+                exec_nodes[nid] = node_rec
             elif cls == "SolveRiddlesNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "riddles",
                     "group": str(nt.get("groupName", "") or ""),
                     "count": int(nt.get("riddleCount", 3)),
-                    "win": first_out(nt, "OutPortWin"),
-                    "lose": first_out(nt, "OutPortFail"),
                 }
+                attach_port(node_rec, nt, "OutPortWin", "win", "winNexts")
+                attach_port(node_rec, nt, "OutPortFail", "lose", "loseNexts")
+                exec_nodes[nid] = node_rec
             elif cls == "HunterStateNode":
-                exec_nodes[nid] = {
+                node_rec = {
                     "t": "hunter",
                     "state": int(nt.get("HunterState", 0)),
-                    "nx": first_out(nt, "OutPort"),
                 }
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
 
             # Combat & Endings (6)
             elif cls == "CustomFightNode":
-                win = first_out(nt, "WinPort")
-                lose = first_out(nt, "LosePort")
-                esc = first_out(nt, "撤退")
-                c_wins = [first_out(nt, f"条件{i}胜利") for i in range(3)]
-                c_loses = [first_out(nt, f"条件{i}失败") for i in range(3)]
+                wins = out_ids(nt, "WinPort")
+                loses = out_ids(nt, "LosePort")
+                escs = out_ids(nt, "撤退")
+                c_win_lists = [out_ids(nt, f"条件{i}胜利") for i in range(3)]
+                c_lose_lists = [out_ids(nt, f"条件{i}失败") for i in range(3)]
+                c_wins = [xs[0] if xs else None for xs in c_win_lists]
+                c_loses = [xs[0] if xs else None for xs in c_lose_lists]
                 f_rec: dict[str, Any] = {
                     "t": "fight",
                     "mode": "predefined",
                     "b": str(nt.get("battleName", "") or sid_name),
-                    "win": win,
-                    "lose": lose,
+                    "win": wins[0] if wins else None,
+                    "lose": loses[0] if loses else None,
                 }
-                if esc:
-                    f_rec["escape"] = esc
+                if len(wins) > 1:
+                    f_rec["winNexts"] = wins
+                if len(loses) > 1:
+                    f_rec["loseNexts"] = loses
+                if escs:
+                    f_rec["escape"] = escs[0]
+                    if len(escs) > 1:
+                        f_rec["escapeNexts"] = escs
                 if any(c_wins):
                     f_rec["condWins"] = c_wins
+                if any(len(xs) > 1 for xs in c_win_lists):
+                    f_rec["condWinNexts"] = c_win_lists
                 if any(c_loses):
                     f_rec["condLoses"] = c_loses
+                if any(len(xs) > 1 for xs in c_lose_lists):
+                    f_rec["condLoseNexts"] = c_lose_lists
                 if nt.get("selectTeamer"):
                     f_rec["selectTeamer"] = 1
                 exec_nodes[nid] = f_rec
             elif cls == "FightNode":
-                exec_nodes[nid] = {
+                wins = out_ids(nt, "WinPort")
+                dead_loses = out_ids(nt, "AllDeadPort")
+                escs = out_ids(nt, "EscapePort")
+                loses = dead_loses or escs
+                f_rec = {
                     "t": "fight",
                     "mode": "instant",
                     "b": sid_name,
                     "faction": str(nt.get("FactionID", "") or ""),
                     "aggId": int(nt.get("AggresiveID", 0)),
                     "noRetreat": bool(nt.get("NoRetreat", False)),
-                    "win": first_out(nt, "WinPort"),
-                    "lose": first_out(nt, "AllDeadPort") or first_out(nt, "EscapePort"),
-                    "escape": first_out(nt, "EscapePort"),
+                    "win": wins[0] if wins else None,
+                    "lose": loses[0] if loses else None,
+                    "escape": escs[0] if escs else None,
                 }
+                if len(wins) > 1:
+                    f_rec["winNexts"] = wins
+                if len(loses) > 1:
+                    f_rec["loseNexts"] = loses
+                if len(escs) > 1:
+                    f_rec["escapeNexts"] = escs
+                exec_nodes[nid] = f_rec
             elif cls == "DuelFightNode":
-                exec_nodes[nid] = {
+                wins = out_ids(nt, "WinPort")
+                loses = out_ids(nt, "FailPort")
+                f_rec = {
                     "t": "fight",
                     "mode": "duel",
                     "b": sid_name,
                     "uid": int(nt.get("partnerID", 0)),
                     "healAfter": bool(nt.get("isHealAfterBattle", False)),
-                    "win": first_out(nt, "WinPort"),
-                    "lose": first_out(nt, "FailPort"),
+                    "win": wins[0] if wins else None,
+                    "lose": loses[0] if loses else None,
                 }
+                if len(wins) > 1:
+                    f_rec["winNexts"] = wins
+                if len(loses) > 1:
+                    f_rec["loseNexts"] = loses
+                exec_nodes[nid] = f_rec
             elif cls == "CompetitionFightNode":
-                exec_nodes[nid] = {
+                f_rec = {
                     "t": "fight",
                     "mode": "competition",
                     "b": str(nt.get("battleName", "") or sid_name),
-                    "win": first_out(nt, "WinPort"),
-                    "lose": first_out(nt, "LosePort"),
-                    "winHidden": first_out(nt, "WinHiddenBattlePort"),
-                    "loseHidden": first_out(nt, "LoseHiddenBattlePort"),
                 }
+                attach_port(f_rec, nt, "WinPort", "win", "winNexts")
+                attach_port(f_rec, nt, "LosePort", "lose", "loseNexts")
+                attach_port(f_rec, nt, "WinHiddenBattlePort", "winHidden", "winHiddenNexts")
+                attach_port(f_rec, nt, "LoseHiddenBattlePort", "loseHidden", "loseHiddenNexts")
+                exec_nodes[nid] = f_rec
             elif cls == "DlcUniversalBattleNode":
-                exec_nodes[nid] = {
+                f_rec = {
                     "t": "fight",
                     "mode": "dlc_universal",
                     "b": sid_name,
-                    "win": first_out(nt, "WinPort0"),
-                    "win1": first_out(nt, "WinPort1"),
-                    "win2": first_out(nt, "WinPort2"),
-                    "lose": first_out(nt, "LosePort"),
                 }
+                attach_port(f_rec, nt, "WinPort0", "win", "winNexts")
+                attach_port(f_rec, nt, "WinPort1", "win1", None)
+                attach_port(f_rec, nt, "WinPort2", "win2", None)
+                attach_port(f_rec, nt, "LosePort", "lose", "loseNexts")
+                exec_nodes[nid] = f_rec
             elif cls == "GameEndingNode":
-                exec_nodes[nid] = {"t": "ending", "id": sid_name, "nx": first_out(nt, "OutPort")}
+                node_rec = {"t": "ending", "id": sid_name}
+                attach_port(node_rec, nt, "OutPort")
+                exec_nodes[nid] = node_rec
 
-        # Resolve start_node_id: prefer StoryStartPlayNode.playPort, then first scen, then any first exec node!
-        if play_entries:
-            start_node_id = next((pid_to_short[p] for p in play_entries if p in pid_to_short and pid_to_short[p] in exec_nodes), None)
+        # Prune any target pointers that reference excluded nodes (e.g., SlgHoldNode in 100_syy_story1)
+        single_ptr_fields = (
+            "nx", "go", "timeout", "win", "lose", "escape", "winHidden", "loseHidden",
+            "win1", "win2", "prize", "cost", "cancel", "uiOut", "break", "compereDead",
+            "stealed", "player", "banker",
+        )
+        list_ptr_fields = (
+            "nexts", "goNexts", "timeoutNexts", "winNexts", "loseNexts", "escapeNexts",
+            "winHiddenNexts", "loseHiddenNexts", "prizeNexts", "costNexts", "cancelNexts",
+            "uiOutNexts", "breakNexts", "compereDeadNexts", "stealedNexts",
+            "playerNexts", "bankerNexts",
+        )
+        for nrec in exec_nodes.values():
+            for fld in single_ptr_fields:
+                if fld in nrec and nrec[fld] is not None and nrec[fld] not in exec_nodes:
+                    nrec[fld] = None
+            for lfld in list_ptr_fields:
+                if lfld in nrec:
+                    kept = [x for x in nrec[lfld] if x in exec_nodes]
+                    if len(kept) > 1:
+                        nrec[lfld] = kept
+                    else:
+                        del nrec[lfld]
+                    base_fld = "nx" if lfld == "nexts" else lfld[:-5]
+                    if base_fld in nrec:
+                        nrec[base_fld] = kept[0] if kept else None
+            for ch in nrec.get("ch") or []:
+                if ch.get("to") is not None and ch["to"] not in exec_nodes:
+                    ch["to"] = None
+                if "nexts" in ch:
+                    kept = [x for x in ch["nexts"] if x in exec_nodes]
+                    if len(kept) > 1:
+                        ch["nexts"] = kept
+                    else:
+                        del ch["nexts"]
+                    ch["to"] = kept[0] if kept else None
+            for rb in nrec.get("rand") or []:
+                if rb.get("to") is not None and rb["to"] not in exec_nodes:
+                    rb["to"] = None
+                if "nexts" in rb:
+                    kept = [x for x in rb["nexts"] if x in exec_nodes]
+                    if len(kept) > 1:
+                        rb["nexts"] = kept
+                    else:
+                        del rb["nexts"]
+                    rb["to"] = kept[0] if kept else None
+            for clist in ("condWins", "condLoses"):
+                if clist in nrec:
+                    nrec[clist] = [x if (x is None or x in exec_nodes) else None for x in nrec[clist]]
+
+        # Resolve start_node_id and playEntries: prefer StoryStartPlayNode.playPort, then first scen, then any first exec node!
+        valid_play_entries: list[str] = []
+        for p in play_entries:
+            if p in pid_to_short and pid_to_short[p] in exec_nodes:
+                s_short = pid_to_short[p]
+                if s_short not in valid_play_entries:
+                    valid_play_entries.append(s_short)
+        if valid_play_entries:
+            start_node_id = valid_play_entries[0]
         if not start_node_id:
             start_node_id = next((nid for nid, n in exec_nodes.items() if n["t"] == "scen"), None)
         if not start_node_id and exec_nodes:
@@ -1426,6 +1745,13 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
 
         scen_keys = [n["k"] for n in exec_nodes.values() if n.get("t") == "scen" and n.get("k")]
         if not title_vi:
+            for cand in (f"{sid_name}_name", f"{sid_name}_title", f"{sid_name}_overview", f"{sid_name}_overview1", sid_name):
+                if loc.get(cand):
+                    cand_vi = clean_vi(loc[cand])
+                    if cand_vi:
+                        title_vi = cand_vi[:64]
+                        break
+        if not title_vi:
             title_vi = tips_vi[0][:64] if tips_vi else sid_name
 
         story_rec: dict[str, Any] = {
@@ -1439,6 +1765,8 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
             "scens": scen_keys[:12],
             "nodes": exec_nodes,
         }
+        if len(valid_play_entries) > 1:
+            story_rec["playEntries"] = valid_play_entries
         if is_headless:
             story_rec["headless"] = True
         if open_conds:
@@ -1652,8 +1980,7 @@ def main() -> None:
             json.dumps(bdict, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
         )
 
-    loc_raw = json.loads((WEB / "scripts" / "LocDataSingleLanguage_Vietnamese.decoded.json").read_text(encoding="utf-8"))
-    loc = {i["$k"]: i["$v"] for i in loc_raw["__items"]}
+    loc = load_resolved_loc()
 
     all_stories, index_maps = extract_master_story_graphs(loc)
 
@@ -1685,8 +2012,9 @@ def main() -> None:
         cat_id, order, vi_title, dlc_req = STORY_GROUP_META.get(
             raw_name, ("side_dynamic", 100 + idx, raw_name, None)
         )
+        slug_id = STORY_GROUP_SLUGS.get(raw_name, f"story_group_{idx + 1}")
         story_groups.append({
-            "id": raw_name,
+            "id": slug_id,
             "name": vi_title,
             "category": cat_id,
             "order": order,
@@ -1694,7 +2022,7 @@ def main() -> None:
             "stories": sids,
         })
         ch_node: dict[str, Any] = {
-            "id": raw_name,
+            "id": slug_id,
             "title": vi_title,
             "category": cat_id,
             "order": order,

@@ -4,65 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Đại Hiệp Lập Chí Truyện · Web RPG 2.5D</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2323180f'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='%23f2c968' font-family='serif'%3E%E5%8A%8D%3C/text%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2323180f'/%3E%3Ctext x='32' y='43' font-size='30' font-weight='bold' text-anchor='middle' fill='%23f2c968' font-family='serif'%3E%C4%90H%3C/text%3E%3C/svg%3E" />
   </head>
   <body>
     <div id="game-root"></div>
     <div id="react-root"></div>
-
-    <nav id="game-tabs" aria-label="Menu giang hồ">
-      <button data-menu="stats">Nhân vật</button>
-      <button data-menu="bag">Túi đồ</button>
-      <button data-menu="kungfu">Võ công</button>
-      <button data-menu="meridian">Kinh mạch</button>
-      <button data-menu="life">Năng lực</button>
-      <button data-menu="relations">Quan hệ</button>
-      <button data-menu="journal">Ký sự</button>
-      <button data-menu="map">Bản đồ</button>
-      <button data-menu="save">Hệ thống</button>
-    </nav>
-    <!-- HUD Overlay -->
-    <div class="party-hud">
-      <button id="hud-portrait" title="Nhân vật (I)" aria-label="Nhân vật"><img id="hero-face" alt=""></button>
-      <div class="hud-vitals">
-        <div><strong id="hud-name"></strong> <small id="hud-level"></small></div>
-        <span id="hud-hp" title="Sinh lực tối đa"></span>
-        <span id="hud-mp" title="Nội lực tối đa"></span>
-      </div>
-    </div>
-    <nav class="right-icons" aria-label="Nhân vật và hành trang">
-      <button id="btn-character" title="Nhân vật (I)"><img src="./assets/ui/icon_juese.png" alt=""><span>Nhân vật</span></button>
-      <button id="btn-bag" title="Túi đồ"><img src="./assets/ui/icon_wupin.png" alt=""><span>Túi đồ</span></button>
-    </nav>
-    <div class="map-tools">
-      <button id="btn-worldmap" title="Đại bản đồ (M)"><img src="./assets/ui/ui_ditu.png" alt="Đại bản đồ"></button>
-      <button id="mini-toggle" aria-controls="minimap-wrap" aria-expanded="false" title="Tiểu bản đồ"><img src="./assets/ui/Button_Map.png" alt="Tiểu bản đồ"></button>
-      <details id="camera-panel">
-        <summary title="Camera và công cụ" aria-label="Camera và công cụ"><img src="./assets/ui/ui_shezhi.png" alt=""></summary>
-        <div class="camera-controls">
-          <select id="map-select" aria-label="Chọn bản đồ"></select>
-          <span id="coord-badge"></span><span id="fps-badge"></span>
-          <div class="action-buttons">
-        <button id="btn-collision" class="btn" title="Hiện/ẩn lưới va chạm (C)">Va chạm: Tắt</button>
-        <button id="btn-ghost" class="btn" title="Bật/tắt xuyên vật (G)">Xuyên vật: Tắt</button>
-        <button id="btn-follow" class="btn" title="Bám theo nhân vật (F)">Bám</button>
-        <button id="btn-fit" class="btn" title="Xem toàn cảnh (R)">Toàn cảnh</button>
-        <div class="zoom-group">
-          <button id="btn-zoom-out" class="btn btn-icon" title="Thu nhỏ">−</button>
-          <span id="zoom-badge" class="zoom-text">100%</span>
-          <button id="btn-zoom-in" class="btn btn-icon" title="Phóng to">+</button>
-        </div>
-      </div>
-          <small>WASD di chuyển · Shift chạy · E tương tác<br>F bám nhân vật · R toàn cảnh · C va chạm</small>
-        </div>
-      </details>
-    </div>
-    <div class="extras"><button id="btn-relations" title="Quan hệ (P)">Quan hệ</button><button id="btn-combat" title="Chiến đấu (B)">Chiến đấu</button></div>
-    <!-- Gateway Prompt -->
-    <button id="gateway-prompt" class="gateway-prompt" hidden>
-      <span class="key-cap">E</span>
-      <span id="gateway-prompt-text">Qua cửa</span>
-    </button>
 
     <!-- Toast Notification -->
     <div id="toast" class="toast" hidden></div>
@@ -91,22 +37,6 @@
       <div><span class="swatch sw-gate"></span> Gateway / Cửa mở</div>
       <div><span class="swatch sw-path"></span> Đường tìm A*</div>
     </aside>
-
-    <!-- Bottom Controls Bar -->
-    <footer class="hud-bottom" hidden>
-      <span id="status-text">Đang khởi tạo...</span>
-      <div class="hints">
-        <span><kbd>WASD</kbd> Di chuyển</span>
-        <span><kbd>Shift</kbd> Chạy</span>
-        <span><kbd>Click</kbd> A* / Nói chuyện</span>
-        <span><kbd>E</kbd> Tương tác</span>
-        <span><kbd>M</kbd> Thế giới</span>
-        <span><kbd>P</kbd> Quan hệ</span>
-        <span><kbd>B</kbd> Chiến đấu</span>
-        <span><kbd>I</kbd> Túi/NV</span>
-        <span><kbd>C</kbd> Va chạm</span>
-      </div>
-    </footer>
 
     <!-- Phase 2: Branching Dialogue Modal -->
     <div id="dialogue-overlay" class="modal-backdrop" hidden>
@@ -192,15 +122,14 @@
       </div>
     </div>
 
-    <!-- Phase 3: Turn-based Tactical Combat Arena -->
-    <div id="combat-overlay" class="modal-backdrop" hidden>
+    <!-- Phase 3: Transparent On-Map Tactical Combat HUD -->
+    <div id="combat-overlay" class="combat-hud-layer" hidden>
       <div class="combat-card">
         <div class="combat-header">
           <div>
             <h2 id="cbt-title">Chiến Trường</h2>
             <div class="cbt-meta">
               <span id="cbt-round" class="pill">Hiệp 1</span>
-              <select id="cbt-encounter-select" aria-label="Chọn trận đấu"></select>
             </div>
           </div>
           <div class="cbt-head-actions">
@@ -214,7 +143,6 @@
 
         <div class="combat-body">
           <div class="combat-arena">
-            <div id="cbt-grid" class="cbt-grid"></div>
             <div id="cbt-result" class="cbt-result" hidden>
               <h3 id="cbt-result-title"></h3>
               <p id="cbt-result-sub"></p>
@@ -262,7 +190,7 @@
     <!-- Loading Screen -->
     <div id="loading-overlay" class="loading-overlay">
       <div class="loading-card">
-        <div class="loading-seal">劍</div>
+        <div class="loading-seal">ĐH</div>
         <h2 id="loading-title">Đang nạp cảnh giới...</h2>
         <p id="loading-detail">Chuẩn bị tài nguyên 2.5D Isometric</p>
         <div class="loading-bar"><div id="loading-bar-fill"></div></div>

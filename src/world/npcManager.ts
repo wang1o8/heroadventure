@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import { Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
 import {
   BLOCK_BUILDING,
   BLOCK_TILEMAP,
@@ -11,6 +11,8 @@ import { RelationStore } from '../core/relations';
 import type { GridPoint, NpcDef } from '../types';
 import { CharacterAnimator } from './animator';
 import type { Resident } from './npcCalendar';
+
+export const NPC_INTERACT_RADIUS = 96;
 
 export interface Motion {
   a: number;
@@ -52,9 +54,12 @@ export interface SpawnedNpc {
   y: number;
   container: Container;
   sprite: Sprite;
+  highlightSprite: Sprite;
   animator: CharacterAnimator;
   ring: Graphics;
+  nameText: Text;
   dot: Graphics;
+  talkBubble: Container;
   visionCone: Graphics;
   perceptionBar: Graphics;
   alertText: Text;
@@ -217,15 +222,96 @@ const ALERT_STYLE = new TextStyle({
   stroke: { color: 0x1e0807, width: 3 },
 });
 
+const BUBBLE_DOT_STYLE = new TextStyle({
+  fontFamily: 'Segoe UI, system-ui, sans-serif',
+  fontSize: 12,
+  fontWeight: '900',
+  fill: 0x2b1509,
+});
+
+function safeTextWidth(textObj: Text): number {
+  if (typeof document === 'undefined') {
+    return Math.max(24, String(textObj.text || '').length * 5.2 * (textObj.scale.x || 1));
+  }
+  try {
+    return textObj.width;
+  } catch {
+    return Math.max(24, String(textObj.text || '').length * 5.2 * (textObj.scale.x || 1));
+  }
+}
+
+function formatNpcNameplate(def: NpcDef, hostile: boolean, stunTag: string): string {
+  const title = def.title?.trim();
+  const baseName =
+    title && title !== def.name.trim() ? `${title} · ${def.name}` : def.name;
+  return `${hostile ? '⚔ ' : ''}${baseName}${stunTag}`;
+}
+
 export class NpcManager {
   readonly spawned: SpawnedNpc[] = [];
   readonly sightManager = new NpcSightManager();
   nearestNpc: SpawnedNpc | null = null;
   /** Post-battle / map-entry grace period so hostile NPCs don't insta-retrigger on spawn */
   private aggroGrace = 1.6;
+  private combatHiddenNpcIds = new Set<string>();
+  private bubbleTex: Texture | null = null;
+  private bubbleLoading = false;
 
   setAggroGrace(sec: number): void {
     this.aggroGrace = Math.max(this.aggroGrace, sec);
+  }
+
+  private ensureBubbleTexture(): void {
+    if (this.bubbleTex || this.bubbleLoading) return;
+    this.bubbleLoading = true;
+    void Assets.load('./assets/ui/dialog/Bubble.png')
+      .then((tex) => {
+        this.bubbleTex = tex as Texture;
+        for (const n of this.spawned) {
+          this.applyBubbleTexture(n);
+        }
+      })
+      .catch(() => {
+        this.bubbleLoading = false;
+      });
+  }
+
+  private applyBubbleTexture(n: SpawnedNpc): void {
+    if (!this.bubbleTex || n.talkBubble.destroyed) return;
+    const bg = n.talkBubble.children[0];
+    if (bg instanceof Sprite && !bg.destroyed) {
+      bg.texture = this.bubbleTex;
+      bg.scale.set(0.38);
+      bg.alpha = 1;
+    } else {
+      if (bg) {
+        n.talkBubble.removeChild(bg);
+        bg.destroy();
+      }
+      const sp = new Sprite(this.bubbleTex);
+      sp.anchor.set(0.5, 0.85);
+      sp.scale.set(0.38);
+      n.talkBubble.addChildAt(sp, 0);
+    }
+  }
+
+  private isNpcCombatHidden(def: NpcDef): boolean {
+    if (this.combatHiddenNpcIds.size === 0) return false;
+    if (this.combatHiddenNpcIds.has(def.id)) return true;
+    if (def.uid && this.combatHiddenNpcIds.has(String(def.uid))) return true;
+    return false;
+  }
+
+  /** Hide participating NPCs while on-map combat renders them in CombatMapOverlay, and restore afterward */
+  setCombatHiddenNpcs(npcIds: Set<string>): void {
+    this.combatHiddenNpcIds = new Set(npcIds);
+    for (const n of this.spawned) {
+      const hidden = this.isNpcCombatHidden(n.def);
+      n.container.visible = !hidden;
+      if (hidden && this.nearestNpc === n) {
+        this.nearestNpc = null;
+      }
+    }
   }
 
   clear(entityLayer: Container): void {
@@ -287,6 +373,7 @@ export class NpcManager {
     available: Set<number>,
     resume: MotionSave = {},
   ): void {
+    this.ensureBubbleTexture();
     const alive = new Set(list.map((r) => r.route.key));
     for (let i = this.spawned.length - 1; i >= 0; i--) {
       const n = this.spawned[i];
@@ -311,6 +398,7 @@ export class NpcManager {
           motion.wait = this.dwell(resident, motion.index);
         }
         existing.resident = resident;
+        existing.container.visible = !this.isNpcCombatHidden(def);
         continue;
       }
 
@@ -330,6 +418,7 @@ export class NpcManager {
       const container = new Container();
       container.position.set(wx, wy);
       container.zIndex = wy * 100 + 2;
+      container.visible = !this.isNpcCombatHidden(def);
 
       const ring = new Graphics();
       ring.ellipse(0, 0, 22, 10).stroke({ color: 0xf4cf76, width: 2, alpha: 0.85 });
@@ -339,22 +428,57 @@ export class NpcManager {
       shadow.ellipse(0, 0, 15, 6).fill({ color: 0x16110e, alpha: 0.45 });
 
       const animator = new CharacterAnimator(def.spriteId || '100');
+
+      // Crisp white outline/glow silhouette behind NPC sprite (only shown when nearest in range)
+      const highlightSprite = new Sprite(Texture.EMPTY);
+      highlightSprite.anchor.set(0.5, 0.96);
+      highlightSprite.tint = 0xffffff;
+      highlightSprite.blendMode = 'add';
+      highlightSprite.alpha = 0.55;
+      highlightSprite.visible = false;
+
       const sp = new Sprite(Texture.WHITE);
       sp.anchor.set(0.5, 0.96);
       sp.width = 24;
       sp.height = 56;
       sp.alpha = 0.01;
 
-      const nameText = new Text({ text: def.name, style: NAME_STYLE, resolution: 4 });
+      const hostile = relations.isHostile(def.id, def.factionId, def.initialFavor);
+      const nameText = new Text({
+        text: formatNpcNameplate(def, hostile, ''),
+        style: NAME_STYLE,
+        resolution: 4,
+      });
       nameText.anchor.set(0.5, 1);
       nameText.scale.set(0.68);
       nameText.position.set(0, -76);
 
-      const hostile = relations.isHostile(def.id, def.factionId, def.initialFavor);
       const favor = relations.getFavor(def.id, def.initialFavor);
       const rank = relations.getRank(hostile ? Math.min(favor, -60) : favor);
       const dot = new Graphics();
-      dot.circle(nameText.width / 2 + 8, -83, 4).fill({ color: rank.color });
+      dot.circle(safeTextWidth(nameText) / 2 + 8, -83, 4).fill({ color: rank.color });
+
+      // Overhead '..' speech bubble (Bubble.png) shown only when nearest in interact range
+      const talkBubble = new Container();
+      talkBubble.position.set(0, -96);
+      talkBubble.visible = false;
+      if (this.bubbleTex) {
+        const bg = new Sprite(this.bubbleTex);
+        bg.anchor.set(0.5, 0.85);
+        bg.scale.set(0.38);
+        talkBubble.addChild(bg);
+      } else {
+        const fallbackBg = new Graphics();
+        fallbackBg
+          .roundRect(-14, -24, 28, 20, 7)
+          .fill({ color: 0xfffaf0, alpha: 0.95 })
+          .stroke({ color: 0x5c3a1d, width: 1.5 });
+        talkBubble.addChild(fallbackBg);
+      }
+      const bubbleDots = new Text({ text: '..', style: BUBBLE_DOT_STYLE, resolution: 3 });
+      bubbleDots.anchor.set(0.5, 0.5);
+      bubbleDots.position.set(0, -15);
+      talkBubble.addChild(bubbleDots);
 
       const visionCone = new Graphics();
       visionCone.visible = false;
@@ -367,7 +491,18 @@ export class NpcManager {
       alertText.position.set(0, -96);
       alertText.visible = false;
 
-      container.addChild(visionCone, ring, shadow, sp, nameText, dot, perceptionBar, alertText);
+      container.addChild(
+        visionCone,
+        ring,
+        shadow,
+        highlightSprite,
+        sp,
+        nameText,
+        dot,
+        talkBubble,
+        perceptionBar,
+        alertText,
+      );
       entityLayer.addChild(container);
 
       const sightConfig: ViewOfSightConfig = {
@@ -387,9 +522,12 @@ export class NpcManager {
         y: wy,
         container,
         sprite: sp,
+        highlightSprite,
         animator,
         ring,
+        nameText,
         dot,
+        talkBubble,
         visionCone,
         perceptionBar,
         alertText,
@@ -411,10 +549,14 @@ export class NpcManager {
         const tex = animator.sample(0);
         if (tex) {
           sp.texture = tex;
-          sp.scale.set(sp.scale.x < 0 ? -1 : 1, 1);
+          const side = sp.scale.x < 0 ? -1 : 1;
+          sp.scale.set(side, 1);
           sp.alpha = 1;
+          highlightSprite.texture = tex;
+          highlightSprite.scale.set(side * 1.07, 1.04);
           const h = Math.max(48, tex.height);
           nameText.position.set(0, -h - 6);
+          talkBubble.position.set(0, -h - 24);
           alertText.position.set(0, -h - 24);
           dot.clear();
           this.layoutLabels(relations);
@@ -426,6 +568,8 @@ export class NpcManager {
               sp.texture = ft;
               sp.scale.set(1, 1);
               sp.alpha = 1;
+              highlightSprite.texture = ft;
+              highlightSprite.scale.set(1.07, 1.04);
               this.layoutLabels(relations);
             }
           });
@@ -438,12 +582,13 @@ export class NpcManager {
   private layoutLabels(relations: RelationStore): void {
     const placed: { x: number; y: number; half: number }[] = [];
     for (const npc of [...this.spawned].sort((a, b) => b.y - a.y)) {
-      const label = npc.container.children[4] as Text;
+      const label = npc.nameText;
       if (!label || label.destroyed) continue;
-      const half = label.width / 2 + 8;
+      const half = safeTextWidth(label) / 2 + 8;
       let y = npc.y - Math.max(48, npc.sprite.height) - 6;
       while (placed.some((p) => Math.abs(p.x - npc.x) < p.half + half && Math.abs(p.y - y) < 18)) y -= 18;
       label.y = y - npc.y;
+      npc.talkBubble.y = label.y - 18;
       npc.alertText.y = label.y - 22;
       placed.push({ x: npc.x, y, half });
     }
@@ -456,10 +601,10 @@ export class NpcManager {
       const favor = relations.getFavor(n.def.id, n.def.initialFavor);
       const rank = relations.getRank(hostile ? Math.min(favor, -60) : favor);
       n.dot.clear();
-      const nameObj = n.container.children[4] as Text;
+      const nameObj = n.nameText;
       if (!nameObj || nameObj.destroyed) continue;
       const stunTag = n.stunRemain > 0 ? ' [Điểm huyệt]' : n.poisoned ? ' [Trúng độc]' : '';
-      nameObj.text = `${hostile ? '⚔ ' : ''}${n.def.name}${stunTag}`;
+      nameObj.text = formatNpcNameplate(n.def, hostile, stunTag);
       nameObj.style = new TextStyle({
         fontFamily: 'Segoe UI, system-ui, sans-serif',
         fontSize: 12,
@@ -467,7 +612,7 @@ export class NpcManager {
         fill: hostile ? 0xff6b5e : n.stunRemain > 0 ? 0x9cd1ff : 0xfff3d4,
         stroke: { color: 0x1b1410, width: 3 },
       });
-      n.dot.circle(nameObj.width / 2 + 5, nameObj.position.y - 5, 2.5).fill({ color: rank.color });
+      n.dot.circle(safeTextWidth(nameObj) / 2 + 5, nameObj.position.y - 5, 2.5).fill({ color: rank.color });
     }
   }
 
@@ -498,6 +643,7 @@ export class NpcManager {
   findAtWorldPos(wx: number, wy: number): SpawnedNpc | null {
     for (let i = this.spawned.length - 1; i >= 0; i--) {
       const n = this.spawned[i];
+      if (!n.container.visible) continue;
       if (Math.abs(wx - n.x) <= 28 && wy >= n.y - 84 && wy <= n.y + 12) {
         return n;
       }
@@ -514,6 +660,7 @@ export class NpcManager {
     const npc = this.spawned.find((n) => n.def.id === npcId);
     if (!npc) return;
     npc.sprite.scale.x = heroX >= npc.x ? 1 : -1;
+    npc.highlightSprite.scale.x = npc.sprite.scale.x * 1.07;
     npc.animator.setState('Z', 'stand1');
   }
 
@@ -583,7 +730,7 @@ export class NpcManager {
       n.perceptionBar.visible = false;
       return;
     }
-    const nameObj = n.container.children[4] as Text | undefined;
+    const nameObj = n.nameText;
     const barY = (nameObj ? nameObj.position.y : -76) - 18;
     const w = 36;
     const h = 5;
@@ -620,13 +767,21 @@ export class NpcManager {
     const occupied = new Set(this.spawned.map((n) => cellKey(n.a, n.b)));
     occupied.add(cellKey(heroA, heroB));
     let best: SpawnedNpc | null = null;
-    let bestDistSq = 9.5;
-    const t = 0.6 + 0.35 * Math.sin(performance.now() * 0.005);
+    let bestDistPx = NPC_INTERACT_RADIUS;
     const [heroX, heroY] = gridToWorld(heroA, heroB);
     const stealthOn = Boolean(opts?.stealth);
     let aggroTriggered = false;
 
     for (const n of this.spawned) {
+      const combatHidden = this.isNpcCombatHidden(n.def);
+      n.container.visible = !combatHidden;
+      if (combatHidden) {
+        n.ring.visible = false;
+        n.highlightSprite.visible = false;
+        n.talkBubble.visible = false;
+        continue;
+      }
+
       const hostile = Boolean(opts?.relations?.isHostile(n.def.id, n.def.factionId, n.def.initialFavor));
       if (n.stunRemain > 0) {
         n.stunRemain = Math.max(0, n.stunRemain - dt);
@@ -740,24 +895,28 @@ export class NpcManager {
       }
 
       const tex = n.animator.sample(dt, n.aggroActive ? 1.35 : 1.0);
+      const side = Math.sign(n.sprite.scale.x) || 1;
       if (tex && tex !== n.sprite.texture) {
-        const side = Math.sign(n.sprite.scale.x) || 1;
         n.sprite.texture = tex;
         n.sprite.scale.set(side, 1);
         if (n.sprite.alpha < 0.5) n.sprite.alpha = 1;
+        n.highlightSprite.texture = tex;
       }
+      n.highlightSprite.scale.set(side * 1.07, 1.04);
 
-      const d = (heroA - n.a) ** 2 + (heroB - n.b) ** 2;
-      if (d < bestDistSq) {
-        bestDistSq = d;
+      const dPx = Math.hypot(heroX - n.x, heroY - n.y);
+      if (dPx <= bestDistPx) {
+        bestDistPx = dPx;
         best = n;
       }
       n.ring.visible = false;
+      n.highlightSprite.visible = false;
+      n.talkBubble.visible = false;
     }
 
     if (best) {
-      best.ring.visible = true;
-      best.ring.alpha = t;
+      best.highlightSprite.visible = best.highlightSprite.texture !== Texture.EMPTY;
+      best.talkBubble.visible = true;
     }
     this.nearestNpc = best;
   }

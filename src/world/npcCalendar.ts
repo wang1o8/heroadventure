@@ -48,7 +48,7 @@ export interface NpcPetExtendData {
 }
 
 export interface NpcFullRecord {
-  id: string; // Chinese raw UName (e.g. "长春子")
+  id: string; // Canonical raw UName key
   uid: number;
   name: string;
   sex: number;
@@ -420,7 +420,7 @@ export class NpcCalendar {
     }
 
     for (const req of ext.joinReq ?? []) {
-      if (req.k && playerFlags && !playerFlags.has(req.k) && req.k !== '无') {
+      if (req.k && playerFlags && !playerFlags.has(req.k) && req.k !== 'none') {
         // Soft check: if requirement is a known story flag tag and missing, surface hint
         if (/^(Role|Main|School|M\d|DLC)/.test(req.k)) {
           return {

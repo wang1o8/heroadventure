@@ -298,7 +298,7 @@ export function TutorialModal({
                 <img
                   src={active.image}
                   alt={active.title}
-                  style={{ width: '100%', maxHeight: 280, objectFit: 'contain', background: '#120d09', marginBottom: 10 }}
+                  style={{ width: '100%', maxHeight: 280, objectFit: 'contain', background: 'rgba(24, 18, 12, 0.25)', borderRadius: 6, marginBottom: 10 }}
                 />
                 <p style={{ lineHeight: 1.6 }}>{active.desc}</p>
               </div>

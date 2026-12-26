@@ -2,10 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPortraitUrl } from '../core/portraitResolver';
 import type { ScenarioVM } from '../story/scenarioVM';
 import {
-  describeCondition,
-  describeFailedConditions,
   evaluateConditions,
   executeActionNode,
+  formatConditionLockReason,
   pickWeightedRandomBranch,
   type StoryEvaluationContext,
   type StoryExecutionCallbacks,
@@ -21,6 +20,10 @@ import type {
 
 export interface StoryActionCallbacks extends StoryExecutionCallbacks {
   playerName: string;
+  playerSurname?: string;
+  playerGivenName?: string;
+  teamerNames?: string[];
+  getTeamerName?: (slotIndex1Based: number) => string | undefined;
   playerPortraitId?: string;
   scenario?: ScenarioVM;
   evalContext?: () => StoryEvaluationContext;
@@ -44,6 +47,7 @@ export interface StoryActionCallbacks extends StoryExecutionCallbacks {
 interface DialogueTurn {
   talk: DialogStep;
   cues: DialogStep[];
+  postCues?: DialogStep[];
 }
 
 interface EvaluatedChoice {
@@ -76,6 +80,165 @@ function formatTimeLimitLabel(badge: ActiveTimeLimitBadge): string {
   return `⏳ Thời hạn: ${badge.limit} ${unitName}`;
 }
 
+export interface ScheduledCue {
+  step: DialogStep;
+  atMs: number;
+}
+
+export function computeSequentialCueSchedule(cues: ReadonlyArray<DialogStep>): ScheduledCue[] {
+  const out: ScheduledCue[] = [];
+  let accumMs = 0;
+  for (const step of cues) {
+    out.push({ step, atMs: accumMs });
+    const rawDelay = typeof step.delay === 'number' && Number.isFinite(step.delay) ? step.delay : 0;
+    if (rawDelay > 0) {
+      accumMs += Math.round(Math.min(10, rawDelay) * 1000);
+    }
+  }
+  return out;
+}
+
+export function liftChoicesFromTargets(
+  targetIds: ReadonlyArray<string>,
+  story: MasterStoryGraph,
+): { choices: StoryChoice[]; remainingTargets: string[] } {
+  const choices: StoryChoice[] = [];
+  const remainingTargets: string[] = [];
+  for (const tid of targetIds) {
+    const tNode = story.nodes[tid];
+    if (tNode && tNode.t === 'choice') {
+      choices.push({
+        l: tNode.l || 'Tiếp tục',
+        to: tNode.nx ?? tNode.nexts?.[0] ?? null,
+        conds: tNode.conds,
+      });
+    } else {
+      remainingTargets.push(tid);
+    }
+  }
+  return { choices, remainingTargets };
+}
+
+export function selectNextFromTargets(
+  targetIds: ReadonlyArray<string>,
+  story: MasterStoryGraph,
+  ctx: StoryEvaluationContext,
+  depth = 0,
+): { nextId: string | null; suspendedIds: string[] } {
+  if (depth > 8) return { nextId: null, suspendedIds: [] };
+  const suspendedIds: string[] = [];
+  for (const tid of targetIds) {
+    const tNode = story.nodes[tid];
+    if (!tNode) continue;
+    if (tNode.conds && !evaluateConditions(tNode.conds, ctx)) {
+      if (tNode.t === 'pass') suspendedIds.push(tid);
+      continue;
+    }
+    if (
+      tNode.t === 'pass' &&
+      !tNode.nx &&
+      (!tNode.ch || tNode.ch.length === 0) &&
+      (!tNode.rand || tNode.rand.length === 0) &&
+      tNode.nexts &&
+      tNode.nexts.length > 0
+    ) {
+      const sub = selectNextFromTargets(tNode.nexts, story, ctx, depth + 1);
+      if (sub.nextId) return { nextId: tid, suspendedIds: [] };
+      suspendedIds.push(...(sub.suspendedIds.length > 0 ? sub.suspendedIds : [tid]));
+      continue;
+    }
+    return { nextId: tid, suspendedIds: [] };
+  }
+  return { nextId: null, suspendedIds: [...new Set(suspendedIds)] };
+}
+
+export function resolveStoryStartNode(
+  story: MasterStoryGraph,
+  ctx: StoryEvaluationContext,
+  engine?: StoryEngine,
+): string {
+  if (engine) {
+    const resumable = engine.resolveResumableNodeId(story, ctx);
+    if (resumable) return resumable;
+  }
+  if (story.playEntries && story.playEntries.length > 0) {
+    const sel = selectNextFromTargets(story.playEntries, story, ctx);
+    if (sel.nextId) return sel.nextId;
+    for (const eid of story.playEntries) {
+      if (story.nodes[eid]) return eid;
+    }
+  }
+  return story.start;
+}
+
+export function resolveScenNextNode(
+  node: StoryNode,
+  ctx: StoryEvaluationContext,
+  story?: MasterStoryGraph,
+): string | null {
+  if (node.nx !== undefined && node.nx !== null) return node.nx;
+  if ((!node.ch || node.ch.length === 0) && node.rand && node.rand.length > 0) {
+    const picked = pickWeightedRandomBranch(node.rand, ctx);
+    if (picked) return picked.to ?? null;
+  }
+  if (story && (!node.ch || node.ch.length === 0) && node.nexts && node.nexts.length > 0) {
+    return selectNextFromTargets(node.nexts, story, ctx).nextId;
+  }
+  return node.nx ?? null;
+}
+
+const RAW_CHOICE_KEY_RX = /^(?:Role\d+-\d+(?:-\d+)?option\d+_\d+|Role\d+-\d+-\d+_\d+|[A-Za-z]+\d+-\d+option\d+_\d+|option\d+_\d+)$/i;
+
+export function formatStoryText(
+  rawText: string,
+  callbacks: Pick<
+    StoryActionCallbacks,
+    'playerName' | 'playerSurname' | 'playerGivenName' | 'teamerNames' | 'getTeamerName' | 'scenario'
+  >,
+): string {
+  const fullName = String(callbacks.playerName || 'Thiếu Hiệp').trim() || 'Thiếu Hiệp';
+  const nameParts = fullName.split(/\s+/);
+  const surName = callbacks.playerSurname || nameParts[0] || fullName;
+  const givenName =
+    callbacks.playerGivenName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : fullName);
+
+  return String(rawText ?? '')
+    .replace(/\{PlayerName\}/g, fullName)
+    .replace(/\{PlayerSurName\}/g, surName)
+    .replace(/\{PlayerGivenName\}/g, givenName)
+    .replace(/\{TeamerName:(\d+)\}/g, (_m, idxStr) => {
+      const idx = Number(idxStr);
+      return (
+        callbacks.getTeamerName?.(idx) ??
+        callbacks.teamerNames?.[idx - 1] ??
+        `Đồng đội ${idx}`
+      );
+    })
+    .replace(/\{TagNum:([^}]+)\}/g, (_m, tagName) => {
+      const val = callbacks.scenario?.getTagNum(String(tagName).trim()) ?? 0;
+      return String(val);
+    });
+}
+
+export function formatChoiceFallback(
+  rawLabel: string,
+  playerName: string,
+  callbacks?: Partial<StoryActionCallbacks>,
+): string {
+  const replaced = formatStoryText(String(rawLabel ?? ''), {
+    playerName,
+    playerSurname: callbacks?.playerSurname,
+    playerGivenName: callbacks?.playerGivenName,
+    teamerNames: callbacks?.teamerNames,
+    getTeamerName: callbacks?.getTeamerName,
+    scenario: callbacks?.scenario,
+  }).trim();
+  if (!replaced || RAW_CHOICE_KEY_RX.test(replaced)) {
+    return 'Lựa chọn đặc biệt';
+  }
+  return replaced;
+}
+
 export function StoryEventModal({
   story,
   engine,
@@ -89,9 +252,30 @@ export function StoryEventModal({
   initialNodeId?: string | null;
   onClose: () => void;
 }) {
-  const [nodeId, setNodeId] = useState<string | null>(initialNodeId ?? story.start);
+  const buildEvalContext = (): StoryEvaluationContext => {
+    if (callbacks.evalContext) {
+      return callbacks.evalContext();
+    }
+    return {
+      scenario: callbacks.scenario,
+      flags: callbacks.scenario?.flags ?? new Set<string>(),
+      completedStories: engine.completedStories,
+      closedStories: engine.closedStories,
+      timedOutStories: engine.timedOutStories,
+      lastBattleResult: engine.lastBattleResult,
+    };
+  };
+
+  const [nodeId, setNodeId] = useState<string | null>(() =>
+    initialNodeId !== undefined
+      ? initialNodeId
+      : resolveStoryStartNode(story, buildEvalContext(), engine),
+  );
+  const [resolvedNextNodeId, setResolvedNextNodeId] = useState<string | null>(null);
+  const [resolvedNextTargets, setResolvedNextTargets] = useState<string[] | null>(null);
   const [turns, setTurns] = useState<DialogueTurn[]>([]);
   const [turnIdx, setTurnIdx] = useState(0);
+  const [turnPlaySeq, setTurnPlaySeq] = useState(0);
   const [choices, setChoices] = useState<StoryChoice[] | null>(null);
   const [itemSelectNode, setItemSelectNode] = useState<{ items: string[]; msg: string; next: string | null } | null>(null);
   const [timeLimitBadge, setTimeLimitBadge] = useState<ActiveTimeLimitBadge | null>(null);
@@ -104,23 +288,88 @@ export function StoryEventModal({
   const [activeEmote, setActiveEmote] = useState<string | null>(null);
 
   const [typedLen, setTypedLen] = useState(0);
-  const executedTurnRef = useRef<string>('');
+  const cueTimersRef = useRef<number[]>([]);
+  const orphanCueTimersRef = useRef<number[]>([]);
+
+  const clearTurnCueTimers = () => {
+    for (const id of cueTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    cueTimersRef.current = [];
+  };
+
+  const clearOrphanCueTimers = () => {
+    for (const id of orphanCueTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    orphanCueTimersRef.current = [];
+  };
+
+  const clearCueTimers = () => {
+    clearTurnCueTimers();
+    clearOrphanCueTimers();
+  };
+
+  const runCueStep = (c: DialogStep, timerBucket = cueTimersRef) => {
+    if (c.t === 'bars') {
+      setLetterboxOn(Boolean(c.on));
+    } else if (c.t === 'fade') {
+      const dur = Math.max(0.2, Math.min(1.5, c.s ?? 0.45));
+      setFadeDur(dur);
+      if (c.m === 0) {
+        setFadeOpacity(0.92);
+        const tid = window.setTimeout(() => setFadeOpacity(0), Math.round(dur * 1000) + 250);
+        timerBucket.current.push(tid);
+      } else {
+        setFadeOpacity(0);
+      }
+    } else if (c.t === 'map' && c.id) {
+      callbacks.onTravel(String(c.id), c.x || c.y ? [c.x ?? 0, c.y ?? 0] : undefined);
+    } else if (c.t === 'emote' && c.e) {
+      const ek = c.e.toLowerCase().replace(/[^a-z]/g, '');
+      setActiveEmote(EMOTE_BADGE_MAP[ek] ?? '❗');
+      callbacks.onDirectorStep?.(c);
+    } else {
+      callbacks.onDirectorStep?.(c);
+    }
+  };
+
+  const scheduleCuesSequentially = (
+    cues: ReadonlyArray<DialogStep>,
+    talkStep?: DialogStep,
+    timerBucket = cueTimersRef,
+  ) => {
+    for (const id of timerBucket.current) {
+      window.clearTimeout(id);
+    }
+    timerBucket.current = [];
+    const schedule = computeSequentialCueSchedule(cues);
+    for (const item of schedule) {
+      if (item.atMs <= 0) {
+        runCueStep(item.step, timerBucket);
+      } else {
+        const tid = window.setTimeout(() => runCueStep(item.step, timerBucket), item.atMs);
+        timerBucket.current.push(tid);
+      }
+    }
+    if (talkStep) {
+      const last = schedule[schedule.length - 1];
+      const lastDelay =
+        last && typeof last.step.delay === 'number' && Number.isFinite(last.step.delay) && last.step.delay > 0
+          ? Math.round(Math.min(10, last.step.delay) * 1000)
+          : 0;
+      const talkAtMs = last ? last.atMs + lastDelay : 0;
+      if (talkAtMs <= 0) {
+        callbacks.onDirectorStep?.(talkStep);
+      } else {
+        const tid = window.setTimeout(() => callbacks.onDirectorStep?.(talkStep), talkAtMs);
+        timerBucket.current.push(tid);
+      }
+    }
+  };
 
   const pushNotice = (msg: string) => {
     setNotices((prev) => [...prev.slice(-3), msg]);
-  };
-
-  const buildEvalContext = (): StoryEvaluationContext => {
-    if (callbacks.evalContext) {
-      return callbacks.evalContext();
-    }
-    return {
-      scenario: callbacks.scenario,
-      flags: callbacks.scenario?.flags ?? new Set<string>(),
-      completedStories: engine.completedStories,
-      closedStories: engine.closedStories,
-      timedOutStories: engine.timedOutStories,
-    };
   };
 
   useEffect(() => {
@@ -133,6 +382,7 @@ export function StoryEventModal({
       });
     }
     return () => {
+      clearCueTimers();
       callbacks.onDirectorCleanup?.();
     };
   }, []);
@@ -144,16 +394,29 @@ export function StoryEventModal({
     async function stepTo(startId: string | null) {
       let curId = startId;
       let hops = 0;
-      const ctx = buildEvalContext();
 
-      while (curId && hops < 60) {
+      const suspendAndExit = (waitIds: string[]) => {
+        if (cancelled) return;
+        const ctxNow = buildEvalContext();
+        engine.suspendStory(story.id, waitIds, ctxNow.scenario);
+        clearCueTimers();
+        onClose();
+      };
+
+      const finishAndExit = () => {
+        if (cancelled) return;
+        const ctxNow = buildEvalContext();
+        engine.clearSuspended(story.id, ctxNow.scenario);
+        engine.markCompleted(story.id);
+        onClose();
+      };
+
+      while (curId && hops < 64) {
         hops++;
+        const ctx = buildEvalContext();
         const node: StoryNode | undefined = story.nodes[curId];
         if (!node) {
-          if (!cancelled) {
-            engine.markCompleted(story.id);
-            onClose();
-          }
+          finishAndExit();
           return;
         }
 
@@ -171,44 +434,58 @@ export function StoryEventModal({
             if (st.t === 'talk') {
               builtTurns.push({ talk: st, cues: pendingCues });
               pendingCues = [];
-            } else if (st.t === 'map' && st.id) {
-              callbacks.onTravel(String(st.id), st.x || st.y ? [st.x ?? 0, st.y ?? 0] : undefined);
             } else {
               pendingCues.push(st);
             }
           }
 
           if (pendingCues.length > 0 && builtTurns.length === 0) {
-            for (const c of pendingCues) {
-              if (c.t === 'bars') setLetterboxOn(Boolean(c.on));
-              else if (c.t === 'fade') {
-                setFadeDur(c.s ?? 0.45);
-                setFadeOpacity(c.m === 0 ? 0.92 : 0);
+            scheduleCuesSequentially(pendingCues, undefined, orphanCueTimersRef);
+          } else if (pendingCues.length > 0 && builtTurns.length > 0) {
+            const lastTurn = builtTurns[builtTurns.length - 1];
+            const deferredPost: DialogStep[] = [];
+            for (const pc of pendingCues) {
+              if (pc.t === 'map' && pc.id) {
+                deferredPost.push(pc);
               } else {
-                callbacks.onDirectorStep?.(c);
+                lastTurn.cues.push(pc);
               }
             }
-          } else if (pendingCues.length > 0 && builtTurns.length > 0) {
-            builtTurns[builtTurns.length - 1].cues.push(...pendingCues);
-          }
-
-          let resolvedChoices = node.ch && node.ch.length > 0 ? node.ch : null;
-          if (!resolvedChoices && node.rand && node.rand.length > 0) {
-            const picked = pickWeightedRandomBranch(node.rand, ctx);
-            if (picked && !node.nx) {
-              node.nx = picked.to;
+            if (deferredPost.length > 0) {
+              lastTurn.postCues = deferredPost;
             }
           }
 
+          let resolvedChoices = node.ch && node.ch.length > 0 ? node.ch.map((c) => ({ ...c })) : null;
+          let nextTargets: string[] | null = null;
+          if (!resolvedChoices && node.nexts && node.nexts.length > 0) {
+            const lifted = liftChoicesFromTargets(node.nexts, story);
+            if (lifted.choices.length > 0) {
+              resolvedChoices = lifted.choices;
+            } else if (lifted.remainingTargets.length > 0) {
+              nextTargets = lifted.remainingTargets;
+            }
+          }
+          const nextNodeTarget = resolvedChoices
+            ? (node.nx ?? null)
+            : resolveScenNextNode(node, ctx, story);
+
           if (builtTurns.length > 0) {
+            engine.clearSuspended(story.id, ctx.scenario);
             setNodeId(curId);
+            setResolvedNextNodeId(nextNodeTarget);
+            setResolvedNextTargets(nextTargets);
             setTurns(builtTurns);
             setTurnIdx(0);
+            setTurnPlaySeq((s) => s + 1);
             setChoices(resolvedChoices);
             return;
           }
           if (resolvedChoices) {
+            engine.clearSuspended(story.id, ctx.scenario);
             setNodeId(curId);
+            setResolvedNextNodeId(nextNodeTarget);
+            setResolvedNextTargets(nextTargets);
             setTurns([
               {
                 talk: {
@@ -222,20 +499,35 @@ export function StoryEventModal({
               },
             ]);
             setTurnIdx(0);
+            setTurnPlaySeq((s) => s + 1);
             setChoices(resolvedChoices);
             return;
           }
-          curId = node.nx ?? null;
+          if (nextTargets && nextTargets.length > 0) {
+            const sel = selectNextFromTargets(nextTargets, story, ctx);
+            if (sel.nextId) {
+              curId = sel.nextId;
+              continue;
+            }
+            if (sel.suspendedIds.length > 0) {
+              suspendAndExit(sel.suspendedIds);
+              return;
+            }
+          }
+          curId = nextNodeTarget;
           continue;
         }
 
         if (node.t === 'pass') {
           if (node.conds && !evaluateConditions(node.conds, ctx)) {
-            curId = null;
-            break;
+            suspendAndExit([curId]);
+            return;
           }
           if (node.ch && node.ch.length > 0) {
+            engine.clearSuspended(story.id, ctx.scenario);
             setNodeId(curId);
+            setResolvedNextNodeId(node.nx ?? null);
+            setResolvedNextTargets(null);
             setTurns([
               {
                 talk: {
@@ -249,7 +541,51 @@ export function StoryEventModal({
               },
             ]);
             setTurnIdx(0);
-            setChoices(node.ch);
+            setTurnPlaySeq((s) => s + 1);
+            setChoices(node.ch.map((c) => ({ ...c })));
+            return;
+          }
+          if (node.nexts && node.nexts.length > 0) {
+            const lifted = liftChoicesFromTargets(node.nexts, story);
+            if (lifted.choices.length > 0) {
+              engine.clearSuspended(story.id, ctx.scenario);
+              setNodeId(curId);
+              setResolvedNextNodeId(node.nx ?? null);
+              setResolvedNextTargets(null);
+              setTurns([
+                {
+                  talk: {
+                    t: 'talk',
+                    uid: 0,
+                    n: callbacks.playerName,
+                    p: callbacks.playerPortraitId ?? '100',
+                    m: story.title || 'Hãy lựa chọn hướng đi tiếp theo:',
+                  },
+                  cues: [],
+                },
+              ]);
+              setTurnIdx(0);
+              setTurnPlaySeq((s) => s + 1);
+              setChoices(lifted.choices);
+              return;
+            }
+            if (node.rand && node.rand.length > 0) {
+              const picked = pickWeightedRandomBranch(node.rand, ctx);
+              if (picked?.to) {
+                curId = picked.to;
+                continue;
+              }
+            }
+            const sel = selectNextFromTargets(lifted.remainingTargets, story, ctx);
+            if (sel.nextId) {
+              curId = sel.nextId;
+              continue;
+            }
+            if (sel.suspendedIds.length > 0) {
+              suspendAndExit(sel.suspendedIds);
+              return;
+            }
+            suspendAndExit([curId]);
             return;
           }
           if (node.rand && node.rand.length > 0) {
@@ -262,7 +598,10 @@ export function StoryEventModal({
         }
 
         if (node.t === 'choice') {
+          engine.clearSuspended(story.id, ctx.scenario);
           setNodeId(curId);
+          setResolvedNextNodeId(node.nx ?? node.nexts?.[0] ?? null);
+          setResolvedNextTargets(null);
           setTurns([
             {
               talk: {
@@ -276,7 +615,8 @@ export function StoryEventModal({
             },
           ]);
           setTurnIdx(0);
-          setChoices([{ l: node.l || 'Tiếp tục', to: node.nx ?? null, conds: node.conds }]);
+          setTurnPlaySeq((s) => s + 1);
+          setChoices([{ l: node.l || 'Tiếp tục', to: node.nx ?? node.nexts?.[0] ?? null, conds: node.conds }]);
           return;
         }
 
@@ -293,10 +633,16 @@ export function StoryEventModal({
           },
           onStoryClose: (targetId) => {
             engine.markClosed(targetId);
+            engine.clearSuspended(targetId, ctx.scenario);
             callbacks.onStoryClose?.(targetId);
+          },
+          onStoryFail: (sid) => {
+            engine.clearSuspended(sid, ctx.scenario);
+            callbacks.onStoryFail?.(sid);
           },
           onStoryTimeout: (sid) => {
             engine.markTimedOut(sid);
+            engine.clearSuspended(sid, ctx.scenario);
             callbacks.onStoryTimeout?.(sid);
           },
           onTimeLimit: (sid, toNode, limit, unit, note) => {
@@ -309,7 +655,7 @@ export function StoryEventModal({
           },
         });
 
-        if (res.notice) pushNotice(res.notice);
+        if (res.notice) pushNotice(formatStoryText(res.notice, callbacks));
 
         if (res.suspendReason === 'item_select') {
           const items = node.items ?? [];
@@ -318,19 +664,18 @@ export function StoryEventModal({
             setItemSelectNode({
               items,
               msg: node.msg || 'Hãy chọn một phần thưởng:',
-              next: node.nx ?? null,
+              next: node.nx ?? node.nexts?.[0] ?? null,
             });
             return;
           }
-          curId = node.nx ?? null;
+          curId = node.nx ?? node.nexts?.[0] ?? null;
           continue;
         }
 
         if (res.suspendReason === 'fight' && res.fightRequest) {
+          engine.clearSuspended(story.id, ctx.scenario);
           engine.setPendingFight(res.fightRequest);
-          if (!res.fightRequest.winNodeId && !res.fightRequest.loseNodeId) {
-            engine.markCompleted(story.id);
-          }
+          clearCueTimers();
           onClose();
           callbacks.onFightRequest?.(res.fightRequest);
           callbacks.onFight(res.fightRequest.battleId, res.fightRequest);
@@ -339,8 +684,8 @@ export function StoryEventModal({
 
         if (res.suspendReason === 'ending') {
           callbacks.onEnding(node.id || story.id);
-          engine.markCompleted(story.id);
-          onClose();
+          finishAndExit();
+          clearCueTimers();
           return;
         }
 
@@ -396,13 +741,47 @@ export function StoryEventModal({
           return;
         }
 
+        if (node.nexts && node.nexts.length > 0) {
+          const lifted = liftChoicesFromTargets(node.nexts, story);
+          if (lifted.choices.length > 0) {
+            engine.clearSuspended(story.id, ctx.scenario);
+            setNodeId(curId);
+            setResolvedNextNodeId(null);
+            setResolvedNextTargets(null);
+            setTurns([
+              {
+                talk: {
+                  t: 'talk',
+                  uid: 0,
+                  n: callbacks.playerName,
+                  p: callbacks.playerPortraitId ?? '100',
+                  m: res.notice ? formatStoryText(res.notice, callbacks) : story.title,
+                },
+                cues: [],
+              },
+            ]);
+            setTurnIdx(0);
+            setTurnPlaySeq((s) => s + 1);
+            setChoices(lifted.choices);
+            return;
+          }
+          if (lifted.remainingTargets.length > 1 || !res.nextNodeId) {
+            const sel = selectNextFromTargets(lifted.remainingTargets, story, ctx);
+            if (sel.nextId) {
+              curId = sel.nextId;
+              continue;
+            }
+            if (sel.suspendedIds.length > 0) {
+              suspendAndExit(sel.suspendedIds);
+              return;
+            }
+          }
+        }
+
         curId = res.nextNodeId;
       }
 
-      if (!cancelled) {
-        engine.markCompleted(story.id);
-        onClose();
-      }
+      finishAndExit();
     }
 
     void stepTo(nodeId);
@@ -416,8 +795,10 @@ export function StoryEventModal({
     const ctx = buildEvalContext();
     return choices.map((ch) => {
       const unlocked = evaluateConditions(ch.conds, ctx);
-      const failed = unlocked ? [] : describeFailedConditions(ch.conds, ctx);
-      const allConds = (ch.conds ?? []).map(describeCondition);
+      const failed = unlocked
+        ? []
+        : (ch.conds ?? []).filter((c) => !evaluateConditions([c], ctx)).map(formatConditionLockReason);
+      const allConds = (ch.conds ?? []).map(formatConditionLockReason);
       const tooltip = unlocked
         ? (allConds.length > 0 ? `Điều kiện thỏa mãn: ${allConds.join('; ')}` : '')
         : `Chưa đủ điều kiện: ${failed.join('; ')}`;
@@ -428,48 +809,28 @@ export function StoryEventModal({
   const curTurn = turns[turnIdx];
   const curLine = curTurn?.talk;
   const atLastLine = turnIdx >= turns.length - 1;
-  const curNode = nodeId ? story.nodes[nodeId] : undefined;
+  const isNoSkip = Boolean(nodeId && story.nodes[nodeId]?.noSkip);
 
-  const speakerName = (curLine?.n ?? story.title).replace(/\{PlayerName\}/g, callbacks.playerName);
+  const speakerName = formatStoryText(curLine?.n ?? story.title, callbacks);
   const fullMessage = useMemo(
     () =>
-      String(curLine?.m ?? (loading ? 'Đang diễn hoạt cốt truyện...' : '')).replace(
-        /\{PlayerName\}/g,
-        callbacks.playerName,
+      formatStoryText(
+        String(curLine?.m ?? (loading ? 'Đang diễn hoạt cốt truyện...' : '')),
+        callbacks,
       ),
-    [curLine?.m, loading, callbacks.playerName],
+    [curLine?.m, loading, callbacks.playerName, callbacks.playerSurname, callbacks.playerGivenName],
   );
 
-  // Trigger 2.5D choreography cues & UI transitions whenever turn changes
+  // Trigger 2.5D choreography cues & UI transitions whenever turn changes (honoring step.delay)
+  // Replays cleanly even when revisiting the same node via turnPlaySeq.
   useEffect(() => {
     if (!curTurn) return;
-    const key = `${story.id}:${nodeId}:${turnIdx}`;
-    if (executedTurnRef.current === key) return;
-    executedTurnRef.current = key;
-
     setActiveEmote(null);
-    for (const c of curTurn.cues) {
-      if (c.t === 'bars') {
-        setLetterboxOn(Boolean(c.on));
-      } else if (c.t === 'fade') {
-        const dur = Math.max(0.2, Math.min(1.5, c.s ?? 0.45));
-        setFadeDur(dur);
-        if (c.m === 0) {
-          setFadeOpacity(0.92);
-          window.setTimeout(() => setFadeOpacity(0), Math.round(dur * 1000) + 250);
-        } else {
-          setFadeOpacity(0);
-        }
-      } else if (c.t === 'emote' && c.e) {
-        const ek = c.e.toLowerCase().replace(/[^a-z]/g, '');
-        setActiveEmote(EMOTE_BADGE_MAP[ek] ?? '❗');
-        callbacks.onDirectorStep?.(c);
-      } else {
-        callbacks.onDirectorStep?.(c);
-      }
-    }
-    callbacks.onDirectorStep?.(curTurn.talk);
-  }, [curTurn, story.id, nodeId, turnIdx]);
+    scheduleCuesSequentially(curTurn.cues, curTurn.talk, cueTimersRef);
+    return () => {
+      clearTurnCueTimers();
+    };
+  }, [curTurn, turnPlaySeq]);
 
   // Smooth typewriter animation
   useEffect(() => {
@@ -496,17 +857,40 @@ export function StoryEventModal({
       setTypedLen(fullMessage.length);
       return;
     }
+    clearTurnCueTimers();
     if (!atLastLine) {
       setTurnIdx((i) => i + 1);
+      setTurnPlaySeq((s) => s + 1);
       return;
     }
+    if (curTurn?.postCues && curTurn.postCues.length > 0) {
+      for (const pc of curTurn.postCues) {
+        runCueStep(pc, orphanCueTimersRef);
+      }
+    }
     if (choices && choices.length > 0) return;
-    const next = curNode?.nx ?? null;
+
+    const ctx = buildEvalContext();
+    let next = resolvedNextNodeId;
+    if (!next && resolvedNextTargets && resolvedNextTargets.length > 0) {
+      const sel = selectNextFromTargets(resolvedNextTargets, story, ctx);
+      if (sel.nextId) {
+        next = sel.nextId;
+      } else if (sel.suspendedIds.length > 0) {
+        engine.suspendStory(story.id, sel.suspendedIds, ctx.scenario);
+        onClose();
+        return;
+      }
+    }
+
     if (next) {
       setTurns([]);
       setChoices(null);
+      setResolvedNextNodeId(null);
+      setResolvedNextTargets(null);
       setNodeId(next);
     } else {
+      engine.clearSuspended(story.id, ctx.scenario);
       engine.markCompleted(story.id);
       onClose();
     }
@@ -514,23 +898,40 @@ export function StoryEventModal({
 
   const pickChoice = (ec: EvaluatedChoice) => {
     if (!ec.unlocked) return;
+    clearCueTimers();
     setTurns([]);
     setChoices(null);
+    setResolvedNextNodeId(null);
+    setResolvedNextTargets(null);
     if (ec.choice.to) {
       setNodeId(ec.choice.to);
     } else {
+      const ctx = buildEvalContext();
+      engine.clearSuspended(story.id, ctx.scenario);
       engine.markCompleted(story.id);
       onClose();
     }
+  };
+
+  const handleSkipOrCancel = () => {
+    if (isNoSkip) return;
+    clearCueTimers();
+    const ctx = buildEvalContext();
+    const hasPendingFight = engine.pendingFight?.storyId === story.id;
+    const isSuspended = engine.getSuspendedNodeIds(story.id, ctx.scenario).length > 0;
+    if (!hasPendingFight && !isSuspended) {
+      engine.markCompleted(story.id);
+    }
+    onClose();
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (itemSelectNode) return;
       if (e.key === 'Escape') {
+        if (isNoSkip) return;
         e.preventDefault();
-        engine.markCompleted(story.id);
-        onClose();
+        handleSkipOrCancel();
       } else if (e.key === ' ' || e.key === 'Enter') {
         if (!(atLastLine && choices && choices.length > 0)) {
           e.preventDefault();
@@ -546,7 +947,7 @@ export function StoryEventModal({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isTyping, atLastLine, evaluatedChoices, turnIdx, fullMessage, nodeId, itemSelectNode]);
+  }, [isTyping, atLastLine, evaluatedChoices, turnIdx, fullMessage, nodeId, itemSelectNode, isNoSkip]);
 
   const showType = curLine?.st ?? 0;
   const isNarration = showType === 4 || (showType === 1 && !curLine?.uid && !curLine?.p);
@@ -584,16 +985,15 @@ export function StoryEventModal({
             </div>
           )}
         </div>
-        <button
-          type="button"
-          className="vn-skip-btn"
-          onClick={() => {
-            engine.markCompleted(story.id);
-            onClose();
-          }}
-        >
-          Bỏ qua (Esc) ✕
-        </button>
+        {!isNoSkip && (
+          <button
+            type="button"
+            className="vn-skip-btn"
+            onClick={handleSkipOrCancel}
+          >
+            Bỏ qua (Esc) ✕
+          </button>
+        )}
       </div>
 
       {notices.length > 0 && (
@@ -612,7 +1012,7 @@ export function StoryEventModal({
               🎁 Chọn Phần Thưởng
             </h3>
             <p style={{ margin: '0 0 14px', color: '#ebdcc0', fontSize: 15 }}>
-              {itemSelectNode.msg.replace(/\{PlayerName\}/g, callbacks.playerName)}
+              {formatStoryText(itemSelectNode.msg, callbacks)}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {itemSelectNode.items.map((itemId, idx) => {
@@ -666,7 +1066,7 @@ export function StoryEventModal({
                 >
                   <span className="vn-choice-num">{ec.unlocked ? idx + 1 : '🔒'}</span>
                   <span className="vn-choice-label">
-                    {ec.choice.l.replace(/\{PlayerName\}/g, callbacks.playerName)}
+                    {formatChoiceFallback(ec.choice.l, callbacks.playerName, callbacks)}
                     {!ec.unlocked && ec.tooltip && (
                       <small style={{ display: 'block', fontSize: 12, color: '#e6b17a', fontWeight: 500 }}>
                         {ec.tooltip}

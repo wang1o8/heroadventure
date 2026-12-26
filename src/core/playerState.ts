@@ -43,7 +43,7 @@ export interface ItemDef {
   useableInBattle?: boolean;
   useableInRoaming?: boolean;
   favTags?: string[];
-  equipBonus?: Record<string, number>;
+  equipBonus?: Record<string, number> | Array<{ k: string; v: number[] | number }>;
   equipRequire?: Record<string, number>;
   equipBuff?: string[];
   hidWepKungfu?: string;
@@ -75,7 +75,7 @@ export interface RawFullItem {
   bonus?: StatBonus;
   favTags?: string[];
   slot?: string;
-  equipBonus?: Record<string, number>;
+  equipBonus?: Record<string, number> | Array<{ k: string; v: number[] | number }>;
   equipRequire?: Record<string, number>;
   equipBuff?: string[];
   hidWepKungfu?: string;
@@ -133,7 +133,7 @@ function classifyFullCategory(raw: RawFullItem, isPetGear: boolean, bagCat: BagC
   if (bagCat === 'consumable') return 'consumable';
   if (bagCat === 'material') return 'material';
   const tags = raw.favTags ?? [];
-  if (tags.some((t) => /古董|字画|宝物|奇珍|首饰/.test(t)) || /cổ|ngọc|tranh|đỉnh|lư|bảo/i.test(raw.name)) {
+  if (tags.some((t) => /cổ vật|thư họa|bảo vật|kỳ trân|trang sức|đồ cổ/i.test(t)) || /cổ|ngọc|tranh|đỉnh|lư|bảo/i.test(raw.name)) {
     return 'antique';
   }
   if (bagCat === 'map' || /lệnh|thư|tin|bản đồ|chìa|tín vật/i.test(raw.name)) {
@@ -142,9 +142,9 @@ function classifyFullCategory(raw: RawFullItem, isPetGear: boolean, bagCat: BagC
   return 'antique';
 }
 
-function normalizeEquipBonusToStatBonus(
+export function normalizeEquipBonusToStatBonus(
   rawBonus: StatBonus | undefined,
-  equipBonus: Record<string, number> | undefined,
+  equipBonus: Record<string, number> | Array<{ k: string; v: number[] | number }> | undefined,
   tier: number,
   isEquip: boolean,
   isCons: boolean,
@@ -153,13 +153,26 @@ function normalizeEquipBonusToStatBonus(
   if (rawBonus && (rawBonus.maxHp || rawBonus.maxMp || rawBonus.atk || rawBonus.def || rawBonus.spd)) {
     return { ...rawBonus };
   }
-  if (equipBonus && Object.keys(equipBonus).length > 0) {
+  if (Array.isArray(equipBonus) && equipBonus.length > 0) {
     const out: StatBonus = {};
-    if (equipBonus['生命'] || equipBonus['生命上限']) out.maxHp = equipBonus['生命'] ?? equipBonus['生命上限'];
-    if (equipBonus['内力'] || equipBonus['内力上限']) out.maxMp = equipBonus['内力'] ?? equipBonus['内力上限'];
-    if (equipBonus['攻击']) out.atk = equipBonus['攻击'];
-    if (equipBonus['防御']) out.def = equipBonus['防御'];
-    if (equipBonus['集气速度'] || equipBonus['轻功']) out.spd = Math.round((equipBonus['集气速度'] ?? equipBonus['轻功'] ?? 0) / 10);
+    for (const entry of equipBonus) {
+      if (!entry || typeof entry.k !== 'string') continue;
+      const val = Array.isArray(entry.v) ? Number(entry.v[0] ?? 0) : Number(entry.v ?? 0);
+      if (!Number.isFinite(val) || val === 0) continue;
+      if (entry.k === 'hp' || entry.k === 'maxHp') out.maxHp = (out.maxHp ?? 0) + val;
+      else if (entry.k === 'mp' || entry.k === 'maxMp') out.maxMp = (out.maxMp ?? 0) + val;
+      else if (entry.k === 'atk') out.atk = (out.atk ?? 0) + val;
+      else if (entry.k === 'def') out.def = (out.def ?? 0) + val;
+      else if (entry.k === 'spd') out.spd = (out.spd ?? 0) + val;
+    }
+    if (out.maxHp || out.maxMp || out.atk || out.def || out.spd) return out;
+  } else if (equipBonus && !Array.isArray(equipBonus) && Object.keys(equipBonus).length > 0) {
+    const out: StatBonus = {};
+    if (equipBonus['hp'] || equipBonus['maxHp']) out.maxHp = equipBonus['maxHp'] ?? equipBonus['hp'];
+    if (equipBonus['mp'] || equipBonus['maxMp']) out.maxMp = equipBonus['maxMp'] ?? equipBonus['mp'];
+    if (equipBonus['atk']) out.atk = equipBonus['atk'];
+    if (equipBonus['def']) out.def = equipBonus['def'];
+    if (equipBonus['spd']) out.spd = equipBonus['spd'];
     if (out.maxHp || out.maxMp || out.atk || out.def || out.spd) return out;
   }
   const scale = tier + 1;

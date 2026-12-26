@@ -93,13 +93,103 @@ test('2. Story chapters, 6 categories, 83 groups, >=2113 graphs, 22 headless gra
     }
   }
 
+  const STORY_GROUP_SLUGS = {
+    '主线': 'main_story',
+    '小虾米立志': 'xiaoxiami_ambition',
+    '燕歌行的故事': 'yan_gexing_story',
+    '将军府的差事': 'general_manor_errands',
+    '叶家军的故事': 'ye_family_army',
+    '燕云铁军的故事': 'yanyun_iron_army',
+    '康王登基syy': 'prince_kang_ascension',
+    '死亡结局': 'death_endings',
+    '无名小村的故事': 'nameless_village',
+    '破庙的故事': 'ruined_temple',
+    '迷踪林的故事': 'lost_woods',
+    '十字坡的故事': 'shizi_slope',
+    '琳琅馆的故事': 'linlang_pavilion',
+    '无名山洞的故事': 'nameless_cave',
+    '野狼谷的故事': 'wild_wolf_valley',
+    '论道峰的故事': 'lundao_peak',
+    '飞瀑峰的故事': 'waterfall_peak',
+    '大王寨的故事': 'great_king_stockade',
+    '废弃院落的故事': 'abandoned_courtyard',
+    '月老祠的故事': 'yuelao_shrine',
+    '楚襄城的故事': 'chuxiang_city',
+    '大梁城的故事': 'daliang_city',
+    '夜摩坊的故事': 'yemo_market',
+    '霖安城的故事': 'linan_city',
+    '浮屠寺的故事': 'futu_temple',
+    '东南地区': 'southeast_region',
+    '炎城的故事': 'yan_city',
+    '西域之行': 'western_regions',
+    '长安客栈的故事': 'changan_inn',
+    '火蟾洞的故事': 'fire_toad_cave',
+    '燕云地区': 'yanyun_region',
+    '行辕大营的故事': 'headquarters_camp',
+    '释法寺的故事': 'shifa_temple',
+    '儒圣馆的故事': 'rusheng_academy',
+    '道玄宗的故事': 'daoxuan_sect',
+    '琅琊剑阁事件': 'langya_sword_pavilion',
+    '青风寨的故事': 'qingfeng_stockade',
+    '神捕门事件': 'shenbu_bureau',
+    '九江水寨事件': 'jiujiang_water_fort',
+    '燕子窝事件': 'yanzi_nest',
+    '万兽山庄的故事': 'ten_thousand_beasts_manor',
+    '妙音坊的故事': 'miaoyin_pavilion',
+    '九黎部落的故事': 'jiuli_tribe',
+    '圣火宗的故事': 'sacred_fire_sect',
+    '摸金门事件': 'mojin_sect',
+    '冷皮帮的故事': 'lengpi_gang',
+    '5门派切磋新事件syy': 'five_sects_sparring',
+    '灭门自动退门事件syy': 'sect_extinction_leave',
+    '伙伴的故事': 'partner_stories',
+    '宠物': 'pet_stories',
+    '楚襄城悬赏': 'bounty_chuxiang',
+    '大梁城悬赏': 'bounty_daliang',
+    '霖安城悬赏': 'bounty_linan',
+    '悬赏-缉拿要犯类型任务syy': 'bounty_wanted_fugitives',
+    '节日庆典': 'festivals',
+    '藏宝图': 'treasure_maps',
+    '骰子事件1syy': 'dice_events_1',
+    '骰子事件2syy': 'dice_events_2',
+    '老魔头系列事件syy': 'old_demon_series',
+    '大地图事件': 'overworld_events',
+    '状态事件': 'status_events',
+    '客栈事件syy': 'inn_events',
+    '江湖事件syy': 'jianghu_encounters',
+    '马车通知事件syy': 'carriage_notices',
+    '全局状态检测事件syy': 'global_state_checks',
+    '成就事件syy': 'achievement_events',
+    '工作室事件': 'studio_events',
+    '临时补救事件': 'quest_recovery_events',
+    '新增无记录任务syy': 'unlogged_quests',
+    '临时事件syy': 'sect_adjustment_events',
+    '善后补漏事件syy': 'epilogue_cleanup_events',
+    '无记录无关紧要的事件syy': 'minor_fame_events',
+    '2023年11月3日事件syy': 'patch_2023_11_03',
+    '2023年11月22日事件syy': 'patch_2023_11_22',
+    '2023年12月12日事件syy': 'patch_2023_12_12',
+    '2024年1月22日事件syy': 'patch_2024_01_22',
+    '2024年1月25日18:49:02新增': 'patch_2024_01_25',
+    '2024年4月11日12:15:18新增补丁事件': 'patch_2024_04_11',
+    'DLC九流门': 'dlc_jiuliu_sect',
+    'DLC纪茯苓': 'dlc_ji_fuling',
+    'DLC蓬莱岛': 'dlc_penglai_island',
+    'DLC论剑大会': 'dlc_sword_tournament',
+    'DLC5清风遗痕': 'dlc5_qingfeng_legacy',
+  };
+
   const storyConfig = readJson(storyConfigPath);
   const configGroups = (storyConfig.__items || []).map((item) => item.$k).filter(Boolean);
   assert.equal(configGroups.length, 83, 'Expected 83 groups in StoryConfig.decoded.json');
   const storyConfigStories = new Set();
   for (const item of storyConfig.__items || []) {
     const groupId = item.$k;
-    assert.ok(chapterIds.has(groupId), `StoryConfig group missing from story_chapters.json: ${groupId}`);
+    const slugId = STORY_GROUP_SLUGS[groupId] ?? groupId;
+    assert.ok(
+      chapterIds.has(slugId) || chapterIds.has(groupId),
+      `StoryConfig group missing from story_chapters.json: ${groupId} (slug ${slugId})`
+    );
     const rawIds = String(item.$v?.StoryID || '');
     for (const sid of rawIds.split(',').map((s) => s.trim()).filter(Boolean)) {
       storyConfigStories.add(sid);
@@ -357,5 +447,285 @@ test('9. public/data/systems/* JSONs are valid & non-empty and tutorial sprites 
         }
       }
     }
+  }
+});
+
+function walkFiles(dir, predicate, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkFiles(full, predicate, out);
+    else if (predicate(full)) out.push(full);
+  }
+  return out;
+}
+
+test('10. Vietnamese tutorial PNGs (55) + combat (7), HUD (13), and minigame (13) PNGs exist', () => {
+  const tutDir = path.join(PUBLIC_DIR, 'assets', 'ui', 'tutorial');
+  const tutPngs = fs.readdirSync(tutDir).filter((f) => f.toLowerCase().endsWith('.png'));
+  assert.equal(tutPngs.length, 55, `Expected 55 tutorial PNGs, found ${tutPngs.length}`);
+
+  const texDir = path.resolve(WEB_GAME_DIR, '..', 'Texture2D');
+  if (fs.existsSync(texDir)) {
+    for (const name of tutPngs) {
+      const viSrc = path.join(texDir, name.replace(/\.png$/i, '_vi.png'));
+      assert.equal(fs.existsSync(viSrc), true, `Missing *_vi.png reference in Texture2D: ${viSrc}`);
+      const actualBuf = fs.readFileSync(path.join(tutDir, name));
+      const viBuf = fs.readFileSync(viSrc);
+      assert.equal(
+        Buffer.compare(actualBuf, viBuf),
+        0,
+        `Tutorial PNG ${name} is not the Vietnamese *_vi.png variant!`
+      );
+    }
+  }
+
+  const requiredAssets = {
+    combat: ['tile_gray', 'tile_green', 'tile_light', 'tile_red', 'tile_tint', 'tile_yellow', 'AccuAtkBar'],
+    hud: ['icon_yincang', 'Battle_StealthOff', 'Battle_StealthOn', 'Meditation_Off', 'Meditation_On', 'Battle_SwitchBattle', 'Button_RecallPet', 'Attack', 'InstantKillBg', 'chatan', 'chatan1', 'menu1', 'menu10'],
+    minigames: ['fishing', 'buchongwang', 'miningbg', 'miningToolBg', 'miningprogress', 'miningprogressbg', 'caiyao_1', 'UnlockGood', 'UnlockBad', 'unlock2', 'StealthA', 'StealthC', 'StealthN'],
+  };
+  for (const [sub, names] of Object.entries(requiredAssets)) {
+    for (const name of names) {
+      const p = path.join(PUBLIC_DIR, 'assets', 'ui', sub, `${name}.png`);
+      assert.equal(fs.existsSync(p), true, `Missing required UI asset: ${p}`);
+    }
+  }
+});
+
+test('11. Zero CJK characters and zero raw story keys in all runtime public/data/** JSONs', () => {
+  const cjkRe = /[\u4e00-\u9fff]/;
+  const jsonFiles = walkFiles(DATA_DIR, (f) => f.toLowerCase().endsWith('.json'));
+  const offenders = [];
+
+  for (const file of jsonFiles) {
+    const rel = path.relative(DATA_DIR, file).replace(/\\/g, '/');
+    if (rel.startsWith('i18n/chinese') || rel.startsWith('decoded/')) continue;
+    const txt = fs.readFileSync(file, 'utf8');
+    const m = txt.match(cjkRe);
+    if (m) {
+      offenders.push(`${rel} (e.g. "${m[0]}")`);
+    }
+  }
+  assert.equal(offenders.length, 0, `CJK characters found in runtime JSONs: ${offenders.slice(0, 10).join(', ')}`);
+
+  // Verify zero raw internal story choice/talk keys (both with and without '_' before 'option')
+  const rawChoiceKeyRe = /^(?:Role\d+-\d+option|M\d+-\d+_option|[A-Za-z0-9-]+_(?:op|option))|[A-Za-z0-9-]+option\d+(?:_\d+)?$/;
+  const rawTalkKeyRe = /^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)+$/;
+  const rawChoiceHits = [];
+  for (const gf of walkFiles(path.join(DATA_DIR, 'story', 'graphs'), (f) => /^g\d+\.json$/i.test(path.basename(f)))) {
+    const gdata = readJson(gf);
+    for (const [gid, g] of Object.entries(gdata)) {
+      for (const [nid, n] of Object.entries(g.nodes || {})) {
+        if (n.t === 'choice' && typeof n.l === 'string' && rawChoiceKeyRe.test(n.l)) {
+          rawChoiceHits.push(`${gid}/${nid}: ${n.l}`);
+        }
+        for (const ch of n.ch || []) {
+          if (typeof ch.l === 'string' && rawChoiceKeyRe.test(ch.l)) {
+            rawChoiceHits.push(`${gid}/${nid}: ${ch.l}`);
+          }
+        }
+      }
+    }
+  }
+  assert.equal(rawChoiceHits.length, 0, `Raw choice keys leaked: ${rawChoiceHits.slice(0, 10).join(', ')}`);
+
+  const rawTalkHits = [];
+  for (const df of walkFiles(path.join(DATA_DIR, 'story', 'dialogs'), (f) => /^b\d+\.json$/i.test(path.basename(f)))) {
+    const ddata = readJson(df);
+    for (const [sid, sobj] of Object.entries(ddata)) {
+      for (const st of sobj.s || []) {
+        if (st.t === 'talk' && typeof st.m === 'string' && !st.m.includes(' ') && rawTalkKeyRe.test(st.m)) {
+          rawTalkHits.push(`${sid}: ${st.m}`);
+        }
+      }
+    }
+  }
+  assert.equal(rawTalkHits.length, 0, `Raw talk keys leaked: ${rawTalkHits.slice(0, 10).join(', ')}`);
+});
+
+test('12. Zero CJK characters across src/**/*.{ts,tsx,css} and index.html', () => {
+  const cjkRe = /[\u4e00-\u9fff]/;
+  const srcFiles = [
+    path.join(WEB_GAME_DIR, 'index.html'),
+    ...walkFiles(path.join(WEB_GAME_DIR, 'src'), (f) => /\.(ts|tsx|css)$/i.test(f)),
+  ];
+  const offenders = [];
+  for (const file of srcFiles) {
+    if (!fs.existsSync(file)) continue;
+    const rel = path.relative(WEB_GAME_DIR, file).replace(/\\/g, '/');
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      if (cjkRe.test(line)) {
+        offenders.push(`${rel}:${idx + 1}`);
+      }
+    });
+  }
+  assert.equal(
+    offenders.length,
+    0,
+    `CJK characters found in src/ or index.html (${offenders.length} lines): ${offenders.slice(0, 15).join(', ')}`
+  );
+});
+
+test('13. Story multi-branch reachability, zero broken pointers/scens/battlefields, aligned flags/props, and pagoda buffLoc keys', () => {
+  const graphs = new Map();
+  for (const gf of walkFiles(path.join(DATA_DIR, 'story', 'graphs'), (f) => /^g\d+\.json$/i.test(path.basename(f)))) {
+    const gdata = readJson(gf);
+    for (const [gid, g] of Object.entries(gdata)) graphs.set(gid, g);
+  }
+  const dialogs = new Set();
+  for (const df of walkFiles(path.join(DATA_DIR, 'story', 'dialogs'), (f) => /^b\d+\.json$/i.test(path.basename(f)))) {
+    const ddata = readJson(df);
+    for (const sid of Object.keys(ddata)) dialogs.add(sid);
+  }
+  const battlefields = readJson(path.join(DATA_DIR, 'combat', 'battlefields.json'));
+
+  const SINGLE_PTRS = [
+    'nx', 'go', 'timeout', 'win', 'lose', 'escape', 'winHidden', 'loseHidden',
+    'win1', 'win2', 'prize', 'cost', 'cancel', 'uiOut', 'break', 'compereDead',
+    'stealed', 'player', 'banker',
+  ];
+  const LIST_PTRS = [
+    'nexts', 'goNexts', 'timeoutNexts', 'winNexts', 'loseNexts', 'escapeNexts',
+    'winHiddenNexts', 'loseHiddenNexts', 'prizeNexts', 'costNexts', 'cancelNexts',
+    'uiOutNexts', 'breakNexts', 'compereDeadNexts', 'stealedNexts',
+    'playerNexts', 'bankerNexts',
+  ];
+
+  function reachableNonInlinedNodes(g) {
+    const nodes = g.nodes || {};
+    const seeds = Array.isArray(g.playEntries) && g.playEntries.length > 0 ? g.playEntries : [g.start];
+    const vis = new Set();
+    const queue = [...seeds];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      if (!cur || vis.has(cur) || !nodes[cur]) continue;
+      vis.add(cur);
+      const nd = nodes[cur];
+      const nextIds = [];
+      for (const f of SINGLE_PTRS) if (nd[f]) nextIds.push(nd[f]);
+      for (const lf of LIST_PTRS) if (Array.isArray(nd[lf])) nextIds.push(...nd[lf]);
+      for (const cl of ['condWins', 'condLoses']) {
+        if (Array.isArray(nd[cl])) nextIds.push(...nd[cl].filter(Boolean));
+      }
+      for (const cl of ['condWinNexts', 'condLoseNexts']) {
+        if (Array.isArray(nd[cl])) {
+          for (const sub of nd[cl]) if (Array.isArray(sub)) nextIds.push(...sub);
+        }
+      }
+      for (const ch of nd.ch || []) {
+        if (ch.to) nextIds.push(ch.to);
+        if (Array.isArray(ch.nexts)) nextIds.push(...ch.nexts);
+      }
+      for (const rb of nd.rand || []) {
+        if (rb.to) nextIds.push(rb.to);
+        if (Array.isArray(rb.nexts)) nextIds.push(...rb.nexts);
+      }
+      for (const tid of nextIds) {
+        if (nodes[tid] && !vis.has(tid)) queue.push(tid);
+      }
+    }
+    return vis;
+  }
+
+  // 1) Zero broken node pointers, zero missing scen.k, zero missing predefined battleIds, zero un-normalized props
+  const brokenPtrs = [];
+  const missingScens = [];
+  const missingBfs = [];
+  const badProps = [];
+  const BAD_PROPS = new Set(['Đỡ Tiền HP', 'Đẳng cấp', 'Thanh danh cấp bậc', 'Nhạc khí', 'Đội ngũ Thể lực', 'Đội ngũ Tâm tình']);
+
+  const checkConds = (gid, where, conds) => {
+    for (const c of conds || []) {
+      if (c.prop && (BAD_PROPS.has(c.prop) || c.prop.startsWith('Kỹ Năng_') || c.prop.startsWith('Năng lực kinh nghiệm_'))) {
+        badProps.push(`${gid}/${where}: prop=${c.prop}`);
+      }
+      if (c.tag && /^Role1-1\s+(?:Miếu|Trói|Cứu)/.test(c.tag)) {
+        badProps.push(`${gid}/${where}: splitFlag=${c.tag}`);
+      }
+    }
+  };
+
+  for (const [gid, g] of graphs.entries()) {
+    const nodes = g.nodes || {};
+    checkConds(gid, 'openConds', g.openConds);
+    checkConds(gid, 'playConds', g.playConds);
+    checkConds(gid, 'exitConds', g.exitConds);
+
+    for (const [nid, n] of Object.entries(nodes)) {
+      if (n.t === 'scen' && n.k && !dialogs.has(n.k)) missingScens.push(`${gid}/${nid}: ${n.k}`);
+      if (n.t === 'fight' && n.mode === 'predefined' && n.b && !battlefields[n.b]) missingBfs.push(`${gid}/${nid}: ${n.b}`);
+      for (const f of SINGLE_PTRS) if (n[f] && !nodes[n[f]]) brokenPtrs.push(`${gid}/${nid}.${f}->${n[f]}`);
+      for (const lf of LIST_PTRS) {
+        for (const t of n[lf] || []) if (t && !nodes[t]) brokenPtrs.push(`${gid}/${nid}.${lf}->${t}`);
+      }
+      for (const ch of n.ch || []) {
+        if (ch.to && !nodes[ch.to]) brokenPtrs.push(`${gid}/${nid}.ch->${ch.to}`);
+        checkConds(gid, `${nid}.ch`, ch.conds);
+      }
+      for (const rb of n.rand || []) {
+        if (rb.to && !nodes[rb.to]) brokenPtrs.push(`${gid}/${nid}.rand->${rb.to}`);
+        checkConds(gid, `${nid}.rand`, rb.conds);
+      }
+      checkConds(gid, nid, n.conds);
+      if ((n.t === 'prop' || n.t === 'team_prop' || n.t === 'faction_npc_prop') && n.k) {
+        if (BAD_PROPS.has(n.k) || n.k.startsWith('Kỹ Năng_') || n.k.startsWith('Năng lực kinh nghiệm_')) {
+          badProps.push(`${gid}/${nid}.k=${n.k}`);
+        }
+      }
+    }
+  }
+
+  assert.equal(brokenPtrs.length, 0, `Broken node pointers: ${brokenPtrs.slice(0, 10).join(', ')}`);
+  assert.equal(missingScens.length, 0, `Missing dialog keys: ${missingScens.slice(0, 10).join(', ')}`);
+  assert.equal(missingBfs.length, 0, `Missing predefined battlefields: ${missingBfs.slice(0, 10).join(', ')}`);
+  assert.equal(badProps.length, 0, `Un-normalized props or split Role1-1 flags: ${badProps.slice(0, 10).join(', ')}`);
+
+  // 2) Role1-1..Role1-6 multi-branch reachability & canonical Role1-1* flags across openConds/playConds/exitConds
+  const r11 = graphs.get('Role1-1');
+  const r11Vis = reachableNonInlinedNodes(r11);
+  assert.equal(r11Vis.has('n14'), true, 'Role1-1 Hoa Thanh Thanh branch (n14) must be reachable from n6');
+  const r11NonChoiceOrphans = Object.entries(r11.nodes).filter(([id, n]) => !r11Vis.has(id) && n.t !== 'choice');
+  assert.ok(r11NonChoiceOrphans.length <= 3, `Role1-1 has unexpected non-choice orphans: ${r11NonChoiceOrphans.map(([id]) => id)}`);
+
+  for (const gid of ['Role1-2', 'Role1-2-3', 'Role1-2-4', 'Role1-3', 'Role1-4', 'Role1-6']) {
+    const g = graphs.get(gid);
+    const vis = reachableNonInlinedNodes(g);
+    const nonChoiceOrphans = Object.entries(g.nodes).filter(([id, n]) => !vis.has(id) && n.t !== 'choice');
+    assert.equal(nonChoiceOrphans.length, 0, `${gid} has orphaned nodes: ${nonChoiceOrphans.map(([id]) => id).join(', ')}`);
+  }
+
+  const r16 = graphs.get('Role1-6');
+  assert.ok(Array.isArray(r16.playEntries) && r16.playEntries.length >= 2, 'Role1-6 must have >= 2 playEntries');
+  const r16Vis = reachableNonInlinedNodes(r16);
+  const r16_1Reachable = [...r16Vis].some((nid) => r16.nodes[nid]?.k === 'Role1-6_1');
+  assert.equal(r16_1Reachable, true, 'Role1-6_1 must be reachable via Role1-6.playEntries');
+
+  // Verify canonical Role1-1* flag alignment across Role1-2..Role1-3-2
+  assert.ok(graphs.get('Role1-2').openConds.some((c) => c.tag === 'Role1-1_temple_heal'), 'Role1-2 openConds must use Role1-1_temple_heal');
+  assert.ok(graphs.get('Role1-2-3').openConds.some((c) => c.tag === 'Role1-1_kidnap_luo'), 'Role1-2-3 openConds must use Role1-1_kidnap_luo');
+  assert.ok(graphs.get('Role1-2-4').openConds.some((c) => c.tag === 'Role1-1_kidnap_yanzi'), 'Role1-2-4 openConds must use Role1-1_kidnap_yanzi');
+  assert.ok(graphs.get('Role1-3-1').openConds.some((c) => c.tag === 'Role1-1_save_yanzi'), 'Role1-3-1 openConds must use Role1-1_save_yanzi');
+  assert.ok(graphs.get('Role1-3-2').openConds.some((c) => c.tag === 'Role1-1_save_luo'), 'Role1-3-2 openConds must use Role1-1_save_luo');
+
+  // Verify School-2040-1, M20209-1, M1000-28, MCTZ001 multi-branch completeness
+  const s2040 = graphs.get('School-2040-1');
+  assert.ok(Object.values(s2040.nodes).some((n) => n.t === 'flag' && Array.isArray(n.nexts) && n.nexts.length === 3), 'School-2040-1 WriteStringNode must have 3 nexts');
+  const m20209 = graphs.get('M20209-1');
+  assert.ok(Object.values(m20209.nodes).some((n) => n.t === 'tutorial' && Array.isArray(n.nexts) && n.nexts.length === 2), 'M20209-1 TutorialNode must have 2 nexts');
+  assert.ok((graphs.get('M1000-28').playEntries || []).length >= 9, 'M1000-28 must have 9 playEntries');
+  assert.ok((graphs.get('MCTZ001').playEntries || []).length >= 6, 'MCTZ001 must have 6 playEntries');
+
+  // 3) pagoda.json buffLoc keys match PagodaManager.buffIdToCard()
+  const pagoda = readJson(path.join(DATA_DIR, 'systems', 'pagoda.json'));
+  assert.ok(pagoda.buffLoc && typeof pagoda.buffLoc === 'object', 'pagoda.json missing buffLoc');
+  for (const bid of pagoda.playerBuffsSelf || []) {
+    const key = `pagoda_self_${bid % 1000}`;
+    assert.ok(typeof pagoda.buffLoc[key] === 'string' && pagoda.buffLoc[key].length > 0, `pagoda.json buffLoc missing ${key}`);
+  }
+  for (const bid of pagoda.playerBuffsEnemy || []) {
+    const key = `pagoda_enemy_${bid % 1000}`;
+    assert.ok(typeof pagoda.buffLoc[key] === 'string' && pagoda.buffLoc[key].length > 0, `pagoda.json buffLoc missing ${key}`);
   }
 });

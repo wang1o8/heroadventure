@@ -227,8 +227,8 @@ export function CharacterCreate({
     const unlockedInit = allTraits.filter((t) => t.unlockedByDefault !== false);
     const picks: string[] = [];
     let budget = 25;
-    for (const pref of ['手脚灵活', '良才美玉', '身强体健', '精力充沛', '身轻如燕']) {
-      const found = unlockedInit.find((t) => t.id === pref);
+    for (const prefName of ['Tay Chân Linh Hoạt', 'Lương Tài Mỹ Ngọc', 'Thân Cường Thể Kiện', 'Thể Lực Dồi Dào', 'Người Nhẹ Như Yến']) {
+      const found = unlockedInit.find((t) => t.name === prefName || t.id === prefName);
       if (found && found.cost <= budget) {
         picks.push(found.id);
         budget -= found.cost;
@@ -582,7 +582,7 @@ export function CharacterCreate({
 
               <div className="r-box orig-create-mid">
                 <div className="orig-wudui-head">
-                  <h3>Ngũ Đại Thuộc Tính (五维)</h3>
+                  <h3>Ngũ Đại Thuộc Tính</h3>
                   <button type="button" className="btn btn-sm btn-accent" onClick={rollAttributes}>
                     🎲 Tung Ngũ Duy
                   </button>

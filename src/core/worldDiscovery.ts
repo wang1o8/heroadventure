@@ -19,27 +19,41 @@ export const TEMP_QUEST_LOCATIONS: TempLocationRule[] = [
     mapId: '1600',
     label: 'Thập Tự Pha (Sự kiện ngắn hạn)',
     openFlags: ['Role1-6', 'Main10099-1', 'visited_1100'],
-    closeFlags: ['M1600-1', 'visited_20200'],
+    closeFlags: ['M1600-1'],
   },
   {
     mapId: '5003',
     label: 'Trà Than (Hẹn trà ngắn hạn)',
     openFlags: ['Main10099-1', 'M1100-1'],
-    closeFlags: ['M5003-0', 'visited_20200'],
+    closeFlags: ['M5003-0'],
   },
   {
     mapId: '5001',
     label: 'Bãi Tha Ma (Truy tung ngắn hạn)',
     openFlags: ['visited_20200', 'M20200-0'],
-    closeFlags: ['R10099-3', 'visited_20300'],
+    closeFlags: ['R10099-3'],
   },
   {
     mapId: '2140',
     label: 'Yến Tử Ổ (Đột kích ngắn hạn)',
     openFlags: ['M20200-0', 'R10099-3'],
-    closeFlags: ['School-2140-A', 'visited_20300'],
+    closeFlags: ['School-2140-A'],
   },
 ];
+
+function computeFameLevel(pts: number): number {
+  if (pts <= 20) return Math.max(1, pts);
+  if (pts >= 12000) return 10;
+  if (pts >= 8000) return 9;
+  if (pts >= 5000) return 8;
+  if (pts >= 3000) return 7;
+  if (pts >= 1800) return 6;
+  if (pts >= 1000) return 5;
+  if (pts >= 600) return 4;
+  if (pts >= 300) return 3;
+  if (pts >= 100) return 2;
+  return 1;
+}
 
 const INITIAL_MAPS = ['1100', '1400', '1301'];
 const INITIAL_REGIONS = ['1000'];
@@ -102,31 +116,39 @@ export class WorldDiscovery {
   ): void {
     const hasStoryOrFlag = (key: string): boolean =>
       flags.has(key) || (completedStories?.has(key) ?? false);
+    const fameLevel = computeFameLevel(fame);
 
     // Base starting zone always open
     for (const m of INITIAL_MAPS) this.discoveredMaps.add(m);
     this.discoveredRegions.add('1000');
 
-    // Chapter 1 progression inside Vô Danh Địa Khu & Thanh Phong Trại
+    // Chapter 1 progression inside Vô Danh Địa Khu & local surroundings
     if (hasStoryOrFlag('Role1-6') || hasStoryOrFlag('visited_1200') || hasStoryOrFlag('M1200-0')) {
       this.discoveredMaps.add('1200'); // Thanh Phong Trại
       this.discoveredMaps.add('2170'); // Đại Vương Trại
     }
     if (hasStoryOrFlag('Role1-6') || hasStoryOrFlag('Main10099-1') || hasStoryOrFlag('visited_5061')) {
       this.discoveredMaps.add('5061'); // Mai Hoa Thôn
+      this.discoveredMaps.add('5007'); // Bến đò Vô Danh
+      this.discoveredMaps.add('5014'); // Trấn Tây Quan
+      this.discoveredMaps.add('2100'); // Lâm Lang Quán
     }
     if (
-      hasStoryOrFlag('Main10099-1') ||
-      hasStoryOrFlag('M1100-1') ||
+      hasStoryOrFlag('Role1-6') ||
+      hasStoryOrFlag('left_nameless_village') ||
+      hasStoryOrFlag('visited_5007') ||
+      hasStoryOrFlag('visited_5014') ||
+      hasStoryOrFlag('visited_20100') ||
+      hasStoryOrFlag('visited_20200') ||
       hasStoryOrFlag('Fame-2') ||
       hasStoryOrFlag('Fame-3') ||
-      fame >= 2
+      fameLevel >= 2
     ) {
-      // Story reaches Hồi II: unlock Trung Châu (Đại Lương Thành) + Sở Tương + Gia Viên DLC1 + Lâm Lang Quán
+      // Story reaches Hồi II (after Phá Miếu / leaving Vô Danh Tiểu Thôn): unlock Sở Tương, Trung Châu (Đại Lương), and major sects
       this.discoveredMaps.add('2100');
       this.discoveredRegions.add('1001');
       this.discoveredRegions.add('1002');
-      for (const m of ['20100', '1500', '2060', '2080', '20200', '2020', '2030', '2040']) {
+      for (const m of ['20100', '1500', '2060', '2080', '2010', '20200', '2020', '2030', '2040']) {
         this.discoveredMaps.add(m);
       }
       if (isDlcEnabled('dlc1')) this.discoveredMaps.add('500');
@@ -142,10 +164,10 @@ export class WorldDiscovery {
     }
     if (
       hasStoryOrFlag('visited_20300') ||
-      (hasStoryOrFlag('visited_20200') && fame >= 5) ||
+      (hasStoryOrFlag('visited_20200') && fameLevel >= 5) ||
       hasStoryOrFlag('Fame-7') ||
       hasStoryOrFlag('M20200-1') ||
-      fame >= 7
+      fameLevel >= 7
     ) {
       this.discoveredRegions.add('1003');
       this.discoveredRegions.add('1004');
@@ -158,8 +180,8 @@ export class WorldDiscovery {
     if (
       hasStoryOrFlag('visited_20400') ||
       hasStoryOrFlag('Fame-12') ||
-      fame >= 12 ||
-      (hasStoryOrFlag('visited_20300') && fame >= 10)
+      fameLevel >= 9 ||
+      (hasStoryOrFlag('visited_20300') && fameLevel >= 8)
     ) {
       this.discoveredRegions.add('1005');
       this.discoveredRegions.add('1006');

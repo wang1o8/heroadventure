@@ -94,14 +94,25 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
   }, [page, fullNpcs.length, fullItems.length, bridge.calendar]);
 
   const attr = bridge.heroProfile.attrs;
+  const wm = bridge.heroProfile.weaponMasteries;
   const values: Record<string, number> = {
-    '臂力': attr.strength,
-    '体质': attr.constitution,
-    '敏捷': attr.agility,
-    '悟性': attr.intelligence,
-    '福缘': attr.luck,
-    '等级': bridge.getLevel(),
-    '名声级别': bridge.heroProfile.fame,
+    'Tý Lực': attr.strength,
+    'Thể Chất': attr.constitution,
+    'Mẫn Tiệp': attr.agility,
+    'Ngộ Tính': attr.intelligence,
+    'Phúc Duyên': attr.luck,
+    'Y thuật': bridge.lifeSkills.getLevel('ls_medicine') * 40,
+    'Độc thuật': bridge.lifeSkills.getLevel('ls_poison') * 40,
+    'Ám khí': bridge.lifeSkills.getLevel('ls_steal') * 40,
+    'Khinh công': attr.agility * 10,
+    'Quyền chưởng': wm.fist,
+    'Ngự kiếm': wm.sword,
+    'Sái đao': wm.blade,
+    'Trường binh': wm.spear,
+    'Đoản binh': wm.short,
+    'Âm luật': wm.music,
+    'Cấp độ': bridge.getLevel(),
+    'Danh vọng': bridge.heroProfile.fame,
   };
 
   const achSummary = useMemo(() => {
@@ -332,15 +343,7 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
                 <h3>{name}</h3>
                 <small>Mã cảnh #{id}</small>
               </div>
-              <button
-                className="btn btn-sm"
-                onClick={() => {
-                  close();
-                  bridge.onTravel(id);
-                }}
-              >
-                Đi tới
-              </button>
+              <span className="r-tag">Địa danh</span>
             </div>
           </section>
         );

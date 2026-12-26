@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DlcId, DlcSystem } from '../core/dlcSystem';
 import type {
   BountyDef,
@@ -15,7 +15,6 @@ import type { LifeSkillDef, LifeSkillSystem } from '../core/lifeSkills';
 import type { EquipSlot, InventoryEntry, ItemDef, PlayerState, QuestDef } from '../core/playerState';
 import type { FullSaveSlot } from '../core/saveDB';
 import type { ForgeSystem } from '../core/shopSystem';
-import { SHICHEN_NAMES } from '../core/timeSystem';
 import type { ScenarioVM } from '../story/scenarioVM';
 import type { MasterStoryGraph, StoryEngine } from '../story/storyEngine';
 import type { AuctionManager } from '../systems/auctionSystem';
@@ -38,7 +37,9 @@ import { FactionTradeModal } from './FactionTradeModal';
 import { FiefModal, type FiefKungfuCandidate, type FiefPartyCandidate } from './FiefModal';
 import { GamblingModal } from './GamblingModal';
 import { GameEndingModal } from './GameEndingModal';
+import { GatheringModal, type GatheringResult, type GatheringSession } from './GatheringModal';
 import { GiftModal } from './GiftModal';
+import { HudOverlay, type HeroStance, type HudPromptTarget, type HudTraitBadge } from './HudOverlay';
 import { IntroCutscene, type IntroCue } from './IntroCutscene';
 import { JournalModal } from './JournalModal';
 import { KungfuModal } from './KungfuModal';
@@ -99,6 +100,7 @@ export interface ModalOpenContext {
   gamblingMode?: 'sicbo' | 'paigow';
   riddleGroup?: string;
   riddleNpcId?: number;
+  riddleCount?: number;
   miningNodeId?: string;
   bondTab?: 'bonds' | 'sworn' | 'restore';
   factionTab?: 'faction' | 'faction_shop' | 'barter' | 'authenticate';
@@ -113,6 +115,12 @@ export interface ModalOpenContext {
   bountyCityMapId?: string;
   tutorialGroup?: string;
   tutorialEntryId?: string;
+  saveTab?: 'save' | 'load' | 'settings';
+  onStoryAuctionDone?: (outcome: 'win' | 'break' | 'compereDead' | 'stealed' | 'lose' | 'uiOut') => void;
+  onStorySicBoDone?: (winner: 'player' | 'banker') => void;
+  onStoryRiddlesDone?: (won: boolean) => void;
+  onStoryBondsDone?: (ok: boolean) => void;
+  onStoryRestoreDone?: (paid: boolean) => void;
 }
 
 export type AdminQuickAction =
@@ -257,6 +265,7 @@ export interface GameShellBridge {
   onGamblingCheatCaught: (bankerName: string) => void;
   onRiddleRewards: (silver: number, rep: number) => void;
   onMiningYield: (itemId: string, qty: number, xp: number) => void;
+  onMiningClosed?: () => void;
   onToggleMountPet: (petId: string | null) => void;
   onFeedPet: (petId: string, item: ItemDef) => void;
   onEquipPet: (petId: string, itemId: string | undefined) => void;
@@ -281,6 +290,15 @@ export interface GameShellBridge {
   onContinueAfterEnding: () => void;
   onReturnToTitle: () => void;
   onToast: (msg: string) => void;
+  openCharacterPanel: (tab: 'stats' | 'bag') => void;
+  openRelationsPanel: () => void;
+  openWorldMap: () => void;
+  getStance: () => HeroStance;
+  onStanceChange: (stance: HeroStance) => void;
+  getHudPromptTarget: () => HudPromptTarget | null;
+  onInteractNearest: () => void;
+  getActiveTraitBadges: () => HudTraitBadge[];
+  onCompleteGathering: (node: WorldInteractable, result: GatheringResult) => void;
 }
 
 export function GameShell({ bridge }: { bridge: GameShellBridge }) {
@@ -303,13 +321,16 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
     perception: number;
   } | null>(null);
   const [poisonTarget, setPoisonTarget] = useState<PoisonTargetInfo | null>(null);
-  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
-  const [featureDrawerOpen, setFeatureDrawerOpen] = useState(false);
+  const [gatheringSession, setGatheringSession] = useState<{ session: GatheringSession; node: WorldInteractable } | null>(null);
   const [showJoystick, setShowJoystick] = useState(false);
   const [, setTick] = useState(0);
+  const storyRiddleWonRef = useRef<boolean | null>(null);
+  const storyGamblingWonRef = useRef<'player' | 'banker'>('player');
 
   const openOverlay = (next: ReactOverlay, ctx: ModalOpenContext = {}) => {
     bridge.onPlayUiSfx(next === 'none' ? 'close' : 'tab');
+    if (next === 'riddle') storyRiddleWonRef.current = null;
+    if (next === 'gambling') storyGamblingWonRef.current = 'player';
     setModalCtx(ctx);
     setOverlay(next);
   };
@@ -321,6 +342,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
       cinematic ||
       sleepBedLabel !== null ||
       activeChest !== null ||
+      gatheringSession !== null ||
       giftNpc !== null ||
       stealTarget !== null ||
       poisonTarget !== null;
@@ -337,7 +359,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
     return () => {
       document.body.classList.remove('in-cinematic');
     };
-  }, [screen, overlay, activeVideo, activeStory, endingState, sleepBedLabel, activeChest, giftNpc, stealTarget, poisonTarget]);
+  }, [screen, overlay, activeVideo, activeStory, endingState, sleepBedLabel, activeChest, gatheringSession, giftNpc, stealTarget, poisonTarget]);
 
   useEffect(() => {
     const onPlayVideo = (e: Event) => {
@@ -363,6 +385,12 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
     const onOpenLockpick = (e: Event) => {
       const chest = (e as CustomEvent<WorldInteractable>).detail;
       if (chest) setActiveChest(chest);
+    };
+    const onOpenGathering = (e: Event) => {
+      const detail = (e as CustomEvent<{ session: GatheringSession; node: WorldInteractable }>).detail;
+      if (detail?.session && detail?.node) {
+        setGatheringSession(detail);
+      }
     };
     const onOpenGift = (e: Event) => {
       const npc = (e as CustomEvent<NpcDef>).detail;
@@ -392,7 +420,6 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
     const onOpenPanel = (e: Event) => {
       const detail = (e as CustomEvent<{ panel: ReactOverlay; context?: ModalOpenContext }>).detail;
       if (detail?.panel) {
-        setFeatureDrawerOpen(false);
         openOverlay(detail.panel, detail.context ?? {});
       }
     };
@@ -400,6 +427,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
       setEndingState(null);
       setActiveStory(null);
       setActiveVideo(null);
+      setGatheringSession(null);
       setOverlay('none');
       setScreen('title');
     };
@@ -407,6 +435,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
     window.addEventListener('wuxia-play-story', onPlayStory);
     window.addEventListener('wuxia-open-sleep', onOpenSleep);
     window.addEventListener('wuxia-open-lockpick', onOpenLockpick);
+    window.addEventListener('wuxia-open-gathering', onOpenGathering);
     window.addEventListener('wuxia-open-gift', onOpenGift);
     window.addEventListener('wuxia-open-ending', onOpenEnding);
     window.addEventListener('wuxia-open-steal', onOpenSteal);
@@ -418,6 +447,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
       window.removeEventListener('wuxia-play-story', onPlayStory);
       window.removeEventListener('wuxia-open-sleep', onOpenSleep);
       window.removeEventListener('wuxia-open-lockpick', onOpenLockpick);
+      window.removeEventListener('wuxia-open-gathering', onOpenGathering);
       window.removeEventListener('wuxia-open-gift', onOpenGift);
       window.removeEventListener('wuxia-open-ending', onOpenEnding);
       window.removeEventListener('wuxia-open-steal', onOpenSteal);
@@ -450,11 +480,9 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
       if (k === 'escape') openOverlay('none');
       else if (k === 'k') openOverlay(overlay === 'kungfu' ? 'none' : 'kungfu');
       else if (k === 'v') openOverlay(overlay === 'meridian' ? 'none' : 'meridian');
-      else if (k === 't') openOverlay(overlay === 'shop' ? 'none' : 'shop');
       else if (k === 'j') openOverlay(overlay === 'journal' ? 'none' : 'journal');
-      else if (k === 'o') openOverlay(overlay === 'save' ? 'none' : 'save');
+      else if (k === 'o') openOverlay(overlay === 'save' ? 'none' : 'save', { saveTab: 'save' });
       else if (k === 'n') openOverlay(overlay === 'life' ? 'none' : 'life');
-      else if (k === 'h') openOverlay(overlay === 'fief' ? 'none' : 'fief');
     };
     const switchPanel = (e: Event) => setOverlay((e as CustomEvent<ReactOverlay>).detail);
     window.addEventListener('game-panel', switchPanel);
@@ -610,10 +638,8 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
   const isAdmin = bridge.isAdmin();
   const fiefUnlocked = bridge.isFiefUnlocked();
   const currentMapId = bridge.getCurrentMapId();
-  const mapEvents = bridge.storyEngine.getProgressiveMapEvents(currentMapId).filter((e) => !e.done);
-  const nextMapEvent = mapEvents[0] ?? null;
   const videos: VideoCutsceneDef[] = bridge.catalogs.videoManifest?.videos ?? [];
-  const inCinematic = activeStory !== null || activeVideo !== null;
+  const inCinematic = activeStory !== null || activeVideo !== null || endingState !== null;
 
   return (
     <>
@@ -622,182 +648,48 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
         style={{ background: timeInfo.ambientColor, opacity: timeInfo.ambientAlpha }}
       />
 
-      {!inCinematic && (
-        <>
-          {/* Unified Zero-Overlap Left HUD Stack: Authentic Quest Tracker + Stealth + Admin */}
-          <div className="hud-left-stack">
-            <div className="orig-quest-tracker">
-              <button
-                type="button"
-                className="oqt-item"
-                onClick={() => openOverlay('journal')}
-                title="Nhấn để mở Ký sự & Tiến độ Cốt truyện (J)"
-              >
-                <span className="oqt-title">
-                  <span className="oqt-diamond">❖</span>
-                  <span>{primaryGoal.title}</span>
-                </span>
-                <span className="oqt-desc">{primaryGoal.hint.slice(0, 74)}{primaryGoal.hint.length > 74 ? '…' : ''}</span>
-              </button>
-
-              {nextMapEvent && nextMapEvent.id !== primaryGoal.storyId && overlay === 'none' && (
-                <button
-                  type="button"
-                  className="oqt-event-btn"
-                  onClick={() => bridge.onPlayStoryGraph(nextMapEvent.id)}
-                  title={nextMapEvent.title}
-                >
-                  ★ Sự kiện tại cảnh: {nextMapEvent.title.slice(0, 28)}
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              className={`stealth-hud-btn ${bridge.isStealth() ? 'active' : ''}`}
-              onClick={() => {
-                bridge.onToggleStealth();
-                setTick((t) => t + 1);
-              }}
-              title="Bật/tắt chế độ Đi lặng lẽ (Tiềm hành — phím Q) để hiện tầm nhìn NPC và móc túi/điểm huyệt/đột kích"
-            >
-              <span>{bridge.isStealth() ? '👁 Đang Đi lặng lẽ [Q]' : '🕶 Đi lặng lẽ [Q]'}</span>
-            </button>
-
-            {isAdmin && (
-              <div className="admin-hud-wrap">
-                <button
-                  type="button"
-                  className="admin-hud-pill"
-                  onClick={() => setAdminDrawerOpen((v) => !v)}
-                >
-                  👑 ADMIN · Khoi nguyen {adminDrawerOpen ? '▾' : '▸'}
-                </button>
-                {adminDrawerOpen && (
-                  <div className="admin-hud-drawer">
-                    <button type="button" className="btn btn-sm" onClick={() => bridge.onAdminAction('all_maps')}>🗺 Mở 449 Map</button>
-                    <button type="button" className="btn btn-sm" onClick={() => bridge.onAdminAction('all_kungfu')}>⚔ Học 614 Võ Công</button>
-                    <button type="button" className="btn btn-sm" onClick={() => bridge.onAdminAction('all_meridians')}>✦ Thông 84 Huyệt</button>
-                    <button type="button" className="btn btn-sm" onClick={() => bridge.onAdminAction('unlock_fief')}>🏡 Mở Gia Viên</button>
-                    <button type="button" className="btn btn-sm" onClick={() => bridge.onAdminAction('add_silver')}>💰 +50.000 Bạc</button>
-                    <button type="button" className="btn btn-sm" onClick={() => bridge.onAdminAction('goto_village')}>🏘 Về Vô Danh Thôn</button>
-                    <button type="button" className="btn btn-sm btn-accent" onClick={() => { setAdminDrawerOpen(false); openOverlay('journal'); }}>📜 Kho {(bridge.storyEngine.index?.totalMasterStories ?? 2113).toLocaleString('vi')} Tuyến & {videos.length} Video</button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="hud-features-wrap">
-              <button
-                type="button"
-                className={`hud-features-toggle ${featureDrawerOpen ? 'active' : ''}`}
-                onClick={() => setFeatureDrawerOpen((v) => !v)}
-                title="Mở bảng tiện ích giang hồ (Thời báo, Môn phái, Kết duyên, Thú cưng, Thông Thiên Tháp, Sáng chế...)"
-              >
-                <span>🏮 Giang Hồ {featureDrawerOpen ? '▾' : '▸'}</span>
-              </button>
-              <button
-                type="button"
-                className={`hud-features-toggle ${bridge.isMeditating() ? 'active' : ''}`}
-                onClick={() => {
-                  bridge.onToggleMeditate();
-                  setTick((t) => t + 1);
-                }}
-                title="Tọa Thiền / Điều Tức hồi Sinh lực, Nội lực, Thể lực (Phím Z)"
-              >
-                <span>{bridge.isMeditating() ? '🧘 Đang Tọa Thiền [Z]' : '🧘 Tọa Thiền [Z]'}</span>
-              </button>
-              {featureDrawerOpen && (
-                <div className="hud-features-drawer">
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('news'); }}>📰 Thời Báo</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('faction', { factionTab: 'faction' }); }}>⛩ Môn Phái</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('bonds', { bondTab: 'bonds' }); }}>💞 Kết Duyên</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('pets'); }}>🐾 Thú Cưng</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('bounty_board'); }}>📜 Nha Môn</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('pagoda'); }}>🗼 Thông Thiên Tháp</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('custom_kungfu'); }}>✨ Sáng Chế</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('auction'); }}>🏛 Đấu Giá</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('gambling'); }}>🎲 Sòng Bạc</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('riddle'); }}>🏮 Đố Vui</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('competition'); }}>🏆 Lôi Đài</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); openOverlay('tutorial'); }}>📘 Cẩm Nang</button>
-                  <button type="button" className="btn btn-sm" onClick={() => { setFeatureDrawerOpen(false); setShowJoystick((v) => !v); }}>🎮 {showJoystick ? 'Ẩn Tay Cầm' : 'Bật Tay Cầm'}</button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="state-strip">
-            {[
-              ['Stamina', 'Thể lực', bridge.heroProfile.stamina, bridge.heroProfile.maxStamina],
-              ['Mod', 'Tâm tình', bridge.heroProfile.mood, bridge.heroProfile.maxMood],
-              ['State_Rep', 'Danh vọng', bridge.heroProfile.fame, 0],
-              ['Coin', 'Bạc', bridge.getSilver(), 0],
-            ].map(([icon, label, value, max]) => (
-              <div key={icon} className="state-item" title={String(label)}>
-                <img src={`./assets/ui/${icon}.png`} alt="" />
-                <div>
-                  <span>{label}</span> <b>{value}</b>
-                  {Number(max) > 0 && (
-                    <div className="state-track">
-                      <i style={{ width: `${Math.min(100, (Number(value) * 100) / Number(max))}%` }} />
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="time-dial" title={timeInfo.label}>
-            <div className="time-wheel" style={{ transform: `rotate(${(6 - timeInfo.hour) * 30}deg)` }}>
-              <img src="./assets/ui/TimePanel_Sun.png" className="sun" alt="" />
-              <img src="./assets/ui/TimePanel_Moon.png" className="moon" alt="" />
-            </div>
-            <img src="./assets/ui/TimePanel_Overlay.png" className="dial-overlay" alt="" />
-            {SHICHEN_NAMES.map((name, i) => {
-              const a = ((i - timeInfo.hour) * Math.PI) / 6;
-              return (
-                <small
-                  key={name}
-                  style={{
-                    left: `${50 + 34 * Math.sin(a)}%`,
-                    top: `${50 - 34 * Math.cos(a)}%`,
-                    transform: `translate(-50%, -50%) rotate(${a}rad)`,
-                  }}
-                >
-                  {name}
-                </small>
-              );
-            })}
-            <b>{timeInfo.name}</b>
-            <span>Ngày {timeInfo.day}</span>
-          </div>
-
-          <div className="right-icons skill-icons">
-            <button title="Võ công (K)" onClick={() => openOverlay('kungfu')}>
-              <img src="./assets/ui/icon_wuxue.png" alt="" />
-              <span>Võ công</span>
-            </button>
-            <button title="Kinh mạch & Võ đạo (V)" onClick={() => openOverlay('meridian')}>
-              <img src="./assets/ui/icon_wudao.png" alt="" />
-              <span>Kinh mạch</span>
-            </button>
-          </div>
-
-          <div className="journal-tools">
-            {fiefUnlocked && (
-              <button title="Vô Danh Gia Viên & DLC (H)" onClick={() => openOverlay('fief')}>
-                <img src="./assets/ui/menu/ui_jiayuan.png" alt="Gia Viên" />
-              </button>
-            )}
-            <button title="Ký sự & Cốt truyện (J)" onClick={() => openOverlay('journal')}>
-              <img src="./assets/ui/Main_Story.png" alt="Ký sự" />
-            </button>
-            <button title="Hệ thống & Lưu / Tải (O)" onClick={() => openOverlay('save')}>
-              <img src="./assets/ui/ui_cundang.png" alt="Hệ thống" />
-            </button>
-          </div>
-        </>
+      {!inCinematic && !bridge.isBusy() && (
+        <HudOverlay
+          traits={bridge.getActiveTraitBadges()}
+          silver={bridge.getSilver()}
+          fame={bridge.heroProfile.fame}
+          questTitle={primaryGoal.title}
+          questHint={`${primaryGoal.hint.slice(0, 74)}${primaryGoal.hint.length > 74 ? '…' : ''}`}
+          timeInfo={timeInfo}
+          stance={bridge.getStance()}
+          promptTarget={bridge.getHudPromptTarget()}
+          isAdmin={isAdmin}
+          showJoystick={showJoystick}
+          storyCount={bridge.storyEngine.index?.totalMasterStories ?? 2113}
+          videoCount={videos.length}
+          onStanceChange={(st) => {
+            bridge.onStanceChange(st);
+            setTick((t) => t + 1);
+          }}
+          onInteractNearest={() => bridge.onInteractNearest()}
+          onOpenCharacterPanel={(tab) => bridge.openCharacterPanel(tab)}
+          onOpenMeridian={() => openOverlay('meridian')}
+          onOpenKungfu={() => openOverlay('kungfu')}
+          onOpenPets={() => openOverlay('pets')}
+          onOpenSaveModal={(tab) => openOverlay('save', { saveTab: tab })}
+          onOpenMetaPanel={(panel) => {
+            if (panel === 'relations') bridge.openRelationsPanel();
+            else if (panel === 'worldmap') bridge.openWorldMap();
+            else if (panel === 'handbook') openOverlay('handbook');
+            else if (panel === 'tutorial') openOverlay('tutorial');
+            else if (panel === 'journal') openOverlay('journal');
+            else if (panel === 'news') openOverlay('news');
+          }}
+          onToggleJoystick={() => setShowJoystick((v) => !v)}
+          onReturnToTitle={() => {
+            bridge.onReturnToTitle();
+            setScreen('title');
+          }}
+          onAdminAction={(act) => {
+            bridge.onAdminAction(act);
+            setTick((t) => t + 1);
+          }}
+        />
       )}
 
       {(overlay === 'handbook' || overlay === 'appearance' || overlay === 'achievements') && (
@@ -986,18 +878,10 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           isQuestReady={bridge.isQuestReady}
           isQuestClaimed={bridge.isQuestClaimed}
           getItemName={(id) => bridge.resolveItem(id)?.name}
-          locate={(id) => bridge.calendar.directory(Math.floor(timeInfo.hour * 8)).find((n) => n.id === id)?.mapId}
           onClaimQuest={(id) => {
             bridge.onClaimQuest(id);
             setTick((t) => t + 1);
           }}
-          onCompleteBounty={(b) => {
-            bridge.onCompleteBounty(b);
-            setTick((t) => t + 1);
-          }}
-          onTravel={(id) => bridge.onTravel(id)}
-          onStartBattle={(enc) => bridge.onStartBattle(enc)}
-          onPlayStoryGraph={(stId) => bridge.onPlayStoryGraph(stId)}
           onPlayVideo={(vid) => setActiveVideo(vid)}
           onClose={() => openOverlay('none')}
         />
@@ -1005,14 +889,13 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
 
       {overlay === 'save' && (
         <SaveModal
+          initialTab={modalCtx.saveTab ?? 'save'}
           muted={bridge.getMuted()}
           bgmVolume={bridge.getBgmVolume()}
           sfxVolume={bridge.getSfxVolume()}
           thumbnails={bridge.catalogs.colorMinimaps}
-          fiefUnlocked={fiefUnlocked}
           onOpenAchievements={() => openOverlay('achievements')}
           onOpenHandbook={() => openOverlay('handbook')}
-          onOpenFief={() => openOverlay('fief')}
           onOpenCloudSave={() => openOverlay('cloud_save')}
           onOpenMods={() => openOverlay('mods')}
           onOpenTutorial={() => openOverlay('tutorial')}
@@ -1086,6 +969,19 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
             setTick((t) => t + 1);
           }}
           onClose={() => setActiveChest(null)}
+        />
+      )}
+
+      {gatheringSession && (
+        <GatheringModal
+          session={gatheringSession.session}
+          skillLevel={bridge.lifeSkills.getLevel(gatheringSession.session.requiredSkillId)}
+          stamina={bridge.heroProfile.stamina}
+          onComplete={(res) => {
+            bridge.onCompleteGathering(gatheringSession.node, res);
+            setTick((t) => t + 1);
+          }}
+          onClose={() => setGatheringSession(null)}
         />
       )}
 
@@ -1173,7 +1069,12 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           grantItem={bridge.onGrantItem}
           onNews={bridge.addDynamicNews}
           manager={bridge.auctionManager}
-          onClose={() => openOverlay('none')}
+          onClose={() => {
+            const cb = modalCtx.onStoryAuctionDone;
+            const wonAny = (bridge.auctionManager.getSession()?.wonItems.length ?? 0) > 0;
+            openOverlay('none');
+            cb?.(wonAny ? 'win' : 'uiOut');
+          }}
         />
       )}
 
@@ -1184,11 +1085,21 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           stealLevel={bridge.lifeSkills.getLevel('ls_steal')}
           agility={bridge.heroProfile.attrs.agility}
           addSilver={(delta) => {
+            if (delta > 0) storyGamblingWonRef.current = 'player';
+            else if (delta < 0) storyGamblingWonRef.current = 'banker';
             bridge.onAddSilver(delta);
             setTick((t) => t + 1);
           }}
-          onCheatCaught={bridge.onGamblingCheatCaught}
-          onClose={() => openOverlay('none')}
+          onCheatCaught={(bankerName) => {
+            storyGamblingWonRef.current = 'banker';
+            bridge.onGamblingCheatCaught(bankerName);
+          }}
+          onClose={() => {
+            const cb = modalCtx.onStorySicBoDone;
+            const winner = storyGamblingWonRef.current;
+            openOverlay('none');
+            cb?.(winner);
+          }}
         />
       )}
 
@@ -1196,11 +1107,20 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
         <RiddleModal
           group={modalCtx.riddleGroup}
           npcId={modalCtx.riddleNpcId}
+          count={modalCtx.riddleCount}
+          onComplete={(summary) => {
+            storyRiddleWonRef.current = summary.correct >= Math.max(1, Math.ceil(summary.total / 2));
+          }}
           onGrantRewards={(sil, rep) => {
             bridge.onRiddleRewards(sil, rep);
             setTick((t) => t + 1);
           }}
-          onClose={() => openOverlay('none')}
+          onClose={() => {
+            const cb = modalCtx.onStoryRiddlesDone;
+            const won = storyRiddleWonRef.current ?? false;
+            openOverlay('none');
+            cb?.(won);
+          }}
         />
       )}
 
@@ -1214,7 +1134,10 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
             bridge.onMiningYield(id, qty, xp);
             setTick((t) => t + 1);
           }}
-          onClose={() => openOverlay('none')}
+          onClose={() => {
+            bridge.onMiningClosed?.();
+            openOverlay('none');
+          }}
         />
       )}
 
@@ -1235,7 +1158,13 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           }}
           uiBonds={bridge.uiBonds}
           swornManager={bridge.swornManager}
-          onClose={() => openOverlay('none')}
+          onClose={() => {
+            const onBonds = modalCtx.onStoryBondsDone;
+            const onRestore = modalCtx.onStoryRestoreDone;
+            openOverlay('none');
+            onBonds?.(true);
+            onRestore?.(true);
+          }}
         />
       )}
 
@@ -1320,10 +1249,6 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           onTurnedIn={(t, res) => {
             bridge.onBountyTurnedIn(t, res);
             setTick((v) => v + 1);
-          }}
-          onTravelToTarget={(mapId) => {
-            openOverlay('none');
-            bridge.onTravel(mapId);
           }}
           onClose={() => openOverlay('none')}
         />

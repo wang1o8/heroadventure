@@ -18,6 +18,7 @@ export interface BountyBoardModalProps {
   quarter: number;
   onAccepted?: (task: BountyTaskRecord) => void;
   onTurnedIn?: (task: BountyTaskRecord, result: BountyTurnInResult) => void;
+  /** @deprecated Unused; kept optional until GameShell call site cleanup */
   onTravelToTarget?: (mapId: string) => void;
   onClose: () => void;
 }
@@ -31,12 +32,9 @@ export function BountyBoardModal({
   quarter,
   onAccepted,
   onTurnedIn,
-  onTravelToTarget,
   onClose,
 }: BountyBoardModalProps) {
-  const [cityMapId, setCityMapId] = useState<string>(
-    BOUNTY_CITIES.some((c) => c.cityMapId === initialCityMapId) ? initialCityMapId : '20100',
-  );
+  const cityMapId = BOUNTY_CITIES.some((c) => c.cityMapId === initialCityMapId) ? initialCityMapId : '20100';
   const [notice, setNotice] = useState<string | null>(null);
   const [, setTick] = useState(0);
 
@@ -95,18 +93,6 @@ export function BountyBoardModal({
             <span className="pill">📜 Đang nhận: {activeTasks.length}/{MAX_BOARD_TASK_NUM}</span>
             <button className="btn btn-icon" onClick={onClose} aria-label="Đóng">×</button>
           </div>
-        </div>
-
-        <div className="rel-tools">
-          {BOUNTY_CITIES.map((c) => (
-            <button
-              key={c.cityMapId}
-              className={`btn ${cityMapId === c.cityMapId ? 'active' : ''}`}
-              onClick={() => { setCityMapId(c.cityMapId); setNotice(null); }}
-            >
-              🏛 {c.yamenName} ({bountyManager.getCityTasks(c.cityMapId).length})
-            </button>
-          ))}
         </div>
 
         {notice && (
@@ -175,7 +161,7 @@ export function BountyBoardModal({
                       <div className="favor-bar" style={{ marginBottom: 6 }}>
                         <div className="favor-fill" style={{ width: `${Math.min(100, (act.progress / act.target) * 100)}%`, background: ready ? '#72cf8d' : '#e0b861' }} />
                       </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                         {ready ? (
                           <button
                             className="btn btn-sm btn-accent"
@@ -186,14 +172,10 @@ export function BountyBoardModal({
                           </button>
                         ) : (
                           act.targetMapId &&
-                          def.taskType !== 'deliver' &&
-                          onTravelToTarget && (
-                            <button
-                              className="btn btn-sm"
-                              onClick={() => { onClose(); onTravelToTarget(act.targetMapId!); }}
-                            >
-                              → Tới Map {act.targetMapId}
-                            </button>
+                          def.taskType !== 'deliver' && (
+                            <span className="r-muted" style={{ fontSize: 12 }}>
+                              📍 Đi đến Map {act.targetMapId} để truy kích
+                            </span>
                           )
                         )}
                         <button

@@ -81,9 +81,113 @@ export class CombatEngine {
   minSelect = 1;
   maxMembers = 6;
   swornAllyIds: string[] = [];
+  terrainBlockedCells = new Set<string>();
   private pendingAmbush = false;
 
   onConsumeItem?: (itemId: string, qty: number) => void;
+
+  setTerrainBlockedCells(blockedCells: Set<string>): void {
+    this.terrainBlockedCells = new Set(blockedCells);
+    this.relocateEntitiesOutOfTerrainBlockedCells();
+  }
+
+  isTerrainBlocked(gx: number, gy: number): boolean {
+    if (gx < 0 || gx >= GRID_COLS || gy < 0 || gy >= GRID_ROWS) return true;
+    return this.terrainBlockedCells.has(`${gx},${gy}`);
+  }
+
+  private relocateEntitiesOutOfTerrainBlockedCells(): void {
+    if (this.terrainBlockedCells.size === 0) return;
+
+    // 1. Keep only non-terrain-blocked formation slots
+    this.formationSlots = this.formationSlots.filter(([sx, sy]) => !this.isTerrainBlocked(sx, sy));
+    if (this.formationSlots.length === 0) {
+      const openSlots: Array<[number, number]> = [];
+      for (let x = 0; x < GRID_COLS; x++) {
+        for (let y = 0; y < GRID_ROWS; y++) {
+          if (!this.isTerrainBlocked(x, y)) openSlots.push([x, y]);
+        }
+      }
+      openSlots.sort((a, b) => a[0] - b[0] || Math.abs(a[1] - 2) - Math.abs(b[1] - 2));
+      this.formationSlots = openSlots.slice(0, 6);
+    }
+
+    // 2. Relocate any alive unit standing on a terrain-blocked cell (or colliding with another unit)
+    const occupiedUnits = new Set<string>();
+    const needUnitMove: CombatUnit[] = [];
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      const key = `${u.gx},${u.gy}`;
+      if (!this.isTerrainBlocked(u.gx, u.gy) && !occupiedUnits.has(key)) {
+        occupiedUnits.add(key);
+      } else {
+        needUnitMove.push(u);
+      }
+    }
+
+    for (const u of needUnitMove) {
+      const candidates: Array<[number, number]> = [];
+      for (let x = 0; x < GRID_COLS; x++) {
+        for (let y = 0; y < GRID_ROWS; y++) {
+          const key = `${x},${y}`;
+          if (!this.isTerrainBlocked(x, y) && !occupiedUnits.has(key)) {
+            candidates.push([x, y]);
+          }
+        }
+      }
+      candidates.sort((a, b) => {
+        const obsA = this.getObstacleAt(a[0], a[1]) ? 100 : 0;
+        const obsB = this.getObstacleAt(b[0], b[1]) ? 100 : 0;
+        if (obsA !== obsB) return obsA - obsB;
+        const distDiff = manhattan(u.gx, u.gy, a[0], a[1]) - manhattan(u.gx, u.gy, b[0], b[1]);
+        if (distDiff !== 0) return distDiff;
+        return u.team === 'player' ? a[0] - b[0] : b[0] - a[0];
+      });
+      if (candidates.length > 0) {
+        u.gx = candidates[0][0];
+        u.gy = candidates[0][1];
+        occupiedUnits.add(`${u.gx},${u.gy}`);
+      }
+    }
+
+    // 3. Relocate obstacles out of terrain-blocked cells or unit-occupied cells
+    const occupiedObs = new Set<string>();
+    const needObsMove: CombatObstacle[] = [];
+    for (const o of this.obstacles) {
+      if (o.destroyed || o.hp <= 0) continue;
+      const key = `${o.gx},${o.gy}`;
+      if (!this.isTerrainBlocked(o.gx, o.gy) && !occupiedUnits.has(key) && !occupiedObs.has(key)) {
+        occupiedObs.add(key);
+      } else {
+        needObsMove.push(o);
+      }
+    }
+
+    for (const o of needObsMove) {
+      const candidates: Array<[number, number]> = [];
+      for (let x = 0; x < GRID_COLS; x++) {
+        for (let y = 0; y < GRID_ROWS; y++) {
+          const key = `${x},${y}`;
+          if (!this.isTerrainBlocked(x, y) && !occupiedUnits.has(key) && !occupiedObs.has(key)) {
+            candidates.push([x, y]);
+          }
+        }
+      }
+      candidates.sort(
+        (a, b) => manhattan(o.gx, o.gy, a[0], a[1]) - manhattan(o.gx, o.gy, b[0], b[1]),
+      );
+      if (candidates.length > 0) {
+        o.gx = candidates[0][0];
+        o.gy = candidates[0][1];
+        occupiedObs.add(`${o.gx},${o.gy}`);
+      } else {
+        o.destroyed = true;
+        o.hp = 0;
+      }
+    }
+
+    this.recomputeAuras();
+  }
 
   start(
     encounter: EncounterDef,
@@ -202,9 +306,8 @@ export class CombatEngine {
     }));
 
     this.units = [hero, ...allyUnits, ...enemies];
-    this.recomputeAuras();
-    this.advanceAtbToNextActor();
-    this.prepareTurn();
+    this.relocateEntitiesOutOfTerrainBlockedCells();
+    this.advanceToNextLivingTurn();
   }
 
   /**
@@ -381,6 +484,7 @@ export class CombatEngine {
     }));
 
     this.units = [...playerUnits, ...npcAllies, ...enemies];
+    this.relocateEntitiesOutOfTerrainBlockedCells();
     this.recomputeAuras();
   }
 
@@ -404,6 +508,7 @@ export class CombatEngine {
 
   moveFormationUnit(unitId: string, gx: number, gy: number): boolean {
     if (this.phase !== 'formation') return false;
+    if (this.isTerrainBlocked(gx, gy)) return false;
     const validSlot = this.formationSlots.some(([sx, sy]) => sx === gx && sy === gy);
     if (!validSlot) return false;
     const unit = this.units.find((u) => u.id === unitId && u.team === 'player' && !u.isAllyNpc);
@@ -445,9 +550,27 @@ export class CombatEngine {
       }
     }
 
-    this.recomputeAuras();
-    this.advanceAtbToNextActor();
-    this.prepareTurn();
+    this.advanceToNextLivingTurn();
+  }
+
+  private advanceToNextLivingTurn(): DamageEvent[] {
+    const allEvents: DamageEvent[] = [];
+    const maxSteps = Math.max(1, this.units.length + 2);
+    for (let step = 0; step < maxSteps; step++) {
+      if (this.outcome !== 'ongoing' || this.phase !== 'battle') break;
+      this.recomputeAuras();
+      this.advanceAtbToNextActor();
+      if (!this.activeUnit) {
+        this.checkOutcome();
+        break;
+      }
+      const events = this.prepareTurn();
+      allEvents.push(...events);
+      if (this.outcome !== 'ongoing' || this.phase !== 'battle' || this.activeUnit) {
+        break;
+      }
+    }
+    return allEvents;
   }
 
   get activeUnit(): CombatUnit | null {
@@ -479,7 +602,7 @@ export class CombatEngine {
       def: Math.max(0, Math.round(u.def * defMult)),
       spd: Math.max(4, Math.round(u.spd * spdMult)),
       critBonus: normPct(critBuff) + mod.critPct - (blind ? 0.08 : 0),
-      dodgeChance: Math.max(0, Math.min(0.65, u.dodgeChance + mod.dodgePct - (frozen ? 0.08 : 0))),
+      dodgeChance: Math.max(0, Math.min(Math.max(0.65, u.dodgeChance), u.dodgeChance + mod.dodgePct - (frozen ? 0.08 : 0))),
     };
   }
 
@@ -591,7 +714,7 @@ export class CombatEngine {
   }
 
   isCellBlocked(gx: number, gy: number): boolean {
-    if (gx < 0 || gx >= GRID_COLS || gy < 0 || gy >= GRID_ROWS) return true;
+    if (this.isTerrainBlocked(gx, gy)) return true;
     if (this.getUnitAt(gx, gy)) return true;
     const obs = this.getObstacleAt(gx, gy);
     return Boolean(obs && obs.blocksMove);
@@ -618,8 +741,8 @@ export class CombatEngine {
     return cells;
   }
 
-  getSkillTargetCells(unit: CombatUnit, skill: SkillDef): Array<[number, number]> {
-    if (this.hasActed || this.phase !== 'battle') return [];
+  getSkillTargetCells(unit: CombatUnit, skill?: SkillDef | null): Array<[number, number]> {
+    if (!skill || this.hasActed || this.phase !== 'battle') return [];
     if (skill.type === 'buff' || skill.type === 'heal') {
       return [[unit.gx, unit.gy]];
     }
@@ -1468,9 +1591,7 @@ export class CombatEngine {
       const auraAtb = cur.auraModifiers?.atbPerTurn ?? 0;
       cur.atb = Math.max(0, (this.hasMoved ? 0 : 200) + auraAtb);
     }
-    this.recomputeAuras();
-    this.advanceAtbToNextActor();
-    return this.prepareTurn();
+    return this.advanceToNextLivingTurn();
   }
 
   runEnemyAI(enemy: CombatUnit): {
@@ -1547,9 +1668,11 @@ export class CombatEngine {
     if (!anyHero) {
       this.outcome = 'defeat';
       this.phase = 'ended';
+      this.activeUnitId = null;
     } else if (!anyEnemy) {
       this.outcome = 'victory';
       this.phase = 'ended';
+      this.activeUnitId = null;
     }
   }
 

@@ -103,7 +103,7 @@ export class DialogueUI {
         : this.callbacks.isMerchant?.(npc)
           ? 'Thương Nhân'
           : npc.title;
-    this.titleEl.textContent = `${roleTag} · ${npc.faction}`;
+    this.titleEl.textContent = npc.faction ? `${roleTag} · ${npc.faction}` : roleTag;
     this.updateFavorBar(npc);
     this.ensureActionBar(npc);
     this.backdrop.hidden = false;

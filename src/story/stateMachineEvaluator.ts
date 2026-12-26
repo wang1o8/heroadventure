@@ -132,6 +132,7 @@ export type StoryNodeType =
 export interface StoryNode {
   t: StoryNodeType;
   nx?: string | null;
+  nexts?: string[];
   conds?: StoryCondition[];
   doResult?: number;
   // scen & choice
@@ -232,6 +233,12 @@ export interface StoryFightRequest {
   winNodeId: string | null;
   loseNodeId: string | null;
   escapeNodeId?: string | null;
+  condWins?: Array<string | null>;
+  condLoses?: Array<string | null>;
+  winHidden?: string | null;
+  loseHidden?: string | null;
+  win1?: string | null;
+  win2?: string | null;
   npcUid?: number;
   factionId?: string;
   noRetreat?: boolean;
@@ -247,12 +254,15 @@ export interface StoryEvaluationContext {
   timedOutStories?: ReadonlySet<string>;
   currentMapId?: string;
   currentWorldMapId?: string;
+  onWorldMap?: boolean;
+  worldMapArea?: string;
   heroPos?: { a: number; b: number };
   day?: number;
   quarter?: number; // 0..95 (12 shichen * 8 ke)
   gender?: number; // 0=male, 1=female
   level?: number;
   fame?: number;
+  fameLevel?: number;
   silver?: number;
   hp?: number;
   maxHp?: number;
@@ -273,7 +283,7 @@ export interface StoryEvaluationContext {
   activeTraits?: ReadonlySet<string>;
   joinedFaction?: string | null;
   eliminatedFactions?: ReadonlySet<string>;
-  lastBattleResult?: number; // 1=win, 0=lose
+  lastBattleResult?: number | null; // Unity BattleFinishResult: 0=Win, 1=Lose, 2=ForceOver, 3=Retreat
   talkingNpcUid?: number | null;
   isDlcMaskEnabled?: (mask: number) => boolean;
   isWorldMapCityVisible?: (mapId: string) => boolean;
@@ -282,6 +292,8 @@ export interface StoryEvaluationContext {
   getNpcAffection?: (npcUid: number) => number;
   getNpcMet?: (npcUid: number) => boolean;
   getNpcAtFief?: (npcUid: number) => boolean;
+  getNpcHasBuff?: (npcUid: number, buffId: string) => boolean;
+  getNpcFaction?: (npcUid: number) => string | null | undefined;
   getNpcBagItemCount?: (npcUid: number, itemId: string) => number;
   getNpcMoney?: (npcUid: number) => number;
   getFactionFame?: (factionId: string) => number;
@@ -350,18 +362,22 @@ export interface StoryExecutionCallbacks {
   onEnding?: (endingId: string) => void;
 }
 
+/**
+ * Exact Unity CompareType enum:
+ * 0 = more (>), 1 = more_or_equal (>=), 2 = less (<), 3 = less_or_equal (<=), 4 = equal (===)
+ */
 export function compareValue(actual: number, cmp: number, target: number): boolean {
   switch (cmp) {
     case 0:
-      return actual === target;
-    case 1:
-      return actual !== target;
-    case 2:
       return actual > target;
-    case 3:
+    case 1:
       return actual >= target;
-    case 4:
+    case 2:
       return actual < target;
+    case 3:
+      return actual <= target;
+    case 4:
+      return actual === target;
     case 5:
       return actual <= target;
     default:
@@ -369,18 +385,18 @@ export function compareValue(actual: number, cmp: number, target: number): boole
   }
 }
 
-function cmpSymbol(cmp = 3): string {
+function cmpSymbol(cmp = 1): string {
   switch (cmp) {
     case 0:
-      return '=';
-    case 1:
-      return '≠';
-    case 2:
       return '>';
-    case 3:
+    case 1:
       return '≥';
-    case 4:
+    case 2:
       return '<';
+    case 3:
+      return '≤';
+    case 4:
+      return '=';
     case 5:
       return '≤';
     default:
@@ -388,13 +404,220 @@ function cmpSymbol(cmp = 3): string {
   }
 }
 
-function checkAreaString(areaStr: string | undefined, mapId: string | undefined, heroPos?: { a: number; b: number }): boolean {
+const FACTION_ID_TO_NAME: Record<string, string> = {
+  '100': 'Bầy nga',
+  '110': 'Bầy gà',
+  '1000': 'Vô Danh Thôn Nhỏ',
+  '1010': 'Thanh Phong Trại',
+  '1020': 'Mê Tung Lâm',
+  '1030': 'Dã Lang Cốc',
+  '1040': 'Thuận Đạt Tiêu Cục',
+  '1050': 'Cô Tô Di Chỉ',
+  '1070': 'Thúc Vân Trại',
+  '1100': 'Bình An tiêu cục',
+  '1200': 'Hổ Uy tiêu cục',
+  '1300': 'Đấu Kỹ Tràng',
+  '1400': 'Tạng Nhai',
+  '1500': 'Sở Tương Đinh gia',
+  '1600': 'Quỳnh Hoa Cốc',
+  '1700': 'Mã Vương Động',
+  '1800': 'Thúy Bình Sơn',
+  '1900': 'Sóc Phương cổ tích',
+  '2000': 'Võ Đế Lăng',
+  '2100': 'Mang Sơn Huyệt',
+  '2200': 'Đoạn Hồn Lâm',
+  '2300': 'Trường Sinh Trủng',
+  '2400': 'Trường An Khách Sạn',
+  '2930': 'Lăng Tuyết Trang',
+  '2950': 'Cướp biển doanh địa',
+  '2960': 'Vạn Trúc Khê',
+  '2970': 'Càng Man doanh địa',
+  '2980': 'Kỷ phủ',
+  '2990': 'Bạch Mưu Trạch',
+  '3000': 'Hoàng Thành Ti',
+  '3100': 'Nho Thánh Quán',
+  '3200': 'Đạo Huyền Tông',
+  '3300': 'Thích Pháp Tự',
+  '3400': 'Cửu Lưu Môn',
+  '3500': 'Diệu Âm Phường',
+  '3600': 'Tỳ Phù Thành',
+  '3700': 'Thánh Hỏa Tông',
+  '3800': 'Tàng Kiếm Sơn Trang',
+  '3900': 'Cửu Lê bộ lạc',
+  '4000': 'Cửu Giang Thủy Trại',
+  '4100': 'Lâm Lang Quán',
+  '4200': 'Diệp Gia Quân',
+  '4300': 'Sài Vương Các',
+  '4400': 'Bản Thảo Môn',
+  '4600': 'Vạn Thú Sơn Trang',
+  '4700': 'Vạn An Tiêu Cục',
+  '4800': 'Dạ Ma Phường',
+  '5100': 'Lãnh Bì Bang',
+  '5200': 'Thiết Phù Đồ',
+  '5300': 'Bạch Vân Quán',
+  '5400': 'Lục Hòa Tháp',
+  '5500': 'Lưu Dân Doanh',
+  '5600': 'Đại Vương Trại',
+  '5700': 'Tân Cửu Lưu Môn',
+  '5800': 'Yến Tử Ổ',
+  '6000': 'Yến Vân thiết quân',
+  '6100': 'Phong Văn Đài',
+  '6200': 'Phủ tướng quân',
+  '6300': 'Khang Vương Phủ',
+  '6400': 'Tề Vương Phủ',
+  '6500': 'Thần Bộ Môn',
+  '6600': 'Mạc Kim Môn',
+  '6700': 'Sa Môn Đảo',
+  '6800': 'Thiên Thứu Cung',
+  '6900': 'Phi Ưng Bang',
+  '7000': 'Hải Giao Bang',
+  '7100': 'Lang Gia Kiếm Các',
+  '7200': 'Huyền Y Hội',
+  '7300': 'Bảo Quốc Tự',
+  '7400': 'Châu Quang Bảo Khí Lâu',
+  '7500': 'Phồn Hoa Tự Cẩm Lâu',
+  '7600': 'Vân Lâm Tự',
+  '7700': 'Tụ Tài Phường',
+  '7800': 'Trường Nhạc Quỹ Phường',
+  '7900': 'Trấn Tây Quan',
+  '8000': 'Nguyệt Lão Từ',
+  '8100': 'Đại Lý Tự',
+  '8200': 'Vô Song Tông',
+  '8300': 'Thiên Đạo Bang',
+  '8400': 'Bảo Quốc Hội',
+  '8500': 'Phú Quý Môn',
+  '8600': 'Hoa Tùng Phái',
+  '8700': 'Bản Thảo Cư',
+  '8800': 'Ngọc Môn Quan',
+  '8900': 'Cẩm Dương Quan',
+  '9000': 'Từ Gia Truân',
+  '9100': 'Phá vỡ phong quân',
+  '9200': 'Mai Quan Dịch',
+  '9300': 'Bồng Lai Phái',
+  '20000': 'Lâm An Thành',
+  '21200': 'Lâm An Vân Lâm Tự',
+  '30000': 'Sở Tương Thành',
+  '40000': 'Đại Lương Thành',
+  '50000': 'Viêm Thành',
+  '80000': 'Hoàng Mộc Cảng',
+};
+
+const FACTION_NAME_TO_ID: Record<string, string> = (() => {
+  const m: Record<string, string> = {};
+  for (const [id, name] of Object.entries(FACTION_ID_TO_NAME)) {
+    m[name.toLowerCase()] = id;
+  }
+  // Known story graph name variants
+  m['tướng quân phủ'] = '6200';
+  m['phủ tướng quân'] = '6200';
+  m['yên vân thiết quân'] = '6000';
+  m['yến vân thiết quân'] = '6000';
+  m['cửu lê bộ lạc'] = '3900';
+  return m;
+})();
+
+function isNoFactionToken(fac: string | null | undefined): boolean {
+  if (!fac) return true;
+  const low = fac.trim().toLowerCase();
+  return !low || low === '0' || low === 'none' || low === 'none_1' || low === 'none_2' || low === 'tự do';
+}
+
+function resolveCanonicalFactionId(fac: string | null | undefined): string {
+  if (isNoFactionToken(fac)) return '';
+  const trimmed = fac!.trim();
+  if (FACTION_ID_TO_NAME[trimmed]) return trimmed;
+  return FACTION_NAME_TO_ID[trimmed.toLowerCase()] ?? trimmed.toLowerCase();
+}
+
+function formatFactionDisplayName(fac: string | null | undefined): string {
+  if (isNoFactionToken(fac)) return 'không thuộc môn phái';
+  const trimmed = fac!.trim();
+  if (FACTION_ID_TO_NAME[trimmed]) return FACTION_ID_TO_NAME[trimmed];
+  return trimmed;
+}
+
+function factionsMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+  const ca = resolveCanonicalFactionId(a);
+  const cb = resolveCanonicalFactionId(b);
+  if (!ca || !cb) return ca === cb;
+  return ca === cb;
+}
+
+function hasFactionFlagMatch(flags: ReadonlySet<string>, targetFac: string): boolean {
+  const canonId = resolveCanonicalFactionId(targetFac);
+  const canonName = FACTION_ID_TO_NAME[canonId] ?? targetFac;
+  return (
+    flags.has(`faction_${targetFac}`) ||
+    flags.has(`faction_${canonId}`) ||
+    flags.has(`Gia nhập ${canonName}`) ||
+    flags.has(`Gia nhập ${targetFac}`)
+  );
+}
+
+const PROP_ALIAS_MAP: Record<string, string> = {
+  bene: 'Nhân Đức',
+  righ: 'Nghĩa Khí',
+  pro: 'Lễ Tiết',
+  trust: 'Tín Dụng',
+  wis: 'Trí Tuệ',
+  cour: 'Dũng Khí',
+  bld: 'Sái đao',
+  fist: 'Quyền chưởng',
+  int: 'Ngộ Tính',
+  lw: 'Khinh công',
+  sw: 'Đoản binh',
+  swd: 'Ngự kiếm',
+  tox: 'Độc thuật',
+  'nhạc khí': 'Âm luật',
+  'đỡ tiền hp': 'hp',
+  'đẳng cấp': 'level',
+  'thanh danh cấp bậc': 'fame_level',
+  'đội ngũ thể lực': 'stamina',
+  'kỹ năng_hái tập_lấy quặng': 'ls_mining',
+  'kỹ năng_hái tập_đốn củi': 'ls_logging',
+  'kỹ năng_hái tập_hái thuốc': 'ls_herb',
+  'kỹ năng_hái tập_câu ngư': 'ls_fish',
+  'kỹ năng_hái tập_bắt trùng': 'ls_bug',
+  'kỹ năng_sinh giữ_tuần thú': 'ls_taming',
+  'kỹ năng_sinh giữ_biết đồ': 'ls_map',
+  'kỹ năng_sinh giữ_thăm dò': 'ls_explore',
+  'kỹ năng_sinh giữ_kinh thương': 'ls_commerce',
+  'kỹ năng_sinh giữ_khẩu tài': 'ls_eloquence',
+  'kỹ năng_thị đá_tập kích': 'ls_ambush',
+  'kỹ năng_thị đá_cơ quan': 'ls_mechanism',
+  'kỹ năng_thị đá_hạ độc': 'ls_poison',
+  'kỹ năng_thị đá_điểm huyệt': 'ls_acupoint',
+  'kỹ năng_thị đá_ngầm lấy': 'ls_steal',
+  'kỹ năng_chế tạo_binh khí': 'ls_weapon',
+  'kỹ năng_chế tạo_hộ giáp': 'ls_armor',
+  'kỹ năng_chế tạo_đồ ăn': 'ls_cooking',
+  'kỹ năng_chế tạo_đan dược': 'ls_medicine',
+  'kỹ năng_chế tạo_trang sức': 'ls_craft',
+  'kỹ năng_chế tạo_hợp thành': 'ls_craft',
+  'kỹ năng_giám định_đan dược': 'ls_medicine',
+  'kỹ năng_giám định_trang sức': 'ls_antique',
+  'kỹ năng_giám định_đồ cổ': 'ls_antique',
+  'kỹ năng_giám định_thư tịch': 'ls_book',
+  'kỹ năng_giám định_tranh chữ': 'ls_painting',
+};
+
+function normalizePropKey(prop: string): string {
+  const low = prop.trim().toLowerCase();
+  return PROP_ALIAS_MAP[low] ?? prop.trim();
+}
+
+function checkAreaString(
+  areaStr: string | undefined,
+  mapId: string | undefined,
+  heroPos?: { a: number; b: number },
+): boolean {
   if (!areaStr) return true;
   const parts = areaStr.split(',').map((s) => s.trim()).filter(Boolean);
   if (parts.length === 0) return true;
   const reqMap = parts[0];
-  if (mapId && reqMap !== '0' && reqMap !== mapId) return false;
-  if (!heroPos || parts.length < 3) return true;
+  if (reqMap !== '0' && (!mapId || mapId !== reqMap)) return false;
+  if (parts.length < 3) return true;
+  if (!heroPos) return false;
   const hx = Math.round(heroPos.a);
   const hy = Math.round(heroPos.b);
   for (let i = 1; i + 1 < parts.length; i += 2) {
@@ -405,13 +628,79 @@ function checkAreaString(areaStr: string | undefined, mapId: string | undefined,
   return false;
 }
 
+function hasHeroBuff(ctx: StoryEvaluationContext, buffId: string): boolean {
+  return Boolean(
+    ctx.activeBuffs?.has(buffId) ||
+      ctx.flags.has(`buff_${buffId}`) ||
+      ctx.flags.has(`buff_0_${buffId}`),
+  );
+}
+
+function hasNpcBuff(ctx: StoryEvaluationContext, npcUid: number, buffId: string): boolean {
+  if (ctx.getNpcHasBuff?.(npcUid, buffId)) return true;
+  return ctx.flags.has(`buff_${npcUid}_${buffId}`);
+}
+
+function resolvePropForActor(prop: string, ctx: StoryEvaluationContext, uid: number): number {
+  const norm = normalizePropKey(prop);
+  if (ctx.getPropertyValue) {
+    const rawVal = ctx.getPropertyValue(prop, uid);
+    if (rawVal !== 0 || norm === prop.trim()) {
+      return rawVal;
+    }
+    const normVal = ctx.getPropertyValue(norm, uid);
+    if (normVal !== 0) return normVal;
+  }
+  return resolveDefaultProp(norm, ctx);
+}
+
+function evalCharPropCondition(
+  c: StoryCondition,
+  ctx: StoryEvaluationContext,
+  isCurrent: boolean,
+): boolean {
+  const cmp = c.cmp ?? 1;
+  const evalActor = (uid: number): boolean => {
+    const val = resolvePropForActor(c.prop ?? '', ctx, uid);
+    if (isCurrent && c.pct && c.per !== undefined) {
+      const maxVal = resolveMaxProp(normalizePropKey(c.prop ?? ''), ctx);
+      const ratio = maxVal > 0 ? val / maxVal : 0;
+      return compareValue(ratio, cmp, c.per);
+    }
+    return compareValue(val, cmp, c.val ?? 0);
+  };
+
+  const mode = Number(c.mode ?? 0);
+  if (mode === 1) {
+    if (c.npcId && c.npcId >= 1000) return evalActor(c.npcId);
+    const party = [...(ctx.partyUids ?? [])];
+    const slotUid = party[c.npcId ?? 0];
+    return slotUid ? evalActor(slotUid) : false;
+  }
+  if (mode === 2) {
+    const members = [0, ...(ctx.partyUids ?? [])];
+    return members.every((u) => evalActor(u));
+  }
+  if (mode === 3) {
+    const members = [0, ...(ctx.partyUids ?? [])];
+    return members.some((u) => evalActor(u));
+  }
+  return evalActor(c.npcId ?? 0);
+}
+
 function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): boolean {
   switch (c.c) {
     // --- Map / Area / World (6) ---
     case 'EnterAreaCondition': {
+      if (c.mapId === -1) {
+        return Boolean(ctx.currentMapId && !ctx.onWorldMap);
+      }
+      if (ctx.onWorldMap) return false;
       const reqMap = c.mapId ? String(c.mapId) : '';
-      if (reqMap && reqMap !== '-1' && reqMap !== '0') {
-        if (ctx.currentMapId && ctx.currentMapId !== reqMap) return false;
+      if (reqMap && reqMap !== '0') {
+        if (!ctx.currentMapId || ctx.currentMapId !== reqMap) return false;
+      } else if (!ctx.currentMapId) {
+        return false;
       }
       if (!c.totalMap && c.area) {
         return checkAreaString(c.area, ctx.currentMapId, ctx.heroPos);
@@ -420,36 +709,51 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     }
     case 'WorldMapAreaCondition': {
       const reqWm = c.worldMapId ? String(c.worldMapId) : '';
-      if (reqWm && reqWm !== '0' && ctx.currentWorldMapId && ctx.currentWorldMapId !== reqWm) {
-        return false;
+      if (reqWm && reqWm !== '0') {
+        if (!ctx.currentWorldMapId || ctx.currentWorldMapId !== reqWm) return false;
       }
-      return true;
+      if (!c.totalMap && c.area) {
+        return Boolean(
+          ctx.worldMapArea === c.area ||
+            ctx.flags.has(`area_${c.area}`) ||
+            ctx.flags.has(c.area),
+        );
+      }
+      return Boolean(ctx.currentWorldMapId || reqWm === '0');
     }
     case 'WorldMapCityVisibleCondition': {
       const mid = c.mapId ? String(c.mapId) : '';
-      if (!mid) return true;
-      return ctx.isWorldMapCityVisible ? ctx.isWorldMapCityVisible(mid) : true;
+      if (!mid) return false;
+      if (ctx.isWorldMapCityVisible) return ctx.isWorldMapCityVisible(mid);
+      return ctx.flags.has(`visited_${mid}`);
     }
     case 'ClickBuildingCondition': {
-      return c.tagId ? ctx.flags.has(`clicked_${c.tagId}`) || ctx.flags.has(c.tagId) : true;
+      if (!c.tagId) return false;
+      return ctx.flags.has(`clicked_${c.tagId}`) || ctx.flags.has(c.tagId);
     }
     case 'CheckBuildingBrokenCondition': {
       return c.saveId !== undefined && ctx.isBuildingBroken ? ctx.isBuildingBroken(c.saveId) : false;
     }
     case 'CabPassIconCondition': {
       const mid = c.mapId ? String(c.mapId) : '';
-      return mid ? ctx.flags.has(`cab_${mid}`) || ctx.flags.has(`visited_${mid}`) : true;
+      return mid ? ctx.flags.has(`cab_${mid}`) || ctx.flags.has(`visited_${mid}`) : false;
     }
 
     // --- NPC / Partner / Pet (13) ---
     case 'TalkToNpcCondition': {
-      if (ctx.talkingNpcUid && c.npcId) return ctx.talkingNpcUid === c.npcId;
-      return c.npcId ? ctx.flags.has(`talked_uid_${c.npcId}`) || true : true;
+      if (c.npcId && c.npcId > 0) {
+        return ctx.talkingNpcUid === c.npcId;
+      }
+      if (c.prisoner) {
+        return Boolean(ctx.talkingNpcUid && ctx.flags.has('talking_prisoner'));
+      }
+      return Boolean(ctx.talkingNpcUid);
     }
     case 'CloseToNpcCondition': {
-      if (!c.npcId || !ctx.heroPos || !ctx.npcLocations) return true;
+      if (ctx.onWorldMap) return false;
+      if (!c.npcId || !ctx.heroPos || !ctx.npcLocations || !ctx.currentMapId) return false;
       const loc = ctx.npcLocations.get(c.npcId);
-      if (!loc || (ctx.currentMapId && loc.mapId !== ctx.currentMapId)) return false;
+      if (!loc || loc.mapId !== ctx.currentMapId) return false;
       const r = Math.max(1, c.radius ?? 2);
       const dist = Math.hypot(loc.a - ctx.heroPos.a, loc.b - ctx.heroPos.b);
       return dist <= r + 0.5;
@@ -459,14 +763,17 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return ctx.deadNpcUids?.has(c.npcId) ?? ctx.flags.has(`npc_dead_${c.npcId}`);
     }
     case 'NpcAtMapCondition': {
-      if (!c.npcId) return false;
+      if (ctx.onWorldMap || !c.npcId) return false;
       if (ctx.mapNpcUids) return ctx.mapNpcUids.has(c.npcId);
       const loc = ctx.npcLocations?.get(c.npcId);
-      return Boolean(loc && (!ctx.currentMapId || loc.mapId === ctx.currentMapId));
+      return Boolean(loc && ctx.currentMapId && loc.mapId === ctx.currentMapId);
     }
     case 'NpcSightInCondition': {
-      if (!c.npcId) return true;
-      return ctx.mapNpcUids ? ctx.mapNpcUids.has(c.npcId) : true;
+      if (ctx.onWorldMap) return false;
+      if (!c.npcId) return Boolean(ctx.mapNpcUids && ctx.mapNpcUids.size > 0);
+      if (ctx.mapNpcUids) return ctx.mapNpcUids.has(c.npcId);
+      const loc = ctx.npcLocations?.get(c.npcId);
+      return Boolean(loc && ctx.currentMapId && loc.mapId === ctx.currentMapId);
     }
     case 'NpcSwimCondition': {
       return c.npcId ? ctx.flags.has(`npc_swim_${c.npcId}`) : false;
@@ -494,7 +801,10 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return rel >= (c.val ?? 0);
     }
     case 'TriggerNpcFunctionCondition': {
-      return c.npcId ? ctx.talkingNpcUid === c.npcId || !ctx.talkingNpcUid : true;
+      if (c.npcId && c.npcId > 0) {
+        return ctx.talkingNpcUid === c.npcId;
+      }
+      return Boolean(ctx.talkingNpcUid);
     }
 
     // --- Relations / Factions (5) ---
@@ -516,36 +826,66 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     }
     case 'HaveFactionCondition': {
       const targetFac = c.faction ?? '';
-      if (!targetFac) return Boolean(ctx.joinedFaction);
-      return ctx.joinedFaction === targetFac || ctx.flags.has(`faction_${targetFac}`);
+      const mode = Number(c.mode ?? 0);
+      const checkHeroHasTarget = (): boolean => {
+        if (isNoFactionToken(targetFac)) {
+          return isNoFactionToken(ctx.joinedFaction);
+        }
+        return (
+          factionsMatch(ctx.joinedFaction, targetFac) ||
+          hasFactionFlagMatch(ctx.flags, targetFac)
+        );
+      };
+      const checkNpcHasTarget = (uid: number): boolean => {
+        const fac = ctx.getNpcFaction?.(uid);
+        if (isNoFactionToken(targetFac)) return isNoFactionToken(fac);
+        return factionsMatch(fac, targetFac);
+      };
+      if (mode === 1) {
+        if (c.npcId && c.npcId >= 1000) return checkNpcHasTarget(c.npcId);
+        const party = [...(ctx.partyUids ?? [])];
+        const slotUid = party[c.npcId ?? 0];
+        return slotUid ? checkNpcHasTarget(slotUid) : false;
+      }
+      if (mode === 2) {
+        const party = [...(ctx.partyUids ?? [])];
+        return checkHeroHasTarget() && party.every((u) => checkNpcHasTarget(u));
+      }
+      if (mode === 3) {
+        if (checkHeroHasTarget()) return true;
+        return [...(ctx.partyUids ?? [])].some((u) => checkNpcHasTarget(u));
+      }
+      if (c.npcId && c.npcId > 0) return checkNpcHasTarget(c.npcId);
+      return checkHeroHasTarget();
     }
     case 'FactionFameCondition': {
       const fac = c.faction ?? '';
-      const fame = ctx.getFactionFame ? ctx.getFactionFame(fac) : 0;
+      const fame = ctx.getFactionFame
+        ? Math.max(ctx.getFactionFame(fac), ctx.getFactionFame(resolveCanonicalFactionId(fac)))
+        : 0;
       return fame >= (c.val ?? 0);
     }
     case 'FactionElimatedCondition': {
       const fac = c.faction ?? '';
-      return ctx.eliminatedFactions?.has(fac) ?? ctx.flags.has(`faction_eliminated_${fac}`);
+      const canonId = resolveCanonicalFactionId(fac);
+      return (
+        ctx.eliminatedFactions?.has(fac) ||
+        ctx.eliminatedFactions?.has(canonId) ||
+        ctx.flags.has(`faction_eliminated_${fac}`) ||
+        ctx.flags.has(`faction_eliminated_${canonId}`)
+      );
     }
 
     // --- Player / Stats / Inventory (14) ---
     case 'CharacterPropertyCondition': {
-      const val = ctx.getPropertyValue ? ctx.getPropertyValue(c.prop ?? '', c.npcId) : resolveDefaultProp(c.prop ?? '', ctx);
-      return compareValue(val, c.cmp ?? 3, c.val ?? 0);
+      return evalCharPropCondition(c, ctx, false);
     }
     case 'CharacterCurPropertyCondition': {
-      const val = ctx.getPropertyValue ? ctx.getPropertyValue(c.prop ?? '', c.npcId) : resolveDefaultProp(c.prop ?? '', ctx);
-      if (c.pct && c.per !== undefined) {
-        const maxVal = resolveMaxProp(c.prop ?? '', ctx);
-        const ratio = maxVal > 0 ? val / maxVal : 0;
-        return compareValue(ratio, c.cmp ?? 3, c.per);
-      }
-      return compareValue(val, c.cmp ?? 3, c.val ?? 0);
+      return evalCharPropCondition(c, ctx, true);
     }
     case 'TeamPropertyCondition': {
-      const val = ctx.getPropertyValue ? ctx.getPropertyValue(c.prop ?? '', 0) : resolveDefaultProp(c.prop ?? '', ctx);
-      return compareValue(val, c.cmp ?? 3, c.val ?? 0);
+      const val = resolvePropForActor(c.prop ?? '', ctx, 0);
+      return compareValue(val, c.cmp ?? 1, c.val ?? 0);
     }
     case 'CheckSexCondition': {
       return (ctx.gender ?? 0) === (c.val ?? 0);
@@ -564,7 +904,23 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     }
     case 'HaveBuffCondition': {
       if (!c.buffId) return false;
-      return ctx.activeBuffs?.has(c.buffId) ?? ctx.flags.has(`buff_${c.buffId}`);
+      if (c.npcId && c.npcId !== 0) {
+        return hasNpcBuff(ctx, c.npcId, c.buffId);
+      }
+      const mode = Number(c.mode ?? 0);
+      if (mode === 1) {
+        if (ctx.flags.has(`buff_team_${c.buffId}`)) return true;
+        return [...(ctx.partyUids ?? [])].some((u) => hasNpcBuff(ctx, u, c.buffId!));
+      }
+      if (mode === 2) {
+        if (!hasHeroBuff(ctx, c.buffId)) return false;
+        return [...(ctx.partyUids ?? [])].every((u) => hasNpcBuff(ctx, u, c.buffId!));
+      }
+      if (mode === 3) {
+        if (hasHeroBuff(ctx, c.buffId)) return true;
+        return [...(ctx.partyUids ?? [])].some((u) => hasNpcBuff(ctx, u, c.buffId!));
+      }
+      return hasHeroBuff(ctx, c.buffId);
     }
     case 'HaveTraitCondition': {
       if (!c.traitId) return false;
@@ -576,8 +932,12 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return lv >= (c.lv ?? 1);
     }
     case 'RepLevelCondition': {
-      const fame = ctx.fame ?? 0;
-      return fame >= (c.lv ?? 0);
+      const targetLv = c.lv ?? 0;
+      const actualLv =
+        c.npcId && c.npcId > 0
+          ? (ctx.getPropertyValue?.('fame_level', c.npcId) ?? ctx.getNpcRelation?.(c.npcId) ?? 0)
+          : (ctx.fameLevel ?? resolvePropForActor('fame_level', ctx, 0));
+      return c.cmp !== undefined ? compareValue(actualLv, c.cmp, targetLv) : actualLv >= targetLv;
     }
     case 'HaveArraySpaceCondition': {
       const cur = ctx.partyUids?.size ?? 0;
@@ -601,7 +961,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     }
     case 'CheckTagNumCondition': {
       const val = c.tag ? (ctx.scenario?.getTagNum(c.tag) ?? 0) : 0;
-      return compareValue(val, c.cmp ?? 0, c.val ?? 0);
+      return compareValue(val, c.cmp ?? 4, c.val ?? 0);
     }
     case 'HaveStoryFinishCondition': {
       return c.storyId ? ctx.completedStories.has(c.storyId) : false;
@@ -632,33 +992,107 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     }
     case 'HaveDlcCondition': {
       if (!c.dlc) return true;
-      return ctx.isDlcMaskEnabled ? ctx.isDlcMaskEnabled(c.dlc) : true;
+      if (ctx.isDlcMaskEnabled) return ctx.isDlcMaskEnabled(c.dlc);
+      return ctx.flags.has(`dlc_${c.dlc}`);
     }
     case 'CommonBattleResultCondition': {
-      return (ctx.lastBattleResult ?? 1) === (c.res ?? 1);
+      if (ctx.lastBattleResult === undefined || ctx.lastBattleResult === null) {
+        return false;
+      }
+      return ctx.lastBattleResult === (c.res ?? 0);
     }
     default:
       return true;
   }
 }
 
+function famePointsToLevel(pts: number): number {
+  if (pts <= 20) return Math.max(1, pts);
+  if (pts >= 12000) return 10;
+  if (pts >= 8000) return 9;
+  if (pts >= 5000) return 8;
+  if (pts >= 3000) return 7;
+  if (pts >= 1800) return 6;
+  if (pts >= 1000) return 5;
+  if (pts >= 600) return 4;
+  if (pts >= 300) return 3;
+  if (pts >= 100) return 2;
+  return 1;
+}
+
 function resolveDefaultProp(prop: string, ctx: StoryEvaluationContext): number {
   if (!prop) return 0;
-  if (prop.includes('名声级别') || prop.includes('名声')) return ctx.fame ?? 0;
-  if (prop === '等级') return ctx.level ?? 1;
-  if (prop === '生命' || prop === '当前生命') return ctx.hp ?? ctx.maxHp ?? 100;
-  if (prop === '内力' || prop === '内力上限') return ctx.mp ?? ctx.maxMp ?? 50;
-  if (prop.includes('体力')) return ctx.stamina ?? 100;
-  if (prop.includes('心情')) return ctx.mood ?? 100;
+  const p = normalizePropKey(prop).toLowerCase();
+  if (p === 'fame_level' || p === 'cấp danh vọng' || p === 'thanh danh cấp bậc') {
+    return ctx.fameLevel ?? famePointsToLevel(ctx.fame ?? 1);
+  }
+  if (p === 'fame' || p === 'rep' || p.includes('danh vọng') || p.includes('thanh danh')) {
+    return ctx.fame ?? 0;
+  }
+  if (p === 'level' || p === 'lv' || p === 'cấp độ' || p === 'đẳng cấp') return ctx.level ?? 1;
+  if (p === 'max_hp' || p === 'maxhp') return ctx.maxHp ?? ctx.hp ?? 100;
+  if (p === 'hp' || p === 'cur_hp' || p.includes('sinh lực')) return ctx.hp ?? ctx.maxHp ?? 100;
+  if (p === 'max_mp' || p === 'maxmp') return ctx.maxMp ?? ctx.mp ?? 50;
+  if (p === 'mp' || p === 'cur_mp' || p.includes('nội lực')) return ctx.mp ?? ctx.maxMp ?? 50;
+  if (p === 'max_stamina' || p === 'maxstamina') return ctx.maxStamina ?? ctx.stamina ?? 100;
+  if (p === 'stamina' || p.includes('thể lực')) return ctx.stamina ?? 100;
+  if (p === 'max_mood' || p === 'maxmood') return ctx.maxMood ?? ctx.mood ?? 100;
+  if (p === 'mood' || p.includes('tâm tình')) return ctx.mood ?? 100;
+  if (p === 'silver' || p === 'money' || p === 'bạc') return ctx.silver ?? 0;
   return 0;
 }
 
 function resolveMaxProp(prop: string, ctx: StoryEvaluationContext): number {
-  if (prop.includes('生命')) return ctx.maxHp ?? 100;
-  if (prop.includes('内力')) return ctx.maxMp ?? 100;
-  if (prop.includes('体力')) return ctx.maxStamina ?? 100;
-  if (prop.includes('心情')) return ctx.maxMood ?? 100;
+  if (!prop) return 100;
+  const p = normalizePropKey(prop).toLowerCase();
+  if (p === 'hp' || p === 'cur_hp' || p === 'max_hp' || p === 'maxhp' || p.includes('sinh lực')) return ctx.maxHp ?? 100;
+  if (p === 'mp' || p === 'cur_mp' || p === 'max_mp' || p === 'maxmp' || p.includes('nội lực')) return ctx.maxMp ?? 100;
+  if (p === 'stamina' || p === 'max_stamina' || p === 'maxstamina' || p.includes('thể lực')) return ctx.maxStamina ?? 100;
+  if (p === 'mood' || p === 'max_mood' || p === 'maxmood' || p.includes('tâm tình')) return ctx.maxMood ?? 100;
   return 100;
+}
+
+const PROP_LABELS: Record<string, string> = {
+  fame: 'Danh vọng',
+  fame_level: 'Cấp danh vọng',
+  level: 'Cấp độ',
+  hp: 'Sinh lực',
+  max_hp: 'Sinh lực tối đa',
+  mp: 'Nội lực',
+  max_mp: 'Nội lực tối đa',
+  stamina: 'Thể lực',
+  mood: 'Tâm tình',
+  ls_mining: 'Khai Khoáng',
+  ls_logging: 'Đốn Gỗ',
+  ls_herb: 'Hái Thuốc',
+  ls_fish: 'Câu Cá',
+  ls_bug: 'Bắt Côn Trùng',
+  ls_weapon: 'Rèn Binh Khí',
+  ls_armor: 'May Hộ Giáp',
+  ls_cooking: 'Nấu Nướng',
+  ls_craft: 'Chế Tác',
+  ls_medicine: 'Y Thuật',
+  ls_painting: 'Thư Họa',
+  ls_book: 'Thư Tịch',
+  ls_antique: 'Giám Định Cổ Vật',
+  ls_eloquence: 'Khẩu Tài',
+  ls_commerce: 'Kinh Thương',
+  ls_explore: 'Thăm Dò',
+  ls_map: 'Thức Đồ',
+  ls_taming: 'Thuần Thú',
+  ls_beast_speak: 'Ngôn Ngữ Thú',
+  ls_steal: 'Đạo Thiết',
+  ls_acupoint: 'Điểm Huyệt',
+  ls_poison: 'Hạ Độc',
+  ls_mechanism: 'Cơ Quan',
+  ls_ambush: 'Tập Kích',
+};
+
+function formatPropLabel(prop?: string): string {
+  if (!prop) return 'Thuộc tính';
+  const norm = normalizePropKey(prop);
+  const low = norm.toLowerCase();
+  return PROP_LABELS[low] ?? norm;
 }
 
 export function evaluateCondition(cond: StoryCondition, ctx: StoryEvaluationContext): boolean {
@@ -675,49 +1109,135 @@ export function evaluateConditions(
 }
 
 /**
- * Generates human-readable Vietnamese tooltips for locked choice conditions in StoryEventModal.
+ * Generates clean human-readable Vietnamese descriptions for every Unity condition class
+ * (never exposes raw C# class names like HaveBuffCondition).
  */
-export function describeCondition(c: StoryCondition): string {
+export function formatConditionLockReason(c: StoryCondition): string {
   const prefix = c.neg ? 'Không ' : '';
   switch (c.c) {
-    case 'CheckStringCondition':
-      return `${prefix}có cờ: ${c.tag ?? ''}`;
-    case 'CheckTagNumCondition':
-      return `${prefix}${c.tag ?? 'Biến'} ${cmpSymbol(c.cmp)} ${c.val ?? 0}`;
-    case 'HaveItemInBagCondition':
-      return `${prefix}có vật phẩm #${c.itemId ?? '?'} ×${c.num ?? 1}`;
-    case 'HaveMoneyCondition':
-      return `${prefix}đủ ${c.num ?? 0} Bạc`;
-    case 'CharacterPropertyCondition':
-    case 'CharacterCurPropertyCondition':
-    case 'TeamPropertyCondition':
-      return `${prefix}${c.prop ?? 'Thuộc tính'} ${cmpSymbol(c.cmp)} ${c.pct ? `${Math.round((c.per ?? 0) * 100)}%` : (c.val ?? 0)}`;
-    case 'RelationCondition':
-      return `${prefix}hảo cảm NPC #${c.npcId ?? '?'} ≥ ${c.val ?? 0}`;
+    case 'EnterAreaCondition':
+      if (c.mapId === -1) return c.neg ? 'đang ở Đại Bản Đồ' : 'đang ở trong bản đồ cảnh';
+      if (c.mapId && c.mapId > 0) return `${prefix}tại khu vực #${c.mapId}`;
+      return `${prefix}tại vị trí chỉ định`;
+    case 'WorldMapAreaCondition':
+      return `${prefix}ở vùng Đại Bản Đồ ${c.worldMapId ? `#${c.worldMapId}` : ''}`.trim();
+    case 'WorldMapCityVisibleCondition':
+      return `${prefix}đã mở địa điểm #${c.mapId ?? '?'}`;
+    case 'ClickBuildingCondition':
+      return `${prefix}tương tác công trình ${c.tagId ?? ''}`.trim();
+    case 'CheckBuildingBrokenCondition':
+      return `${prefix}công trình #${c.saveId ?? '?'} bị phá hủy`;
+    case 'CabPassIconCondition':
+      return `${prefix}đã mở mốc đường #${c.mapId ?? '?'}`;
+    case 'TalkToNpcCondition':
+      return `${prefix}đang đối thoại với nhân vật #${c.npcId ?? '?'}`;
+    case 'CloseToNpcCondition':
+      return `${prefix}đứng gần nhân vật #${c.npcId ?? '?'}`;
+    case 'NpcDeadCondition':
+      return c.neg ? `nhân vật #${c.npcId ?? '?'} còn sống` : `nhân vật #${c.npcId ?? '?'} đã tử trận`;
+    case 'NpcAtMapCondition':
+      return `${prefix}nhân vật #${c.npcId ?? '?'} có mặt tại cảnh`;
+    case 'NpcSightInCondition':
+      return `${prefix}nhân vật #${c.npcId ?? '?'} trong tầm nhìn`;
+    case 'NpcSwimCondition':
+      return `${prefix}nhân vật #${c.npcId ?? '?'} đang bơi`;
     case 'HavePartnerCondition':
     case 'IsJoinedTeamCondition':
       return `${prefix}có đồng đội #${c.npcId ?? '?'}`;
+    case 'StangerNameCondition':
+      return c.neg ? `đã quen biết nhân vật #${c.npcId ?? '?'}` : `chưa quen biết nhân vật #${c.npcId ?? '?'}`;
+    case 'CheckNpcAtFiefCondition':
+      return `${prefix}nhân vật #${c.npcId ?? '?'} đang ở Gia Viên`;
+    case 'PetStateCondition':
+      return c.any ? `${prefix}có linh thú` : `${prefix}có linh thú #${c.npcId ?? '?'}`;
+    case 'PetRelationCondition':
+      return `${prefix}thân mật linh thú #${c.npcId ?? '?'} ≥ ${c.val ?? 0}`;
+    case 'TriggerNpcFunctionCondition':
+      return `${prefix}kích hoạt tương tác nhân vật #${c.npcId ?? '?'}`;
+    case 'RelationCondition':
+      if (c.mode === 3) return `${prefix}số đồng đội ≥ ${c.count ?? 0}`;
+      if (c.mode === 2) return `${prefix}hảo cảm cả đội ≥ ${c.val ?? 0}`;
+      return `${prefix}hảo cảm NPC #${c.npcId ?? '?'} ≥ ${c.val ?? 0}`;
+    case 'AffectionCondition':
+      return `${prefix}tình cảm NPC #${c.npcId ?? '?'} ≥ ${c.val ?? 0}`;
     case 'HaveFactionCondition':
-      return `${prefix}thuộc môn phái ${c.faction || '?'}`;
+      if (isNoFactionToken(c.faction)) {
+        return c.neg ? 'đã gia nhập môn phái' : 'chưa gia nhập môn phái nào';
+      }
+      return `${prefix}thuộc môn phái ${formatFactionDisplayName(c.faction)}`;
     case 'FactionFameCondition':
-      return `${prefix}danh vọng ${c.faction || 'môn phái'} ≥ ${c.val ?? 0}`;
+      return `${prefix}danh vọng ${formatFactionDisplayName(c.faction)} ≥ ${c.val ?? 0}`;
+    case 'FactionElimatedCondition':
+      return `${prefix}${formatFactionDisplayName(c.faction)} đã bị tiêu diệt`;
+    case 'CharacterPropertyCondition':
+    case 'CharacterCurPropertyCondition':
+    case 'TeamPropertyCondition':
+      return `${prefix}${formatPropLabel(c.prop)} ${cmpSymbol(c.cmp ?? 1)} ${c.pct ? `${Math.round((c.per ?? 0) * 100)}%` : (c.val ?? 0)}`;
+    case 'CheckSexCondition':
+      return `${prefix}giới tính ${(c.val ?? 0) === 1 ? 'Nữ' : 'Nam'}`;
+    case 'HaveItemInBagCondition':
+      return `${prefix}có vật phẩm #${c.itemId ?? '?'} ×${c.num ?? 1}`;
+    case 'HaveEquipCondition':
+      return `${prefix}đang trang bị #${c.itemId ?? '?'}`;
+    case 'HaveMoneyCondition':
+      return `${prefix}đủ ${c.num ?? 0} Bạc`;
+    case 'HaveBuffCondition':
+      if (c.npcId && c.npcId !== 0) {
+        return c.neg
+          ? `nhân vật #${c.npcId} không có trạng thái #${c.buffId ?? '?'}`
+          : `nhân vật #${c.npcId} có trạng thái #${c.buffId ?? '?'}`;
+      }
+      return c.neg
+        ? `không mang trạng thái #${c.buffId ?? '?'}`
+        : `có trạng thái #${c.buffId ?? '?'}`;
+    case 'HaveTraitCondition':
+      return `${prefix}có thiên phú #${c.traitId ?? '?'}`;
     case 'KungfuLevelCondition':
       return `${prefix}võ công #${c.kungfuId ?? '?'} ≥ Tầng ${c.lv ?? 1}`;
     case 'RepLevelCondition':
-      return `${prefix}danh vọng ≥ ${c.lv ?? 0}`;
+      return `${prefix}cấp danh vọng ≥ ${c.lv ?? 0}`;
+    case 'HaveArraySpaceCondition':
+      return `${prefix}còn ít nhất ${c.num ?? 1} chỗ trống trong đội`;
+    case 'HaveNpcBagItemCondition':
+      return `${prefix}nhân vật #${c.npcId ?? '?'} mang vật phẩm #${c.itemId ?? '?'} ×${c.num ?? 1}`;
+    case 'HaveNpcMoneyCondition':
+      return `${prefix}nhân vật #${c.npcId ?? '?'} có ${c.num ?? 0} Bạc`;
+    case 'CheckStringCondition':
+      return `${prefix}đáp ứng dấu mốc "${c.tag ?? ''}"`;
+    case 'CheckTagNumCondition':
+      return `${prefix}chỉ số "${c.tag ?? 'biến'}" ${cmpSymbol(c.cmp ?? 4)} ${c.val ?? 0}`;
+    case 'HaveStoryFinishCondition':
+      return `${prefix}hoàn thành sự kiện ${c.storyId ?? ''}`.trim();
+    case 'HaveStoryCloseAfterOpenCondition':
+      return `${prefix}đã khép lại sự kiện ${c.storyId ?? ''}`.trim();
+    case 'HaveStoryTimeOutCondition':
+      return `${prefix}quá hạn sự kiện ${c.storyId ?? ''}`.trim();
     case 'BetweenClockCondition':
       return `${prefix}trong khung giờ (${c.start ?? 0}–${c.end ?? 96} khắc)`;
     case 'LunarCalendarCondition':
       return `${prefix}ngày âm lịch ${c.day || '*'}/${c.month || '*'}`;
-    case 'HaveStoryFinishCondition':
-      return `${prefix}hoàn thành tuyến ${c.storyId ?? ''}`;
-    case 'HaveArraySpaceCondition':
-      return `${prefix}còn ít nhất ${c.num ?? 1} chỗ trống trong đội`;
+    case 'GameDayPassCondition':
+      return `${prefix}số ngày hành tẩu ≥ ${c.num ?? 1}`;
     case 'HaveDlcCondition':
-      return `${prefix}kích hoạt DLC (mask ${c.dlc ?? 0})`;
+      return `${prefix}kích hoạt gói mở rộng (DLC)`;
+    case 'CommonBattleResultCondition': {
+      const lbl =
+        (c.res ?? 0) === 0
+          ? 'thắng trận'
+          : c.res === 1
+            ? 'thua trận'
+            : c.res === 3
+              ? 'rút lui'
+              : 'kết thúc trận đấu';
+      return `${prefix}${lbl}`;
+    }
     default:
-      return `${prefix}${c.c}`;
+      return `${prefix}đáp ứng điều kiện cốt truyện`;
   }
+}
+
+export function describeCondition(c: StoryCondition): string {
+  return formatConditionLockReason(c);
 }
 
 export function describeFailedConditions(
@@ -728,7 +1248,7 @@ export function describeFailedConditions(
   const out: string[] = [];
   for (const c of conds) {
     if (!evaluateCondition(c, ctx)) {
-      out.push(describeCondition(c));
+      out.push(formatConditionLockReason(c));
     }
   }
   return out;
@@ -981,7 +1501,7 @@ export function executeActionNode(
     case 'rep': {
       if (node.v) {
         cb.onRepChange?.(node.v);
-        cb.onProp?.('名声', node.v, 0, 0);
+        cb.onProp?.('fame', node.v, 0, 0);
         return { nextNodeId: node.nx ?? null, notice: `Danh vọng ${node.v > 0 ? '+' : ''}${node.v}` };
       }
       return { nextNodeId: node.nx ?? null };
@@ -1140,6 +1660,12 @@ export function executeActionNode(
         winNodeId: node.win ?? null,
         loseNodeId: node.lose ?? null,
         escapeNodeId: node.escape ?? null,
+        ...(node.condWins ? { condWins: node.condWins } : {}),
+        ...(node.condLoses ? { condLoses: node.condLoses } : {}),
+        ...(node.winHidden ? { winHidden: node.winHidden } : {}),
+        ...(node.loseHidden ? { loseHidden: node.loseHidden } : {}),
+        ...(node.win1 ? { win1: node.win1 } : {}),
+        ...(node.win2 ? { win2: node.win2 } : {}),
         npcUid: node.uid,
         factionId: node.faction,
         noRetreat: node.noRetreat,

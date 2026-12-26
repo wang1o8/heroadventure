@@ -76,12 +76,12 @@ export interface MartialDaoPath {
 }
 
 export const MARTIAL_DAO_PATHS: MartialDaoPath[] = [
-  { id: 'wind', name: 'Phong (风)', desc: 'Thân pháp & Tích khí nhanh.', statLabel: '+2 SPD / cấp' },
-  { id: 'forest', name: 'Lâm (林)', desc: 'Hồi phục & Sinh lực bền bỉ.', statLabel: '+25 HP / cấp' },
-  { id: 'fire', name: 'Hỏa (火)', desc: 'Sát thương & Bạo kích mạnh.', statLabel: '+5 ATK / cấp' },
-  { id: 'mountain', name: 'Sơn (山)', desc: 'Phòng ngự & Hộ thể vững.', statLabel: '+3 DEF / cấp' },
-  { id: 'yin', name: 'Âm (阴)', desc: 'Nội lực thâm hậu, độc & ám.', statLabel: '+15 MP / cấp' },
-  { id: 'thunder', name: 'Lôi (雷)', desc: 'Liên kích & Phản đòn chớp nhoáng.', statLabel: '+3 ATK, +1 SPD / cấp' },
+  { id: 'wind', name: 'Phong', desc: 'Thân pháp & Tích khí nhanh.', statLabel: '+2 SPD / cấp' },
+  { id: 'forest', name: 'Lâm', desc: 'Hồi phục & Sinh lực bền bỉ.', statLabel: '+25 HP / cấp' },
+  { id: 'fire', name: 'Hỏa', desc: 'Sát thương & Bạo kích mạnh.', statLabel: '+5 ATK / cấp' },
+  { id: 'mountain', name: 'Sơn', desc: 'Phòng ngự & Hộ thể vững.', statLabel: '+3 DEF / cấp' },
+  { id: 'yin', name: 'Âm', desc: 'Nội lực thâm hậu, độc & ám.', statLabel: '+15 MP / cấp' },
+  { id: 'thunder', name: 'Lôi', desc: 'Liên kích & Phản đòn chớp nhoáng.', statLabel: '+3 ATK, +1 SPD / cấp' },
 ];
 
 export const ATTRIBUTE_LABELS: Record<keyof FiveAttributes, { label: string; tip: string }> = {

@@ -84,7 +84,7 @@ export class SolveRiddlesManager {
       if (byNpc.length > 0) pool = byNpc;
     } else {
       // Prefer real literary riddles over debug test bank unless explicitly requested
-      const authentic = pool.filter((r) => r.group !== '中文测试题库');
+      const authentic = pool.filter((r) => r.group !== 'test_bank');
       if (authentic.length > 0) pool = authentic;
     }
 

@@ -22,20 +22,46 @@
   color: #291b12; text-shadow: none; font-weight: 700;
 }
 
-body .modal-backdrop {
+body .modal-backdrop:not(#combat-overlay, .combat-hud-layer) {
   background: radial-gradient(ellipse at center, #2a1f13d0, #110d09f8);
   backdrop-filter: blur(5px); color: #f2e1c2;
   --text-muted: #c7b597; --gold-bright: #f2d590; --panel-border: #796446; --panel: #241c13;
 }
-body .modal-backdrop:not(#dialogue-overlay, #combat-overlay, .orig-dlc-modal) {
+body .modal-backdrop#combat-overlay,
+body .modal-backdrop.combat-hud-layer {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  padding: 0 !important;
+  pointer-events: none !important;
+  display: block !important;
+}
+body #combat-overlay[hidden],
+body .combat-hud-layer[hidden] {
+  display: none !important;
+}
+body .modal-backdrop:not(#dialogue-overlay, #combat-overlay, .combat-hud-layer, .orig-dlc-modal) {
   padding: 50px 0 0; align-items: stretch; justify-content: stretch;
 }
-body .modal-backdrop :is(.char-card, .relations-card, .worldmap-card, .r-panel-card, .dialogue-card, .combat-card),
+body .modal-backdrop :is(.char-card, .relations-card, .worldmap-card, .r-panel-card, .dialogue-card),
 body .r-create-screen .r-create-card {
   background: #18140f; border: 18px solid transparent;
   border-image: url('/assets/ui/menu/Panel_15.png') 36 fill stretch;
-  box-shadow: 0 18px 54px #000a; border-radius: 0; padding: 12px 18px;
+  box-shadow: 0 18px 54px #000a; border-radius: 6px; padding: 12px 18px;
   scrollbar-color: #9b7e4f #201911; scrollbar-width: thin;
+}
+body #combat-overlay .combat-card,
+body .combat-hud-layer .combat-card {
+  background: transparent !important;
+  border: none !important;
+  border-image: none !important;
+  box-shadow: none !important;
+  padding: 12px 18px 14px !important;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: 100vh !important;
+  max-height: 100vh !important;
+  pointer-events: none !important;
+  overflow: visible !important;
 }
 body .modal-backdrop:not(#dialogue-overlay, #combat-overlay, .orig-dlc-modal) :is(.char-card, .relations-card, .worldmap-card, .r-panel-card) {
   width: 100vw; max-width: 100vw;
@@ -548,9 +574,6 @@ body .modal-backdrop .wm-gate-btn { color: #e7d3af; }
 body .modal-backdrop .dialogue-card { align-self: end; margin-bottom: 4vh; }
 body .modal-backdrop .dlg-body { background: transparent; }
 body .modal-backdrop .dlg-choice { padding: 9px 13px; }
-body .modal-backdrop .combat-card { overflow: auto; max-height: 95vh; }
-body .modal-backdrop #cbt-grid { background: #322719; border-color: #85633e; }
-body .modal-backdrop .cbt-cell:not(.moveable, .targetable, .selected) { border-color: #705737; }
 body .r-title-actions button {
   background: url('/assets/ui/menu/TitleButton.png') center/100% 100%;
   border: none; border-radius: 0; color: #ffe4ad; min-height: 58px; min-width: 204px;
@@ -578,8 +601,8 @@ body .r-create-screen .r-btn-primary {
 }
 @media (max-width: 740px) {
   #game-tabs { top: 4px; }
-  body .modal-backdrop:not(#dialogue-overlay, #combat-overlay) { padding-top: 52px; }
-  body .modal-backdrop :is(.char-card, .relations-card, .worldmap-card, .r-panel-card, .dialogue-card, .combat-card) {
+  body .modal-backdrop:not(#dialogue-overlay, #combat-overlay, .combat-hud-layer) { padding-top: 52px; }
+  body .modal-backdrop :is(.char-card, .relations-card, .worldmap-card, .r-panel-card, .dialogue-card) {
     border-width: 10px; padding: 6px;
   }
   .modal-header .modal-sub { display: none; }
@@ -606,8 +629,8 @@ body .r-create-screen .r-btn-primary {
 
 /* Enhanced Roaming Minimap Widget (Color Preview + Radar + Expand Button) */
 #minimap-wrap {
-  pointer-events: auto !important; border: 2px solid #b58f51; padding: 4px;
-  box-shadow: 0 8px 26px #000a; width: 196px;
+  pointer-events: auto !important; border: 1.5px solid #b58f51; border-radius: 8px; padding: 5px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.52); width: 196px;
 }
 .minimap-color-img {
   width: 100%; height: 92px; object-fit: cover; display: block;
@@ -1072,59 +1095,6 @@ body .modal-backdrop .area-map-frame {
   border-color: #ffd778; transform: translateX(4px);
 }
 
-/* ===== Unified Zero-Overlap Left HUD Stack (Authentic Quest Tracker + Stealth + Admin) ===== */
-.hud-left-stack {
-  position: fixed; left: 14px; top: 56px; z-index: 44;
-  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
-  max-width: 312px; pointer-events: none;
-}
-.hud-left-stack > * { pointer-events: auto; }
-
-.orig-quest-tracker {
-  width: 296px;
-  background: linear-gradient(90deg, rgba(20, 14, 9, 0.84) 0%, rgba(20, 14, 9, 0.56) 78%, rgba(20, 14, 9, 0) 100%);
-  border-left: 3px solid #e6b858;
-  padding: 8px 12px; border-radius: 0 6px 6px 0;
-  display: flex; flex-direction: column; gap: 6px;
-}
-.oqt-item {
-  background: transparent; border: none; padding: 3px 0; text-align: left;
-  cursor: pointer; display: flex; flex-direction: column; gap: 2px; width: 100%;
-  transition: transform 0.12s;
-}
-.oqt-item:hover { transform: translateX(3px); }
-.oqt-title {
-  display: flex; align-items: center; gap: 6px;
-  color: #ffe28a; font: 700 13.5px/1.3 "Segoe UI", sans-serif;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
-}
-.oqt-diamond { color: #f6c453; font-size: 11px; }
-.oqt-desc {
-  padding-left: 16px; color: #ece0c4; font: 500 12px/1.35 "Segoe UI", sans-serif;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
-}
-.oqt-event-btn {
-  margin-top: 2px; align-self: flex-start;
-  background: linear-gradient(90deg, rgba(102, 66, 20, 0.92), rgba(56, 35, 11, 0.85));
-  border: 1px solid #e7bc62; color: #fff2c4;
-  padding: 4px 10px; border-radius: 12px; font: 700 12px "Segoe UI", sans-serif;
-  cursor: pointer;
-}
-.oqt-event-btn:hover { filter: brightness(1.15); }
-
-.stealth-hud-btn {
-  display: inline-flex; align-items: center; gap: 7px;
-  background: rgba(24, 20, 18, 0.88); border: 1px solid #8a7352; color: #e8d8b8;
-  padding: 5px 12px; border-radius: 16px; font: 700 12px "Segoe UI", sans-serif;
-  cursor: pointer; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
-  transition: all 0.15s ease;
-}
-.stealth-hud-btn.active {
-  background: linear-gradient(135deg, #2d3566, #181c3a);
-  border-color: #82b1ff; color: #dceeff;
-  box-shadow: 0 0 14px rgba(114, 168, 255, 0.55);
-}
-
 .admin-hud-wrap {
   position: static;
   display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
@@ -1387,7 +1357,9 @@ body .modal-backdrop .area-map-frame {
 }
 .vn-choice-label { flex: 1; color: #fff8e2; }
 
-/* Hide non-cinematic DOM HUD cleanly during story cutscenes & fullscreen videos */
+/* Hide non-cinematic DOM HUD cleanly during story cutscenes, fullscreen videos & on-map combat */
+body.in-cinematic .hud-overlay,
+body:has(#combat-overlay:not([hidden])) .hud-overlay,
 body.in-cinematic .party-hud,
 body.in-cinematic .right-icons,
 body.in-cinematic .map-tools,

@@ -39,7 +39,7 @@ export function UIPetsFeedPanel({
       if (item.isPoison) return false;
       if (item.type === 'consumable' || item.category === 'consumable') return true;
       const favMatch = pet.favFoods.some((f) => item.name.toLowerCase().includes(f.toLowerCase()));
-      return favMatch || item.favTags?.some((t) => /食物|肉食|谷物|草药|茶|酒/.test(t));
+      return favMatch || item.favTags?.some((t) => /lương thực|thịt|ngũ cốc|thảo dược|trà|rượu|thức ăn/i.test(t));
     });
 
   return (

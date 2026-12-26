@@ -38,7 +38,7 @@ export function RiddleModal({
       .then((list) => {
         if (!alive) return;
         mgr.setCatalog(list);
-        setGroups(mgr.getGroups().filter((g) => g !== '中文测试题库'));
+        setGroups(mgr.getGroups().filter((g) => g !== 'test_bank'));
         const first = mgr.startSession({ group, npcId, count });
         setCurrent(first);
       })

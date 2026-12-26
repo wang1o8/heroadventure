@@ -61,6 +61,7 @@ export class IsoWorldRenderer {
   private minimapCanvas: HTMLCanvasElement | null = null;
   private fowManager: FowManager | null = null;
   private activeMapId = '';
+  private groundTileKeys = new Set<number>();
   private weatherManager: WeatherManager | null = null;
   private flockManager: FlockManager | null = null;
   private lastFrameMs = performance.now();
@@ -133,6 +134,18 @@ export class IsoWorldRenderer {
     this.debugLayer.visible = enabled;
   }
 
+  getOverlayLayers(): {
+    floorOverlayLayer: Container;
+    entityLayer: Container;
+    overheadLayer: Container;
+  } {
+    return {
+      floorOverlayLayer: this.floorOverlayLayer,
+      entityLayer: this.entityLayer,
+      overheadLayer: this.overheadLayer,
+    };
+  }
+
   private clearScene(): void {
     // Clean up sky & ground chunks
     this.skyLayer.removeChildren();
@@ -156,6 +169,7 @@ export class IsoWorldRenderer {
     this.pathOverlay.clear();
     this.gatewayLayer.clear();
     this.fogLayer.clear();
+    this.groundTileKeys.clear();
   }
 
   private loadAsset(
@@ -200,6 +214,7 @@ export class IsoWorldRenderer {
   ): Promise<void> {
     this.activeMapId = map.id;
     this.clearScene();
+    this.groundTileKeys = new Set(collision.ground);
     onProgress?.(10, `Đang nạp ${map.refs.length} sprite...`);
 
     // 1. Load all unique sprite images with high concurrency (128 parallel) & per-image timeout
@@ -254,15 +269,13 @@ export class IsoWorldRenderer {
       }
     }
 
-    // Render soft wuxia sky/mist backdrop BEHIND ground (never flat glaring white on top of ground!)
+    // Render soft atmospheric backdrop BEHIND ground (blended softly into background without harsh box corners)
     for (const r of skyRows) {
       const [, , x, y, a, , , d] = r;
       const w = Math.abs(a);
       const h = Math.abs(d);
       const g = new Graphics();
-      // Subtle warm parchment-mist mountain sky backdrop instead of blinding #ffffff
-      g.rect(x - w / 2, y - h / 2, w, h).fill({ color: 0x3b4d5a, alpha: 0.72 });
-      g.rect(x - w / 2, y - h / 2, w, h * 0.45).fill({ color: 0x5c7587, alpha: 0.45 });
+      g.rect(x - w / 2, y - h / 2, w, h).fill({ color: 0x1e282d, alpha: 0.35 });
       this.skyLayer.addChild(g);
     }
 
@@ -638,28 +651,34 @@ export class IsoWorldRenderer {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameMs) / 1000));
     this.lastFrameMs = now;
 
-    // Fog of War update & soft outer veil outside hero's explored tiles
+    // Fog of War update & soft outer mist ONLY over actual ground tiles (zero black box/edge artifacts)
     this.fogLayer.clear();
-    if (this.fowManager && this.fowManager.enabled && this.activeMapId) {
+    if (this.fowManager && this.fowManager.enabled && this.activeMapId && this.groundTileKeys.size > 0) {
       this.fowManager.revealAround(this.activeMapId, this.hero.a, this.hero.b, 7);
       const mask = this.fowManager.getExploredTileMask(this.activeMapId);
       const ha = Math.round(this.hero.a);
       const hb = Math.round(this.hero.b);
       for (let da = -14; da <= 14; da++) {
         for (let db = -14; db <= 14; db++) {
-          if (Math.abs(da) + Math.abs(db) < 7) continue;
+          const dist = Math.hypot(da, db);
+          if (dist < 7 || dist > 14) continue;
           const a = ha + da;
           const b = hb + db;
-          if (mask.has(cellKey(a, b))) continue;
+          const ck = cellKey(a, b);
+          if (!this.groundTileKeys.has(ck) || mask.has(ck)) continue;
           const [fx, fy] = gridToWorld(a, b);
           if (fx < view.left || fx > view.right || fy < view.top || fy > view.bottom) continue;
+          const innerFade = Math.min(1, (dist - 7) / 2.5);
+          const outerFade = Math.max(0, Math.min(1, (14 - dist) / 3.0));
+          const mistAlpha = 0.24 * innerFade * outerFade;
+          if (mistAlpha <= 0.01) continue;
           this.fogLayer
-            .moveTo(fx - 28, fy)
-            .lineTo(fx, fy - 14)
-            .lineTo(fx + 28, fy)
-            .lineTo(fx, fy + 14)
+            .moveTo(fx - 32, fy)
+            .lineTo(fx, fy - 16)
+            .lineTo(fx + 32, fy)
+            .lineTo(fx, fy + 16)
             .closePath()
-            .fill({ color: 0x0b0f0e, alpha: 0.48 });
+            .fill({ color: 0x161b19, alpha: mistAlpha });
         }
       }
     }

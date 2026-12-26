@@ -11,7 +11,34 @@ def decode(key):
     return {e['$k']:e['$v'] for e in OdinRefDecoder(bytes(raw['serializationData']['SerializedBytes'])).parse()['__items']}
 loc=decode('LocDataSingleLanguage_Vietnamese')
 def clean(v):return re.sub(r'<[^>]+>','',v or '').strip()
-ach=[dict(id=v['Uid'],name=clean(loc.get('AchievementName_'+k)),tip=clean(loc.get('AchievementTip_'+k)),secret=v['IsSecret'],points=v['TraitPoints'],params=v['TargetParams']['__items'],type=v['EmType']) for k,v in decode('AchievementData').items()]
+ACHIEVEMENT_PARAM_VI = {
+    '臂力': 'Tý Lực',
+    '体质': 'Thể Chất',
+    '敏捷': 'Mẫn Tiệp',
+    '悟性': 'Ngộ Tính',
+    '福缘': 'Phúc Duyên',
+    '医术': 'Y thuật',
+    '毒术': 'Độc thuật',
+    '暗器': 'Ám khí',
+    '轻功': 'Khinh công',
+    '拳掌': 'Quyền chưởng',
+    '御剑': 'Ngự kiếm',
+    '耍刀': 'Sái đao',
+    '长兵': 'Trường binh',
+    '短兵': 'Đoản binh',
+    '乐器': 'Âm luật',
+    '等级': 'Cấp độ',
+    '名声级别': 'Danh vọng',
+    '毒物': 'Độc vật',
+    '酒': 'Rượu',
+    '食物': 'Lương thực',
+}
+def norm_params(ps):
+    out = list(ps or [])
+    if len(out) > 1 and isinstance(out[1], str):
+        out[1] = ACHIEVEMENT_PARAM_VI.get(out[1], out[1])
+    return out
+ach=[dict(id=v['Uid'],name=clean(loc.get('AchievementName_'+k)),tip=clean(loc.get('AchievementTip_'+k)),secret=v['IsSecret'],points=v['TraitPoints'],params=norm_params(v['TargetParams']['__items']),type=v['EmType']) for k,v in decode('AchievementData').items()]
 items=[dict(id=v['Uid'],name=clean(loc.get('ItemName_'+k)),price=v['Price'],icon=v['Icon'],desc=clean(loc.get('ItemInfo_'+k))) for k,v in decode('ItemData').items() if loc.get('ItemName_'+k)]
 wanted={i['icon'] for i in items if i['icon']}
 env=UnityPy.load(str(root.parent/'UILayout/defaultlocalgroup_assets_all.bundle'))

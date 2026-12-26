@@ -23,6 +23,7 @@ import type {
 } from '../combat/types';
 import { AudioManager } from '../core/audio';
 import { getClipMeta } from '../world/animator';
+import type { CombatGridAnchor, CombatMapOverlay } from '../world/combatMapOverlay';
 
 function escaped(text: string): string {
   const el = document.createElement('span');
@@ -70,9 +71,9 @@ export class CombatUI {
   private readonly overlay: HTMLElement;
   private readonly titleEl: HTMLElement;
   private readonly roundEl: HTMLElement;
-  private readonly encounterSelect: HTMLSelectElement;
+  private readonly encounterSelect: HTMLSelectElement | null;
   private readonly turnStrip: HTMLElement;
-  private readonly gridEl: HTMLElement;
+  private readonly gridEl: HTMLElement | null;
   private readonly skillBar: HTMLElement;
   private readonly logEl: HTMLElement;
   private readonly heroStatsEl: HTMLElement;
@@ -83,13 +84,17 @@ export class CombatUI {
   private readonly btnMute: HTMLButtonElement;
 
   readonly engine = new CombatEngine();
+  private mapOverlay: CombatMapOverlay | null = null;
+  private anchorProvider?: () => CombatGridAnchor;
   private baseSkills: SkillDef[] = [];
   private skills: SkillDef[] = [];
   private encounters: EncounterDef[] = [];
   private vfxManifest: VfxManifest | null = null;
   private hoveredCell: [number, number] | null = null;
   private busy = false;
+  private outcomeReported = false;
   private autoBattle = false;
+  private sessionGen = 0;
   private btnAuto: HTMLButtonElement | null = null;
   private btnFlee: HTMLButtonElement | null = null;
   private animFrameTimer = 0;
@@ -137,9 +142,9 @@ export class CombatUI {
     this.overlay = document.getElementById('combat-overlay')!;
     this.titleEl = document.getElementById('cbt-title')!;
     this.roundEl = document.getElementById('cbt-round')!;
-    this.encounterSelect = document.getElementById('cbt-encounter-select') as HTMLSelectElement;
+    this.encounterSelect = document.getElementById('cbt-encounter-select') as HTMLSelectElement | null;
     this.turnStrip = document.getElementById('cbt-turn-strip')!;
-    this.gridEl = document.getElementById('cbt-grid')!;
+    this.gridEl = document.getElementById('cbt-grid');
     this.skillBar = document.getElementById('cbt-skills')!;
     this.logEl = document.getElementById('cbt-log')!;
     this.heroStatsEl = document.getElementById('cbt-hero-stats')!;
@@ -152,6 +157,7 @@ export class CombatUI {
     this.injectScopedStyles();
     this.injectActionTabs();
     this.injectFormationPanel();
+    this.syncOverlayHudMode();
 
     this.engine.onConsumeItem = (itemId, qty) => {
       this.resourcesProvider?.onConsumeItem?.(itemId, qty);
@@ -167,7 +173,7 @@ export class CombatUI {
       this.close(reason);
     });
     document.getElementById('cbt-restart')?.addEventListener('click', () => {
-      const enc = this.encounters.find((e) => e.id === this.encounterSelect.value) ?? this.encounters[0];
+      const enc = this.encounters.find((e) => e.id === this.encounterSelect?.value) ?? this.encounters[0];
       if (enc) this.startEncounter(enc);
     });
     this.btnEndTurn.addEventListener('click', () => void this.handleEndTurn());
@@ -206,21 +212,23 @@ export class CombatUI {
       this.btnFlee = bFlee;
     }
 
-    this.encounterSelect.addEventListener('change', () => {
-      const enc = this.encounters.find((e) => e.id === this.encounterSelect.value);
+    this.encounterSelect?.addEventListener('change', () => {
+      const enc = this.encounters.find((e) => e.id === this.encounterSelect?.value);
       if (enc) this.startEncounter(enc);
     });
 
-    void fetch('./data/vfx_manifest.json')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((m) => {
-        if (m) this.vfxManifest = m as VfxManifest;
-      })
-      .catch(() => {});
+    if (typeof fetch !== 'undefined' && typeof window !== 'undefined' && window.location?.protocol !== 'about:') {
+      void fetch('./data/vfx_manifest.json')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((m) => {
+          if (m) this.vfxManifest = m as VfxManifest;
+        })
+        .catch(() => {});
 
-    void loadCombatCatalogs('./data')
-      .then(() => loadAuxiliaryCombatCatalogs('./data'))
-      .catch(() => {});
+      void loadCombatCatalogs('./data')
+        .then(() => loadAuxiliaryCombatCatalogs('./data'))
+        .catch(() => {});
+    }
   }
 
   private injectScopedStyles(): void {
@@ -243,12 +251,36 @@ export class CombatUI {
       .cbt-form-card.picked { background:#324a3c; border-color:#79e3a6; }
       .cbt-form-card.forced { border-color:#f4cf76; }
       .cbt-aura-tag { display:inline-block; padding:1px 6px; border-radius:999px; background:rgba(95,168,255,.18); border:1px solid rgba(120,190,255,.45); color:#a8dcff; font-size:10.5px; }
+      #combat-overlay.combat-hud-layer { position:fixed; inset:0; background:transparent !important; backdrop-filter:none !important; pointer-events:none !important; display:flex; flex-direction:column; justify-content:space-between; padding:12px 16px; z-index:45; }
+      #combat-overlay.combat-hud-layer[hidden] { display:none !important; }
+      #combat-overlay.combat-hud-layer .combat-card { width:100%; height:100%; max-width:none; max-height:none; background:transparent !important; border:none !important; box-shadow:none !important; padding:0 !important; display:flex; flex-direction:column; justify-content:space-between; pointer-events:none !important; overflow:visible !important; }
+      #combat-overlay.combat-hud-layer .combat-body { flex:1; display:flex; justify-content:flex-end; align-items:flex-start; pointer-events:none !important; min-height:0; }
+      #combat-overlay.combat-hud-layer .combat-arena { flex:1; background:transparent !important; border:none !important; pointer-events:none !important; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; }
+      #combat-overlay.combat-hud-layer .combat-header,
+      #combat-overlay.combat-hud-layer .cbt-turn-strip,
+      #combat-overlay.combat-hud-layer .cbt-formation-panel,
+      #combat-overlay.combat-hud-layer .combat-footer,
+      #combat-overlay.combat-hud-layer .combat-side,
+      #combat-overlay.combat-hud-layer .cbt-result,
+      #combat-overlay.combat-hud-layer .cbt-mode-tabs { pointer-events:auto !important; background:rgba(16,22,19,0.84); border:1px solid rgba(212,173,104,0.42); border-radius:10px; backdrop-filter:blur(4px); }
+      #combat-overlay.combat-hud-layer .combat-side { width:260px; max-height:210px; overflow:auto; padding:8px 10px; margin-top:8px; }
+      #combat-overlay.combat-hud-layer .combat-header { padding:8px 14px; }
+      #combat-overlay.combat-hud-layer .cbt-turn-strip { margin-top:6px; padding:6px 10px; align-self:center; }
+      #combat-overlay.combat-hud-layer .combat-footer { padding:8px 14px; }
     `;
     document.head.appendChild(style);
   }
 
+  private syncOverlayHudMode(): void {
+    const useHudMode = this.mapOverlay !== null || this.gridEl === null;
+    this.overlay.classList.toggle('combat-hud-layer', useHudMode);
+    if (this.gridEl) {
+      this.gridEl.hidden = this.mapOverlay !== null;
+    }
+  }
+
   private injectActionTabs(): void {
-    const footer = this.skillBar.parentElement?.parentElement;
+    const footer = this.skillBar.closest('.combat-footer') ?? this.skillBar.parentElement?.parentElement;
     if (!footer || document.getElementById('cbt-mode-tabs')) return;
     const bar = document.createElement('div');
     bar.id = 'cbt-mode-tabs';
@@ -275,19 +307,59 @@ export class CombatUI {
       });
       bar.appendChild(btn);
     }
-    footer.insertBefore(bar, this.skillBar.parentElement!);
+    const targetParent = this.skillBar.parentElement;
+    if (targetParent && targetParent.parentElement === footer) {
+      footer.insertBefore(bar, targetParent);
+    } else {
+      footer.insertBefore(bar, footer.firstChild);
+    }
     this.actionTabBar = bar;
   }
 
   private injectFormationPanel(): void {
-    const arena = this.gridEl.parentElement;
-    if (!arena || document.getElementById('cbt-formation-panel')) return;
+    if (document.getElementById('cbt-formation-panel')) return;
     const panel = document.createElement('div');
     panel.id = 'cbt-formation-panel';
     panel.className = 'cbt-formation-panel';
     panel.hidden = true;
-    arena.insertBefore(panel, this.gridEl);
+    const arena = this.gridEl?.parentElement ?? this.overlay.querySelector('.combat-arena');
+    if (arena && this.gridEl && this.gridEl.parentElement === arena) {
+      arena.insertBefore(panel, this.gridEl);
+    } else if (arena) {
+      arena.insertBefore(panel, arena.firstChild);
+    } else {
+      const footer = this.overlay.querySelector('.combat-footer');
+      if (footer?.parentElement) {
+        footer.parentElement.insertBefore(panel, footer);
+      } else {
+        this.overlay.appendChild(panel);
+      }
+    }
     this.formationPanelEl = panel;
+  }
+
+  setOverlay(overlay: CombatMapOverlay | null): void {
+    if (this.mapOverlay && this.mapOverlay !== overlay) {
+      this.mapOverlay.exitCombat();
+    }
+    this.mapOverlay = overlay;
+    this.syncOverlayHudMode();
+  }
+
+  setAnchorProvider(fn: () => CombatGridAnchor): void {
+    this.anchorProvider = fn;
+  }
+
+  handleMapHover(gx: number, gy: number): void {
+    if (!this.isOpen) return;
+    if (this.hoveredCell?.[0] === gx && this.hoveredCell?.[1] === gy) return;
+    this.hoveredCell = [gx, gy];
+    this.render();
+  }
+
+  async handleMapCellClick(gx: number, gy: number): Promise<void> {
+    if (!this.isOpen) return;
+    await this.handleCellClick(gx, gy);
   }
 
   setVfxManifest(manifest: VfxManifest): void {
@@ -307,7 +379,7 @@ export class CombatUI {
       'battleWin.wav',
       'battleFailed.wav',
     ]);
-    this.encounterSelect.replaceChildren(
+    this.encounterSelect?.replaceChildren(
       ...encounters.map((e) => new Option(e.name, e.id)),
     );
   }
@@ -340,7 +412,7 @@ export class CombatUI {
     const enc =
       this.encounters.find((e) => e.id === encounterId) ?? this.encounters[0];
     if (!enc) return;
-    this.encounterSelect.value = enc.id;
+    if (this.encounterSelect) this.encounterSelect.value = enc.id;
     this.overlay.hidden = false;
     this.pendingBattleEndCb = undefined;
     this.startEncounter(enc);
@@ -365,8 +437,10 @@ export class CombatUI {
       onBattleEnd?: (res: CombatResult | { status: CombatCloseReason }) => void;
     } = {},
   ): Promise<void> {
+    const gen = ++this.sessionGen;
     await loadCombatCatalogs('./data');
     await loadAuxiliaryCombatCatalogs('./data');
+    if (gen !== this.sessionGen) return;
 
     const dynSkills = this.dynamicSkillsProvider?.();
     this.skills = dynSkills && dynSkills.length > 0 ? dynSkills : this.baseSkills;
@@ -413,6 +487,7 @@ export class CombatUI {
     });
 
     this.busy = false;
+    this.outcomeReported = false;
     this.autoBattle = false;
     if (this.btnAuto) {
       this.btnAuto.textContent = 'Tự đánh: Tắt';
@@ -424,6 +499,8 @@ export class CombatUI {
     this.resultBanner.hidden = true;
     this.pendingBattleEndCb = options.onBattleEnd;
 
+    const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
+    this.engine.setTerrainBlockedCells(anchor.blockedCells);
     this.engine.startBattleSetup(setup, {
       ambush: options.ambush,
       enterFormation: options.skipFormation ? false : undefined,
@@ -432,6 +509,8 @@ export class CombatUI {
     this.engine.selectedSkillId = this.skills[0]?.id ?? 'basic_slash';
     this.titleEl.textContent = setup.encounter.name;
     this.overlay.hidden = false;
+    this.syncOverlayHudMode();
+    this.mapOverlay?.enterCombat(this.engine, anchor, this.vfxManifest);
     this.render();
     if (this.engine.phase === 'battle') {
       void this.maybeRunEnemyTurn();
@@ -439,7 +518,9 @@ export class CombatUI {
   }
 
   close(reason: CombatCloseReason = 'manual'): void {
+    this.sessionGen++;
     window.clearInterval(this.animFrameTimer);
+    this.mapOverlay?.exitCombat();
     this.overlay.hidden = true;
     this.busy = false;
     if (reason === 'flee' || reason === 'manual' || reason === 'defeat') {
@@ -474,7 +555,9 @@ export class CombatUI {
   }
 
   private startEncounter(enc: EncounterDef, ambush = false): void {
+    this.sessionGen++;
     this.busy = false;
+    this.outcomeReported = false;
     this.autoBattle = false;
     if (this.btnAuto) {
       this.btnAuto.textContent = 'Tự đánh: Tắt';
@@ -490,6 +573,8 @@ export class CombatUI {
     const dyn = this.dynamicSkillsProvider?.();
     this.skills = dyn && dyn.length > 0 ? dyn : this.baseSkills;
     const allies = this.partyAlliesProvider?.() ?? [];
+    const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
+    this.engine.setTerrainBlockedCells(anchor.blockedCells);
     this.engine.swornAllyIds = this.resourcesProvider?.getSwornIds?.() ?? [];
     this.engine.start(enc, this.getHeroStats(), allies, ambush);
 
@@ -506,6 +591,8 @@ export class CombatUI {
 
     this.engine.selectedSkillId = this.skills[0]?.id ?? 'basic_slash';
     this.titleEl.textContent = enc.name;
+    this.syncOverlayHudMode();
+    this.mapOverlay?.enterCombat(this.engine, anchor, this.vfxManifest);
     this.render();
     void this.maybeRunEnemyTurn();
   }
@@ -519,7 +606,7 @@ export class CombatUI {
     void this.maybeRunEnemyTurn();
   }
 
-  private get selectedSkill(): SkillDef {
+  private get selectedSkill(): SkillDef | undefined {
     return (
       this.skills.find((s) => s.id === this.engine.selectedSkillId) ?? this.skills[0]
     );
@@ -594,9 +681,19 @@ export class CombatUI {
       this.close('flee');
       return;
     }
-    this.render();
-    await this.delay(450);
-    await this.handleEndTurn();
+    const gen = this.sessionGen;
+    this.busy = true;
+    try {
+      this.render();
+      await this.delay(450);
+    } finally {
+      if (gen === this.sessionGen) {
+        this.busy = false;
+      }
+    }
+    if (gen === this.sessionGen && this.isOpen) {
+      await this.handleEndTurn();
+    }
   }
 
   private async handleCellClick(gx: number, gy: number): Promise<void> {
@@ -614,6 +711,14 @@ export class CombatUI {
         }
         this.render();
         return;
+      }
+      if (!this.selectedFormationUnitId) {
+        const movable = this.engine.units.filter((u) => u.alive && u.team === 'player' && !u.isAllyNpc);
+        if (movable.length === 1) {
+          this.engine.moveFormationUnit(movable[0].id, gx, gy);
+          this.render();
+          return;
+        }
       }
       if (this.selectedFormationUnitId) {
         const moved = this.engine.moveFormationUnit(this.selectedFormationUnitId, gx, gy);
@@ -668,6 +773,7 @@ export class CombatUI {
     // 1. Self buff / heal skill
     if (
       this.actionTab === 'skills' &&
+      skill &&
       !this.engine.hasActed &&
       (skill.type === 'buff' || skill.type === 'heal') &&
       gx === active.gx &&
@@ -678,7 +784,7 @@ export class CombatUI {
     }
 
     // 2. Attack skill on valid target cell (including enemy or destructible obstacle!)
-    if (this.actionTab === 'skills' && !this.engine.hasActed && skill.type === 'attack') {
+    if (this.actionTab === 'skills' && skill && !this.engine.hasActed && skill.type === 'attack') {
       const targets = this.engine.getSkillTargetCells(active, skill);
       const inRange = targets.some(([tx, ty]) => tx === gx && ty === gy);
       const isArea = (skill.shape && skill.shape !== 'single') || skill.aoe > 0;
@@ -696,239 +802,359 @@ export class CombatUI {
   }
 
   private async performBattleItem(actor: CombatUnit, item: BattleItemDef, gx: number, gy: number): Promise<void> {
+    const gen = this.sessionGen;
     this.busy = true;
-    this.audio.playUi('consume');
-    const res = this.engine.useBattleItem(actor, item, gx, gy);
-    this.selectedItemId = null;
-    this.actionTab = 'skills';
-    this.render();
-    if (res.ok) {
-      this.spawnVfx(gx, gy, 'heal');
-      this.showFloatingEvents(res.events);
+    try {
+      this.audio.playUi('consume');
+      const res = this.engine.useBattleItem(actor, item, gx, gy);
+      this.selectedItemId = null;
+      this.actionTab = 'skills';
+      this.render();
+      if (res.ok) {
+        if (this.mapOverlay) {
+          void this.mapOverlay.playAttackEffect(actor.id, [[gx, gy]], 'heal', res.events);
+        } else {
+          this.spawnVfx(gx, gy, 'heal');
+          this.showFloatingEvents(res.events);
+        }
+      }
+      await this.delay(450);
+    } finally {
+      if (gen === this.sessionGen) {
+        this.busy = false;
+        this.checkEndBanner();
+        this.render();
+      }
     }
-    await this.delay(450);
-    this.busy = false;
-    this.checkEndBanner();
-    this.render();
-    if (this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
+    if (gen === this.sessionGen && this.isOpen && this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
       await this.handleEndTurn();
     }
   }
 
   private async performHiddenWeapon(actor: CombatUnit, item: BattleItemDef, gx: number, gy: number): Promise<void> {
+    const gen = this.sessionGen;
     this.busy = true;
-    this.audio.play('skill102.wav', 0.6);
-    await this.playUnitAnim(actor, 'attack');
-    const mastery = this.resourcesProvider?.getHiddenWeaponMastery?.() ?? 0;
-    const res = this.engine.useHiddenWeapon(actor, item, gx, gy, mastery);
-    this.selectedHidWepId = null;
-    this.actionTab = 'skills';
-    this.render();
-    if (res.ok) {
-      const vfx = parseItemCombatAction(item).vfx;
-      for (const [fx, fy] of res.hitCells.slice(0, 6)) this.spawnVfx(fx, fy, vfx);
-      this.showFloatingEvents(res.events);
-      if (res.events.some((e) => !e.isDodge && e.amount > 0)) this.shakeArena();
+    try {
+      this.audio.play('skill102.wav', 0.6);
+      await this.playUnitAnim(actor, 'attack');
+      if (gen !== this.sessionGen || !this.isOpen) return;
+      const mastery = this.resourcesProvider?.getHiddenWeaponMastery?.() ?? 0;
+      const res = this.engine.useHiddenWeapon(actor, item, gx, gy, mastery);
+      this.selectedHidWepId = null;
+      this.actionTab = 'skills';
+      this.render();
+      if (res.ok) {
+        const vfx = parseItemCombatAction(item).vfx;
+        if (this.mapOverlay) {
+          void this.mapOverlay.playAttackEffect(actor.id, res.hitCells, vfx, res.events);
+        } else {
+          for (const [fx, fy] of res.hitCells.slice(0, 6)) this.spawnVfx(fx, fy, vfx);
+          this.showFloatingEvents(res.events);
+        }
+        if (res.events.some((e) => !e.isDodge && e.amount > 0)) this.shakeArena();
+      }
+      await this.delay(480);
+    } finally {
+      if (gen === this.sessionGen) {
+        this.busy = false;
+        this.checkEndBanner();
+        this.render();
+      }
     }
-    await this.delay(480);
-    this.busy = false;
-    this.checkEndBanner();
-    this.render();
-    if (this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
+    if (gen === this.sessionGen && this.isOpen && this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
       await this.handleEndTurn();
     }
   }
 
   private async performSwornCombo(actor: CombatUnit, combo: SwornComboMove, gx: number, gy: number): Promise<void> {
+    const gen = this.sessionGen;
     this.busy = true;
-    this.audio.play('skill102.wav', 0.7);
-    await this.playUnitAnim(actor, 'skill');
-    const res = this.engine.useSwornCombo(actor.id, combo, gx, gy);
-    this.selectedComboId = null;
-    this.actionTab = 'skills';
-    this.render();
-    if (res.ok) {
-      // Dual VFX on partner + target cells
-      if (res.partnerUnitId) {
-        const partner = this.engine.units.find((u) => u.id === res.partnerUnitId);
-        if (partner) this.spawnVfx(partner.gx, partner.gy, 'gold');
+    try {
+      this.audio.play('skill102.wav', 0.7);
+      await this.playUnitAnim(actor, 'skill');
+      if (gen !== this.sessionGen || !this.isOpen) return;
+      const res = this.engine.useSwornCombo(actor.id, combo, gx, gy);
+      this.selectedComboId = null;
+      this.actionTab = 'skills';
+      this.render();
+      if (res.ok) {
+        if (this.mapOverlay) {
+          if (res.partnerUnitId) {
+            const partner = this.engine.units.find((u) => u.id === res.partnerUnitId);
+            if (partner) void this.mapOverlay.playAttackEffect(partner.id, [[partner.gx, partner.gy]], 'gold', []);
+          }
+          void this.mapOverlay.playAttackEffect(actor.id, res.hitCells, combo.vfx, res.events);
+        } else {
+          if (res.partnerUnitId) {
+            const partner = this.engine.units.find((u) => u.id === res.partnerUnitId);
+            if (partner) this.spawnVfx(partner.gx, partner.gy, 'gold');
+          }
+          for (const [fx, fy] of res.hitCells.slice(0, 6)) this.spawnVfx(fx, fy, combo.vfx);
+          this.showFloatingEvents(res.events);
+        }
+        this.shakeArena();
       }
-      for (const [fx, fy] of res.hitCells.slice(0, 6)) this.spawnVfx(fx, fy, combo.vfx);
-      this.showFloatingEvents(res.events);
-      this.shakeArena();
+      await this.delay(540);
+    } finally {
+      if (gen === this.sessionGen) {
+        this.busy = false;
+        this.checkEndBanner();
+        this.render();
+      }
     }
-    await this.delay(540);
-    this.busy = false;
-    this.checkEndBanner();
-    this.render();
-    if (this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
+    if (gen === this.sessionGen && this.isOpen && this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
       await this.handleEndTurn();
     }
   }
 
   private async performSkill(actor: CombatUnit, skill: SkillDef, tx: number, ty: number): Promise<void> {
+    const gen = this.sessionGen;
     this.busy = true;
-    this.audio.play(skill.sfx, 0.6);
+    try {
+      this.audio.play(skill.sfx, 0.6);
 
-    await this.playUnitAnim(actor, skill.anim);
+      await this.playUnitAnim(actor, skill.anim);
+      if (gen !== this.sessionGen || !this.isOpen) return;
 
-    const { events, hitCells } = this.engine.useSkill(actor, skill, tx, ty);
-    this.render();
+      const { events, hitCells } = this.engine.useSkill(actor, skill, tx, ty);
+      this.render();
 
-    const cellsToFx = hitCells.length > 0 ? hitCells : [[tx, ty] as [number, number]];
-    for (const [fxX, fxY] of cellsToFx.slice(0, 6)) {
-      this.spawnVfx(fxX, fxY, skill.vfx);
-    }
-    for (const ev of events) {
-      if (ev.isCounter && ev.vfxRole) {
-        this.spawnVfx(ev.gx, ev.gy, ev.vfxRole);
+      const cellsToFx = hitCells.length > 0 ? hitCells : [[tx, ty] as [number, number]];
+      if (this.mapOverlay) {
+        void this.mapOverlay.playAttackEffect(actor.id, cellsToFx, skill.vfx, events);
+        for (const ev of events) {
+          if (ev.isCounter && ev.vfxRole) {
+            void this.mapOverlay.playAttackEffect(actor.id, [[ev.gx, ev.gy]], ev.vfxRole, []);
+          }
+        }
+      } else {
+        for (const [fxX, fxY] of cellsToFx.slice(0, 6)) {
+          this.spawnVfx(fxX, fxY, skill.vfx);
+        }
+        for (const ev of events) {
+          if (ev.isCounter && ev.vfxRole) {
+            this.spawnVfx(ev.gx, ev.gy, ev.vfxRole);
+          }
+        }
+        this.showFloatingEvents(events);
+      }
+      if (events.some((e) => !e.isHeal && !e.isShield && !e.isDodge && e.amount > 0)) {
+        this.shakeArena();
+      }
+
+      await this.delay(520);
+    } finally {
+      if (gen === this.sessionGen) {
+        this.busy = false;
+        this.checkEndBanner();
+        this.render();
       }
     }
 
-    this.showFloatingEvents(events);
-    if (events.some((e) => !e.isHeal && !e.isShield && !e.isDodge && e.amount > 0)) {
-      this.shakeArena();
-    }
-
-    await this.delay(520);
-    this.busy = false;
-    this.checkEndBanner();
-    this.render();
-
-    if (this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
+    if (gen === this.sessionGen && this.isOpen && this.engine.outcome === 'ongoing' && actor.team === 'player' && this.engine.hasActed) {
       await this.handleEndTurn();
     }
   }
 
   private async handleEndTurn(): Promise<void> {
     if (this.busy || this.engine.outcome !== 'ongoing' || this.engine.phase !== 'battle') return;
+    const gen = this.sessionGen;
     this.busy = true;
-    const dotEvents = this.engine.endTurn();
-    this.render();
-    if (dotEvents.length) this.showFloatingEvents(dotEvents);
-    this.checkEndBanner();
-    this.busy = false;
-    if (this.engine.outcome === 'ongoing') {
+    try {
+      const dotEvents = this.engine.endTurn();
+      if (dotEvents.length) this.showFloatingEvents(dotEvents);
+      this.checkEndBanner();
+    } finally {
+      if (gen === this.sessionGen) {
+        this.busy = false;
+        this.render();
+      }
+    }
+    if (gen === this.sessionGen && this.isOpen && this.engine.outcome === 'ongoing') {
       await this.maybeRunEnemyTurn();
     }
   }
 
   private async maybeRunEnemyTurn(): Promise<void> {
-    while (this.engine.outcome === 'ongoing' && this.engine.phase === 'battle') {
-      const unit = this.engine.activeUnit;
-      if (!unit) break;
+    const gen = this.sessionGen;
+    try {
+      while (gen === this.sessionGen && this.isOpen && this.engine.outcome === 'ongoing' && this.engine.phase === 'battle') {
+        const unit = this.engine.activeUnit;
+        if (!unit) {
+          this.busy = true;
+          this.render();
+          const dotEvents = this.engine.endTurn();
+          if (dotEvents.length) this.showFloatingEvents(dotEvents);
+          this.checkEndBanner();
+          this.busy = false;
+          this.render();
+          if (!this.engine.activeUnit && this.engine.outcome === 'ongoing') {
+            break;
+          }
+          continue;
+        }
 
-      if (unit.team === 'player' && this.engine.hasActed) {
-        await this.delay(520);
-        const dotEvents = this.engine.endTurn();
-        this.render();
-        if (dotEvents.length) this.showFloatingEvents(dotEvents);
-        this.checkEndBanner();
-        continue;
-      }
+        if (unit.team === 'player' && this.engine.hasActed) {
+          this.busy = true;
+          this.render();
+          await this.delay(520);
+          if (gen !== this.sessionGen || !this.isOpen) break;
+          const dotEvents = this.engine.endTurn();
+          if (dotEvents.length) this.showFloatingEvents(dotEvents);
+          this.checkEndBanner();
+          this.busy = false;
+          this.render();
+          continue;
+        }
 
-      if (unit.team === 'player') {
-        if (!this.autoBattle && !unit.isAllyNpc) break;
-        if (unit.isAllyNpc && unit.controllable) break;
+        if (unit.team === 'player') {
+          if (!this.autoBattle && !unit.isAllyNpc) break;
+          if (unit.isAllyNpc && unit.controllable) break;
+          this.busy = true;
+          this.render();
+          await this.delay(300);
+          if (gen !== this.sessionGen || !this.isOpen) break;
+          if (this.engine.outcome !== 'ongoing' || this.engine.phase !== 'battle' || this.engine.activeUnit !== unit) {
+            this.busy = false;
+            continue;
+          }
+          const enemies = this.engine.units.filter((u) => u.alive && u.team === 'enemy');
+          if (enemies.length === 0) {
+            this.busy = false;
+            this.render();
+            break;
+          }
+          const target = enemies.sort(
+            (a, b) =>
+              Math.hypot(a.gx - unit.gx, a.gy - unit.gy) -
+              Math.hypot(b.gx - unit.gx, b.gy - unit.gy),
+          )[0];
+
+          const unitSkills = unit.skills && unit.skills.length > 0 ? unit.skills : this.skills;
+          const healSkill = unitSkills.find(
+            (s) => s.type === 'heal' && unit.mp >= s.mpCost && (unit.cooldowns[s.id] ?? 0) <= 0,
+          );
+          if (healSkill && unit.hp < unit.maxHp * 0.45 && !this.engine.hasActed) {
+            this.busy = false;
+            await this.performSkill(unit, healSkill, unit.gx, unit.gy);
+            return;
+          }
+
+          const usable = unitSkills.filter(
+            (s) => s.type === 'attack' && unit.mp >= s.mpCost && (unit.cooldowns[s.id] ?? 0) <= 0,
+          );
+          const bestSkill = usable.length > 0
+            ? [...usable].sort((a, b) => b.power - a.power)[0]
+            : null;
+          const desiredRange = bestSkill ? bestSkill.range : Math.max(1, unit.attackRange);
+          const dist = Math.abs(target.gx - unit.gx) + Math.abs(target.gy - unit.gy);
+          if (dist > desiredRange && !this.engine.hasMoved) {
+            const cells = this.engine.getReachableCells(unit);
+            if (cells.length > 0) {
+              cells.sort(
+                (a, b) =>
+                  Math.abs(a[0] - target.gx) +
+                  Math.abs(a[1] - target.gy) -
+                  (Math.abs(b[0] - target.gx) + Math.abs(b[1] - target.gy)),
+              );
+              this.engine.moveUnit(unit, cells[0][0], cells[0][1]);
+              this.render();
+              await this.delay(220);
+              if (gen !== this.sessionGen || !this.isOpen) break;
+            }
+          }
+          const distAfter = Math.abs(target.gx - unit.gx) + Math.abs(target.gy - unit.gy);
+          if (
+            bestSkill &&
+            distAfter <= bestSkill.range &&
+            !this.engine.hasActed &&
+            unit.mp >= bestSkill.mpCost &&
+            (unit.cooldowns[bestSkill.id] ?? 0) <= 0
+          ) {
+            this.busy = false;
+            await this.performSkill(unit, bestSkill, target.gx, target.gy);
+            return;
+          }
+          const dotEvents = this.engine.endTurn();
+          if (dotEvents.length) this.showFloatingEvents(dotEvents);
+          this.checkEndBanner();
+          this.busy = false;
+          this.render();
+          continue;
+        }
+
         this.busy = true;
         this.render();
-        await this.delay(300);
-        const enemies = this.engine.units.filter((u) => u.alive && u.team === 'enemy');
-        if (enemies.length === 0) {
+        await this.delay(380);
+        if (gen !== this.sessionGen || !this.isOpen) break;
+
+        const enemy = this.engine.activeUnit;
+        if (!enemy) {
           this.busy = false;
+          if (this.engine.outcome === 'ongoing' && this.engine.phase === 'battle') {
+            continue;
+          }
           break;
         }
-        const target = enemies.sort(
-          (a, b) =>
-            Math.hypot(a.gx - unit.gx, a.gy - unit.gy) -
-            Math.hypot(b.gx - unit.gx, b.gy - unit.gy),
-        )[0];
-
-        const healSkill = this.skills.find(
-          (s) => s.type === 'heal' && unit.mp >= s.mpCost && (unit.cooldowns[s.id] ?? 0) <= 0,
-        );
-        if (healSkill && unit.hp < unit.maxHp * 0.45 && !this.engine.hasActed) {
-          this.busy = false;
-          await this.performSkill(unit, healSkill, unit.gx, unit.gy);
-          return;
-        }
-
-        const unitSkills = unit.skills && unit.skills.length > 0 ? unit.skills : this.skills;
-        const usable = unitSkills.filter(
-          (s) => s.type === 'attack' && unit.mp >= s.mpCost && (unit.cooldowns[s.id] ?? 0) <= 0,
-        );
-        const bestSkill = usable.sort((a, b) => b.power - a.power)[0] ?? unitSkills[0];
-        const dist = Math.abs(target.gx - unit.gx) + Math.abs(target.gy - unit.gy);
-        if (dist > bestSkill.range && !this.engine.hasMoved) {
-          const cells = this.engine.getReachableCells(unit);
-          if (cells.length > 0) {
-            cells.sort(
-              (a, b) =>
-                Math.abs(a[0] - target.gx) +
-                Math.abs(a[1] - target.gy) -
-                (Math.abs(b[0] - target.gx) + Math.abs(b[1] - target.gy)),
-            );
-            this.engine.moveUnit(unit, cells[0][0], cells[0][1]);
+        if (!this.engine.hasActed) {
+          const { events, hitCells, vfxRole } = this.engine.runEnemyAI(enemy);
+          if (events.length > 0) {
+            this.audio.play('skill101.wav', 0.5);
+            await this.playUnitAnim(enemy, 'attack');
+            if (gen !== this.sessionGen || !this.isOpen) break;
             this.render();
-            await this.delay(220);
+            if (this.mapOverlay) {
+              void this.mapOverlay.playAttackEffect(enemy.id, hitCells.slice(0, 4), vfxRole, events);
+              for (const ev of events) {
+                if (ev.isCounter && ev.vfxRole) {
+                  void this.mapOverlay.playAttackEffect(enemy.id, [[ev.gx, ev.gy]], ev.vfxRole, []);
+                }
+              }
+            } else {
+              for (const [fxX, fxY] of hitCells.slice(0, 4)) {
+                this.spawnVfx(fxX, fxY, vfxRole);
+              }
+              for (const ev of events) {
+                if (ev.isCounter && ev.vfxRole) this.spawnVfx(ev.gx, ev.gy, ev.vfxRole);
+              }
+              this.showFloatingEvents(events);
+            }
+            if (events.some((e) => !e.isDodge && e.amount > 0)) this.shakeArena();
+          } else {
+            this.render();
+            if (events.length > 0) this.showFloatingEvents(events);
           }
+          this.checkEndBanner();
         }
-        const distAfter = Math.abs(target.gx - unit.gx) + Math.abs(target.gy - unit.gy);
-        if (distAfter <= bestSkill.range && !this.engine.hasActed) {
+
+        if (this.engine.outcome !== 'ongoing') {
           this.busy = false;
-          await this.performSkill(unit, bestSkill, target.gx, target.gy);
-          return;
+          this.render();
+          break;
         }
+
+        await this.delay(460);
+        if (gen !== this.sessionGen || !this.isOpen) break;
         const dotEvents = this.engine.endTurn();
-        this.render();
         if (dotEvents.length) this.showFloatingEvents(dotEvents);
         this.checkEndBanner();
         this.busy = false;
-        continue;
+        this.render();
       }
-
-      this.busy = true;
-      this.render();
-      await this.delay(380);
-
-      const enemy = this.engine.activeUnit;
-      if (!enemy) break;
-      if (!this.engine.hasActed) {
-        const { events, hitCells, vfxRole } = this.engine.runEnemyAI(enemy);
-        if (events.length > 0) {
-          this.audio.play('skill101.wav', 0.5);
-          await this.playUnitAnim(enemy, 'attack');
-          this.render();
-          for (const [fxX, fxY] of hitCells.slice(0, 4)) {
-            this.spawnVfx(fxX, fxY, vfxRole);
-          }
-          for (const ev of events) {
-            if (ev.isCounter && ev.vfxRole) this.spawnVfx(ev.gx, ev.gy, ev.vfxRole);
-          }
-          if (events.some((e) => !e.isDodge && e.amount > 0)) this.shakeArena();
-        } else {
+    } finally {
+      if (gen === this.sessionGen) {
+        this.busy = false;
+        if (this.isOpen) {
+          this.checkEndBanner();
           this.render();
         }
-        this.showFloatingEvents(events);
-        this.checkEndBanner();
       }
-
-      if (this.engine.outcome !== 'ongoing') {
-        this.busy = false;
-        break;
-      }
-
-      await this.delay(460);
-      const dotEvents = this.engine.endTurn();
-      this.render();
-      if (dotEvents.length) this.showFloatingEvents(dotEvents);
-      this.checkEndBanner();
-      this.busy = false;
     }
   }
 
   private checkEndBanner(): void {
-    if (this.engine.outcome === 'ongoing') return;
+    if (this.engine.outcome === 'ongoing' || this.outcomeReported) return;
+    this.outcomeReported = true;
     this.resultBanner.hidden = false;
     const enc = this.engine.encounter!;
 
@@ -960,7 +1186,14 @@ export class CombatUI {
   }
 
   private playUnitAnim(unit: CombatUnit, kind: 'attack' | 'skill' | 'hit' | 'die'): Promise<void> {
+    if (this.mapOverlay) {
+      return this.mapOverlay.playUnitAnim(unit.id, kind);
+    }
     return new Promise((resolve) => {
+      if (!this.gridEl) {
+        resolve();
+        return;
+      }
       const m = unit.sprite.match(/\/([ZB]?)(\d+(?:-\d+)?)(?:_|\.png)/i);
       const charId = m?.[2] ?? '100';
       const clip = getClipMeta(charId, 'Z', kind) ?? getClipMeta(charId, 'Z', 'attack');
@@ -969,10 +1202,16 @@ export class CombatUI {
         resolve();
         return;
       }
+      const gen = this.sessionGen;
       const intervalMs = Math.max(36, Math.round(1000 / Math.max(4, clip.sr * 1.9)));
       let frame = 0;
       window.clearInterval(this.animFrameTimer);
       this.animFrameTimer = window.setInterval(() => {
+        if (gen !== this.sessionGen) {
+          window.clearInterval(this.animFrameTimer);
+          resolve();
+          return;
+        }
         if (frame >= clip.f.length) {
           window.clearInterval(this.animFrameTimer);
           if (kind !== 'die') img.src = unit.sprite;
@@ -986,6 +1225,11 @@ export class CombatUI {
   }
 
   private spawnVfx(gx: number, gy: number, vfx: VfxRole): void {
+    if (this.mapOverlay) {
+      void this.mapOverlay.playAttackEffect('', [[gx, gy]], vfx, []);
+      return;
+    }
+    if (!this.gridEl) return;
     const cell = this.gridEl.querySelector(`[data-cell="${gx},${gy}"]`) as HTMLElement | null;
     if (!cell) return;
     const roleKey = vfx === 'wave' ? 'qi_wave' : vfx;
@@ -1033,8 +1277,13 @@ export class CombatUI {
   }
 
   private showFloatingEvents(events: DamageEvent[]): void {
+    if (this.mapOverlay) {
+      this.mapOverlay.showFloatingEvents(events);
+      return;
+    }
+    if (!this.gridEl) return;
     events.forEach((e, i) => {
-      const cell = this.gridEl.querySelector(`[data-cell="${e.gx},${e.gy}"]`) as HTMLElement | null;
+      const cell = this.gridEl?.querySelector(`[data-cell="${e.gx},${e.gy}"]`) as HTMLElement | null;
       if (!cell) return;
       const pop = document.createElement('div');
       pop.className = 'cbt-float';
@@ -1068,6 +1317,7 @@ export class CombatUI {
   }
 
   private shakeArena(): void {
+    if (!this.gridEl) return;
     this.gridEl.classList.remove('shake');
     void this.gridEl.offsetWidth;
     this.gridEl.classList.add('shake');
@@ -1152,7 +1402,7 @@ export class CombatUI {
         btn.className = 'skill-btn';
         const cd = active?.cooldowns[s.id] ?? 0;
         const noMp = (active?.mp ?? 0) < s.mpCost;
-        if (s.id === skill.id) btn.classList.add('selected');
+        if (s.id === skill?.id) btn.classList.add('selected');
         btn.disabled = !isPlayerTurn || this.engine.hasActed || cd > 0 || noMp || this.busy;
         btn.title = s.desc;
         const shapeTxt = s.type === 'attack' ? SHAPE_LABEL[s.shape ?? (s.aoe > 0 ? 'diamond' : 'single')] : 'Bản thân';
@@ -1365,7 +1615,7 @@ export class CombatUI {
     if (isPlayerTurn && active) {
       for (const [x, y] of this.engine.getReachableCells(active)) moveSet.add(`${x},${y}`);
 
-      if (this.actionTab === 'skills') {
+      if (this.actionTab === 'skills' && skill) {
         for (const [x, y] of this.engine.getSkillTargetCells(active, skill)) targetSet.add(`${x},${y}`);
         if (this.hoveredCell && targetSet.has(`${this.hoveredCell[0]},${this.hoveredCell[1]}`)) {
           const affected = this.engine.getAffectedCells(active, this.hoveredCell[0], this.hoveredCell[1], skill);
@@ -1417,88 +1667,102 @@ export class CombatUI {
       }
     }
 
-    this.gridEl.replaceChildren();
-    for (let y = 0; y < GRID_ROWS; y++) {
-      for (let x = 0; x < GRID_COLS; x++) {
-        const key = `${x},${y}`;
-        const cell = document.createElement('div');
-        cell.className = 'cbt-cell';
-        cell.dataset.cell = key;
+    if (this.mapOverlay) {
+      this.mapOverlay.syncState(
+        this.engine,
+        moveSet,
+        targetSet,
+        aoeSet,
+        formationSlotSet,
+        this.hoveredCell,
+        this.selectedFormationUnitId,
+      );
+      if (this.gridEl) this.gridEl.hidden = true;
+    } else if (this.gridEl) {
+      this.gridEl.hidden = false;
+      this.gridEl.replaceChildren();
+      for (let y = 0; y < GRID_ROWS; y++) {
+        for (let x = 0; x < GRID_COLS; x++) {
+          const key = `${x},${y}`;
+          const cell = document.createElement('div');
+          cell.className = 'cbt-cell';
+          cell.dataset.cell = key;
 
-        if (formationSlotSet.has(key)) cell.classList.add('formation-slot');
-        if (moveSet.has(key)) cell.classList.add('can-move');
-        if (targetSet.has(key)) {
-          const isSupport = this.actionTab === 'items' || (this.actionTab === 'skills' && skill.type !== 'attack');
-          cell.classList.add(isSupport ? 'can-buff' : 'can-atk');
-        }
-        if (aoeSet.has(key)) cell.classList.add('in-aoe');
-
-        const obs = this.engine.getObstacleAt(x, y);
-        const unit = this.engine.getUnitAt(x, y);
-
-        if (obs && !unit) {
-          const hpPct = Math.round((obs.hp / obs.maxHp) * 100);
-          const wrap = document.createElement('div');
-          wrap.className = 'cbt-obstacle';
-          wrap.dataset.obstacle = obs.id;
-          wrap.innerHTML = `
-            <div class="unit-hp-bar"><div class="unit-hp-fill" style="width:${hpPct}%;background:#d8a14a"></div></div>
-            <div class="cbt-obstacle-icon">${OBSTACLE_ICON[obs.kind ?? 'crate']}</div>
-            <div class="cbt-obstacle-name">${escaped(obs.name)}</div>
-          `;
-          cell.appendChild(wrap);
-        }
-
-        if (unit) {
-          if (unit.id === active?.id) cell.classList.add('active-unit');
-          if (isFormation && unit.id === this.selectedFormationUnitId) cell.classList.add('formation-selected');
-          const wrap = document.createElement('div');
-          wrap.className = `cbt-unit ${unit.team}`;
-          wrap.dataset.unit = unit.id;
-
-          const hpPct = Math.round((unit.hp / unit.maxHp) * 100);
-          const atbPct = Math.min(100, Math.round((unit.atb / 1000) * 100));
-          const flipCss = unit.facing === 'W' ? 'transform:scaleX(-1);' : '';
-          const backstabHint =
-            isPlayerTurn &&
-            active &&
-            unit.team === 'enemy' &&
-            targetSet.has(key) &&
-            this.engine.isBackstabPreview(active, x, y);
-
-          const debuffs = unit.buffs
-            .map((b) => `<span class="mini-buff ${b.id === 'atk_up' || b.id === 'def_up' || b.id === 'spd_up' || b.id === 'crit_up' ? 'good' : 'bad'}">${b.name}</span>`)
-            .join('');
-
-          wrap.innerHTML = `
-            <div class="unit-hp-bar">
-              <div class="unit-hp-fill ${unit.team}" style="width:${hpPct}%"></div>
-            </div>
-            <div style="width:82%;height:3px;background:rgba(0,0,0,.55);border-radius:2px;margin:1px auto 2px;overflow:hidden">
-              <div style="width:${atbPct}%;height:100%;background:#f4cf76"></div>
-            </div>
-            <img src="${unit.sprite}" alt="${escaped(unit.name)}" style="${flipCss}" />
-            <div class="unit-name">${FACING_ARROW[unit.facing]} ${escaped(unit.name)}${unit.auras && unit.auras.length > 0 ? ' ✦' : ''}</div>
-            ${backstabHint ? `<div class="unit-buffs"><span class="mini-buff good">⚡ Tập hậu +25%</span></div>` : ''}
-            ${debuffs ? `<div class="unit-buffs">${debuffs}</div>` : ''}
-          `;
-          cell.appendChild(wrap);
-        }
-
-        cell.addEventListener('mouseenter', () => {
-          if (this.hoveredCell?.[0] === x && this.hoveredCell?.[1] === y) return;
-          this.hoveredCell = [x, y];
-          if (
-            (this.actionTab === 'skills' && ((skill.shape && skill.shape !== 'single') || skill.aoe > 0)) ||
-            (this.actionTab === 'hidwep' && this.selectedHidWepId) ||
-            (this.actionTab === 'combo' && this.selectedComboId)
-          ) {
-            this.render();
+          if (formationSlotSet.has(key)) cell.classList.add('formation-slot');
+          if (moveSet.has(key)) cell.classList.add('can-move');
+          if (targetSet.has(key)) {
+            const isSupport = this.actionTab === 'items' || (this.actionTab === 'skills' && Boolean(skill) && skill!.type !== 'attack');
+            cell.classList.add(isSupport ? 'can-buff' : 'can-atk');
           }
-        });
-        cell.addEventListener('click', () => void this.handleCellClick(x, y));
+          if (aoeSet.has(key)) cell.classList.add('in-aoe');
 
-        this.gridEl.appendChild(cell);
+          const obs = this.engine.getObstacleAt(x, y);
+          const unit = this.engine.getUnitAt(x, y);
+
+          if (obs && !unit) {
+            const hpPct = Math.round((obs.hp / obs.maxHp) * 100);
+            const wrap = document.createElement('div');
+            wrap.className = 'cbt-obstacle';
+            wrap.dataset.obstacle = obs.id;
+            wrap.innerHTML = `
+              <div class="unit-hp-bar"><div class="unit-hp-fill" style="width:${hpPct}%;background:#d8a14a"></div></div>
+              <div class="cbt-obstacle-icon">${OBSTACLE_ICON[obs.kind ?? 'crate']}</div>
+              <div class="cbt-obstacle-name">${escaped(obs.name)}</div>
+            `;
+            cell.appendChild(wrap);
+          }
+
+          if (unit) {
+            if (unit.id === active?.id) cell.classList.add('active-unit');
+            if (isFormation && unit.id === this.selectedFormationUnitId) cell.classList.add('formation-selected');
+            const wrap = document.createElement('div');
+            wrap.className = `cbt-unit ${unit.team}`;
+            wrap.dataset.unit = unit.id;
+
+            const hpPct = Math.round((unit.hp / unit.maxHp) * 100);
+            const atbPct = Math.min(100, Math.round((unit.atb / 1000) * 100));
+            const flipCss = unit.facing === 'W' ? 'transform:scaleX(-1);' : '';
+            const backstabHint =
+              isPlayerTurn &&
+              active &&
+              unit.team === 'enemy' &&
+              targetSet.has(key) &&
+              this.engine.isBackstabPreview(active, x, y);
+
+            const debuffs = unit.buffs
+              .map((b) => `<span class="mini-buff ${b.id === 'atk_up' || b.id === 'def_up' || b.id === 'spd_up' || b.id === 'crit_up' ? 'good' : 'bad'}">${b.name}</span>`)
+              .join('');
+
+            wrap.innerHTML = `
+              <div class="unit-hp-bar">
+                <div class="unit-hp-fill ${unit.team}" style="width:${hpPct}%"></div>
+              </div>
+              <div style="width:82%;height:3px;background:rgba(0,0,0,.55);border-radius:2px;margin:1px auto 2px;overflow:hidden">
+                <div style="width:${atbPct}%;height:100%;background:#f4cf76"></div>
+              </div>
+              <img src="${unit.sprite}" alt="${escaped(unit.name)}" style="${flipCss}" />
+              <div class="unit-name">${FACING_ARROW[unit.facing]} ${escaped(unit.name)}${unit.auras && unit.auras.length > 0 ? ' ✦' : ''}</div>
+              ${backstabHint ? `<div class="unit-buffs"><span class="mini-buff good">⚡ Tập hậu +25%</span></div>` : ''}
+              ${debuffs ? `<div class="unit-buffs">${debuffs}</div>` : ''}
+            `;
+            cell.appendChild(wrap);
+          }
+
+          cell.addEventListener('mouseenter', () => {
+            if (this.hoveredCell?.[0] === x && this.hoveredCell?.[1] === y) return;
+            this.hoveredCell = [x, y];
+            if (
+              (this.actionTab === 'skills' && skill && ((skill.shape && skill.shape !== 'single') || skill.aoe > 0)) ||
+              (this.actionTab === 'hidwep' && this.selectedHidWepId) ||
+              (this.actionTab === 'combo' && this.selectedComboId)
+            ) {
+              this.render();
+            }
+          });
+          cell.addEventListener('click', () => void this.handleCellClick(x, y));
+
+          this.gridEl.appendChild(cell);
+        }
       }
     }
 

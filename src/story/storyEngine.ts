@@ -1,6 +1,7 @@
 import {
   evaluateConditions,
   executeActionNode,
+  pickWeightedRandomBranch,
   type StoryChoice,
   type StoryCondition,
   type StoryEvaluationContext,
@@ -108,6 +109,7 @@ export interface MasterStoryGraph {
   id: string;
   title: string;
   start: string;
+  playEntries?: string[];
   maps: string[];
   npcs: number[];
   req: string[];
@@ -121,6 +123,19 @@ export interface MasterStoryGraph {
   repeat?: boolean;
   forceFinish?: boolean;
   minTimeDiv?: number;
+}
+
+export interface PendingStoryEntry {
+  graph: MasterStoryGraph;
+  initialNodeId?: string;
+}
+
+export type BattleOutcomeInput = 'win' | 'lose' | 'escape' | 'victory' | 'defeat' | 'flee';
+
+export function battleOutcomeToResultCode(outcome: BattleOutcomeInput): number {
+  if (outcome === 'win' || outcome === 'victory') return 0;
+  if (outcome === 'lose' || outcome === 'defeat') return 1;
+  return 3;
 }
 
 export type MainStoryCategoryId =
@@ -361,6 +376,8 @@ export class StoryEngine {
   newsLogs: Array<{ newsType: number; key: string; text: string; day: number }> = [];
   journalLogs: StoryJournalEntry[] = [];
   pendingFight: StoryFightRequest | null = null;
+  suspendedNodes: Record<string, string[]> = {};
+  lastBattleResult: number | null = null;
 
   private readonly dialogCache = new Map<number, Record<string, ScenarioData>>();
   private readonly graphCache = new Map<number, Record<string, MasterStoryGraph>>();
@@ -409,6 +426,8 @@ export class StoryEngine {
     this.newsLogs = [];
     this.journalLogs = [];
     this.pendingFight = null;
+    this.suspendedNodes = {};
+    this.lastBattleResult = null;
   }
 
   getCategories(): StoryCategoryDef[] {
@@ -594,38 +613,130 @@ export class StoryEngine {
     this.pendingFight = req;
   }
 
+  suspendStory(storyId: string, nodeIds: string[], scenario?: StoryEvaluationContext['scenario']): void {
+    if (!storyId) return;
+    const clean = [...new Set(nodeIds.filter(Boolean))];
+    if (clean.length === 0) {
+      delete this.suspendedNodes[storyId];
+      scenario?.clearSuspendedNodes(storyId);
+    } else {
+      this.suspendedNodes[storyId] = clean;
+      scenario?.setSuspendedNodes(storyId, clean);
+    }
+  }
+
+  clearSuspended(storyId: string, scenario?: StoryEvaluationContext['scenario']): void {
+    if (!storyId) return;
+    delete this.suspendedNodes[storyId];
+    scenario?.clearSuspendedNodes(storyId);
+  }
+
+  getSuspendedNodeIds(storyId: string, scenario?: StoryEvaluationContext['scenario']): string[] {
+    const local = this.suspendedNodes[storyId];
+    if (local && local.length > 0) return local;
+    return scenario?.getSuspendedNodes(storyId) ?? [];
+  }
+
+  private toEvalContext(flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext): StoryEvaluationContext {
+    if (isContextObj(flagsOrCtx)) return flagsOrCtx;
+    return {
+      flags: flagsOrCtx,
+      completedStories: this.completedStories,
+      closedStories: this.closedStories,
+      timedOutStories: this.timedOutStories,
+      lastBattleResult: this.lastBattleResult,
+    };
+  }
+
+  private canNodeRun(
+    node: StoryNode | undefined,
+    graph: MasterStoryGraph,
+    ctx: StoryEvaluationContext,
+    depth = 0,
+  ): boolean {
+    if (!node || depth > 8) return false;
+    if (node.conds && !evaluateConditions(node.conds, ctx)) return false;
+    if (
+      node.t === 'pass' &&
+      !node.nx &&
+      (!node.ch || node.ch.length === 0) &&
+      (!node.rand || node.rand.length === 0) &&
+      node.nexts &&
+      node.nexts.length > 0
+    ) {
+      return node.nexts.some((tid) => this.canNodeRun(graph.nodes[tid], graph, ctx, depth + 1));
+    }
+    return true;
+  }
+
+  resolveStoryEntryNodeId(graph: MasterStoryGraph, ctx: StoryEvaluationContext): string {
+    if (graph.playEntries && graph.playEntries.length > 0) {
+      for (const eid of graph.playEntries) {
+        const node = graph.nodes[eid];
+        if (node && this.canNodeRun(node, graph, ctx)) {
+          return eid;
+        }
+      }
+      for (const eid of graph.playEntries) {
+        if (graph.nodes[eid]) return eid;
+      }
+    }
+    return graph.start;
+  }
+
+  resolveResumableNodeId(graph: MasterStoryGraph, ctx: StoryEvaluationContext): string | null {
+    const waiting = this.getSuspendedNodeIds(graph.id, ctx.scenario);
+    if (waiting.length === 0) return null;
+    for (const nid of waiting) {
+      const node = graph.nodes[nid];
+      if (node && this.canNodeRun(node, graph, ctx)) {
+        return nid;
+      }
+    }
+    return null;
+  }
+
   /**
    * Resolves the next StoryNode ID to resume after a StoryFightRequest finishes.
+   * Aligns Unity BattleFinishResult semantics: victory/win -> 0, defeat/lose -> 1, flee/escape -> 3.
    */
-  resumeAfterFight(outcome: 'win' | 'lose' | 'escape'): { storyId: string; nextNodeId: string | null } | null {
+  resumeAfterFight(
+    outcome: BattleOutcomeInput,
+    options?: { condIndex?: number; hidden?: boolean; dlcBranch?: 0 | 1 | 2 },
+  ): { storyId: string; nextNodeId: string | null } | null {
+    this.lastBattleResult = battleOutcomeToResultCode(outcome);
     const req = this.pendingFight;
     this.pendingFight = null;
     if (!req) return null;
-    const nextNodeId =
-      outcome === 'win'
-        ? req.winNodeId
-        : outcome === 'escape'
-          ? (req.escapeNodeId ?? req.loseNodeId)
-          : req.loseNodeId;
+
+    let nextNodeId: string | null;
+    if (outcome === 'win' || outcome === 'victory') {
+      if (options?.hidden && req.winHidden) nextNodeId = req.winHidden;
+      else if (typeof options?.condIndex === 'number' && req.condWins?.[options.condIndex]) {
+        nextNodeId = req.condWins[options.condIndex] ?? req.winNodeId;
+      } else if (options?.dlcBranch === 1 && req.win1) nextNodeId = req.win1;
+      else if (options?.dlcBranch === 2 && req.win2) nextNodeId = req.win2;
+      else nextNodeId = req.winNodeId;
+    } else if (outcome === 'escape' || outcome === 'flee') {
+      nextNodeId = req.escapeNodeId ?? req.loseNodeId;
+    } else {
+      if (options?.hidden && req.loseHidden) nextNodeId = req.loseHidden;
+      else if (typeof options?.condIndex === 'number' && req.condLoses?.[options.condIndex]) {
+        nextNodeId = req.condLoses[options.condIndex] ?? req.loseNodeId;
+      } else nextNodeId = req.loseNodeId;
+    }
     return { storyId: req.storyId, nextNodeId };
   }
 
   /**
    * Check whether a StoryGraph's Unity conditions allow it to run right now.
-   * Accepts either legacy ReadonlySet<string> flags or full StoryEvaluationContext.
+   * Enforces req, forbid, !exitConds, AND openConds, AND playConds.
    */
   isGraphConditionMet(
     g: MasterStoryGraph,
     flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
   ): boolean {
-    const ctx: StoryEvaluationContext = isContextObj(flagsOrCtx)
-      ? flagsOrCtx
-      : {
-          flags: flagsOrCtx,
-          completedStories: this.completedStories,
-          closedStories: this.closedStories,
-          timedOutStories: this.timedOutStories,
-        };
+    const ctx = this.toEvalContext(flagsOrCtx);
 
     const reqOk = g.req.length === 0 || g.req.every((f) => ctx.flags.has(f));
     const forbidOk = g.forbid.every((f) => !ctx.flags.has(f));
@@ -634,58 +745,135 @@ export class StoryEngine {
     if (g.exitConds && g.exitConds.length > 0 && evaluateConditions(g.exitConds, ctx)) {
       return false;
     }
-    if (g.playConds && g.playConds.length > 0) {
-      return evaluateConditions(g.playConds, ctx);
+    if (g.openConds && g.openConds.length > 0 && !evaluateConditions(g.openConds, ctx)) {
+      return false;
     }
-    if (g.openConds && g.openConds.length > 0) {
-      return evaluateConditions(g.openConds, ctx);
+    if (g.playConds && g.playConds.length > 0 && !evaluateConditions(g.playConds, ctx)) {
+      return false;
     }
     return true;
   }
 
   /**
    * Silently evaluates & executes a headless StoryGraph (`headless: true`, no `scen`/`choice` UI nodes)
-   * without opening StoryEventModal.
+   * without opening StoryEventModal. Supports playEntries[], nexts[], and HoldNode suspension.
    */
   async executeHeadlessGraph(
     graph: MasterStoryGraph,
     ctx: StoryEvaluationContext,
     cb: StoryExecutionCallbacks,
   ): Promise<boolean> {
-    if (!this.isGraphConditionMet(graph, ctx)) return false;
+    const resumeId = this.resolveResumableNodeId(graph, ctx);
+    let entryId: string | null = null;
+    if (resumeId) {
+      if (graph.exitConds && graph.exitConds.length > 0 && evaluateConditions(graph.exitConds, ctx)) {
+        this.clearSuspended(graph.id, ctx.scenario);
+        return false;
+      }
+      entryId = resumeId;
+    } else {
+      if (!this.isGraphConditionMet(graph, ctx)) return false;
+      if (graph.playEntries && graph.playEntries.length > 0) {
+        for (const eid of graph.playEntries) {
+          const n = graph.nodes[eid];
+          if (n && this.canNodeRun(n, graph, ctx)) {
+            entryId = eid;
+            break;
+          }
+        }
+        if (!entryId) {
+          const waitIds = graph.playEntries.filter((eid) => graph.nodes[eid]?.t === 'pass');
+          if (waitIds.length > 0) {
+            this.markStarted(graph, ctx.day ?? 1);
+            this.suspendStory(graph.id, waitIds, ctx.scenario);
+          }
+          return false;
+        }
+      } else {
+        entryId = graph.start;
+      }
+    }
 
     this.markStarted(graph, ctx.day ?? 1);
-    let curId: string | null = graph.start;
-    let hops = 0;
+    this.clearSuspended(graph.id, ctx.scenario);
 
-    while (curId && hops < 64) {
+    const wrappedCb: StoryExecutionCallbacks = {
+      ...cb,
+      onHearsay: (key, msg) => {
+        this.addHearsay(key, msg, ctx.day ?? 1);
+        cb.onHearsay?.(key, msg);
+      },
+      onNews: (newsType, key, msg) => {
+        this.addNews(newsType, key, msg, ctx.day ?? 1);
+        cb.onNews?.(newsType, key, msg);
+      },
+      onStoryClose: (targetId) => {
+        this.markClosed(targetId);
+        this.clearSuspended(targetId, ctx.scenario);
+        cb.onStoryClose?.(targetId);
+      },
+      onStoryFail: (sid) => {
+        this.clearSuspended(sid, ctx.scenario);
+        cb.onStoryFail?.(sid);
+      },
+      onStoryTimeout: (sid) => {
+        this.markTimedOut(sid);
+        this.clearSuspended(sid, ctx.scenario);
+        cb.onStoryTimeout?.(sid);
+      },
+    };
+
+    const queue: string[] = entryId ? [entryId] : [];
+    const visited = new Set<string>();
+    let hops = 0;
+    let suspended = false;
+
+    while (queue.length > 0 && hops < 128) {
+      const curId = queue.shift()!;
+      if (visited.has(curId)) continue;
+      visited.add(curId);
       hops++;
+
       const node: StoryNode | undefined = graph.nodes[curId];
-      if (!node) break;
+      if (!node) continue;
       if (node.t === 'scen' || node.t === 'choice') {
-        // Non-headless node reached unexpectedly: stop silent execution safely
         return false;
       }
 
-      const res = executeActionNode(node, graph.id, this.getStoryTitle(graph.id), ctx, {
-        ...cb,
-        onHearsay: (key, msg) => {
-          this.addHearsay(key, msg, ctx.day ?? 1);
-          cb.onHearsay?.(key, msg);
-        },
-        onNews: (newsType, key, msg) => {
-          this.addNews(newsType, key, msg, ctx.day ?? 1);
-          cb.onNews?.(newsType, key, msg);
-        },
-        onStoryClose: (targetId) => {
-          this.markClosed(targetId);
-          cb.onStoryClose?.(targetId);
-        },
-        onStoryTimeout: (sid) => {
-          this.markTimedOut(sid);
-          cb.onStoryTimeout?.(sid);
-        },
-      });
+      if (node.t === 'pass') {
+        if (node.conds && !evaluateConditions(node.conds, ctx)) {
+          this.suspendStory(graph.id, [curId], ctx.scenario);
+          suspended = true;
+          continue;
+        }
+        if (node.rand && node.rand.length > 0) {
+          const picked = pickWeightedRandomBranch(node.rand, ctx);
+          if (picked?.to) queue.push(picked.to);
+          else if (node.nx) queue.push(node.nx);
+          continue;
+        }
+        if (node.nexts && node.nexts.length > 0) {
+          let matchedBranch = false;
+          for (const tid of node.nexts) {
+            const tNode = graph.nodes[tid];
+            if (tNode && this.canNodeRun(tNode, graph, ctx)) {
+              queue.push(tid);
+              matchedBranch = true;
+              break;
+            }
+          }
+          if (!matchedBranch) {
+            const waitIds = node.nexts.filter((tid) => graph.nodes[tid]?.t === 'pass');
+            this.suspendStory(graph.id, waitIds.length > 0 ? waitIds : [curId], ctx.scenario);
+            suspended = true;
+          }
+          continue;
+        }
+        if (node.nx) queue.push(node.nx);
+        continue;
+      }
+
+      const res = executeActionNode(node, graph.id, this.getStoryTitle(graph.id), ctx, wrappedCb);
 
       if (res.suspendReason === 'fight' && res.fightRequest) {
         this.setPendingFight(res.fightRequest);
@@ -695,16 +883,176 @@ export class StoryEngine {
       }
       if (res.suspendReason === 'ending') {
         cb.onEnding?.(node.id || graph.id);
+        this.clearSuspended(graph.id, ctx.scenario);
         this.markCompleted(graph.id, ctx.day ?? 1);
         return true;
       }
-      curId = res.nextNodeId;
+
+      if (node.nexts && node.nexts.length > 1) {
+        const hasPassOrCond = node.nexts.some((tid) => {
+          const tn = graph.nodes[tid];
+          return Boolean(tn && (tn.t === 'pass' || (tn.conds && tn.conds.length > 0)));
+        });
+        if (hasPassOrCond) {
+          let matched = false;
+          for (const tid of node.nexts) {
+            const tn = graph.nodes[tid];
+            if (tn && tn.t !== 'pass' && (!tn.conds || evaluateConditions(tn.conds, ctx))) {
+              queue.push(tid);
+              matched = true;
+            } else if (tn && tn.t === 'pass' && !matched && this.canNodeRun(tn, graph, ctx)) {
+              queue.push(tid);
+              matched = true;
+            }
+          }
+          if (!matched) {
+            const waitIds = node.nexts.filter((tid) => graph.nodes[tid]?.t === 'pass');
+            if (waitIds.length > 0) {
+              this.suspendStory(graph.id, waitIds, ctx.scenario);
+              suspended = true;
+            }
+          }
+        } else {
+          for (const tid of node.nexts) {
+            if (graph.nodes[tid]) queue.push(tid);
+          }
+        }
+      } else if (res.nextNodeId) {
+        queue.push(res.nextNodeId);
+      }
     }
 
+    if (suspended) {
+      return hops > 1;
+    }
+
+    this.clearSuspended(graph.id, ctx.scenario);
     if (!graph.repeat) {
       this.markCompleted(graph.id, ctx.day ?? 1);
     }
     return true;
+  }
+
+  /**
+   * Returns all runnable non-headless stories for the current map (across ALL 308 maps),
+   * WorldMap global[] stories, AND any suspended HoldNode stories ready to resume.
+   */
+  async getPendingMapStories(
+    mapId: string,
+    flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
+  ): Promise<PendingStoryEntry[]> {
+    const ctx = this.toEvalContext(flagsOrCtx);
+    const out: PendingStoryEntry[] = [];
+    const seen = new Set<string>();
+
+    // 1. Check suspended HoldNode stories first (across any map or WorldMap)
+    const suspendedIds = new Set<string>(Object.keys(this.suspendedNodes));
+    if (ctx.scenario) {
+      for (const sid of ctx.scenario.suspendedNodes.keys()) suspendedIds.add(sid);
+    }
+    for (const sid of suspendedIds) {
+      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+        continue;
+      }
+      const g = await this.getStoryGraph(sid);
+      if (!g || g.headless) continue;
+      const reqOk = g.req.length === 0 || g.req.every((f) => ctx.flags.has(f));
+      const forbidOk = g.forbid.every((f) => !ctx.flags.has(f));
+      if (!reqOk || !forbidOk) continue;
+      if (g.exitConds && g.exitConds.length > 0 && evaluateConditions(g.exitConds, ctx)) continue;
+
+      const resumeId = this.resolveResumableNodeId(g, ctx);
+      if (resumeId) {
+        seen.add(sid);
+        out.push({ graph: g, initialNodeId: resumeId });
+      }
+    }
+
+    // 2. Check canonical map order + all byMap[mapId] + all global[] stories
+    const canonical = CANONICAL_MAP_AUTO_ORDER[mapId] ?? [];
+    const mapSpecific = mapId ? this.getMapStoryIds(mapId) : [];
+    const globalList = this.index?.global ?? [];
+    const candidates = [...canonical, ...mapSpecific, ...globalList];
+
+    for (const sid of candidates) {
+      if (seen.has(sid)) continue;
+      seen.add(sid);
+      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+        continue;
+      }
+      if (this.getSuspendedNodeIds(sid, ctx.scenario).length > 0) continue;
+
+      const g = await this.getStoryGraph(sid);
+      if (!g || g.headless) continue;
+      if (!this.isGraphConditionMet(g, ctx)) continue;
+
+      const entryId = this.resolveStoryEntryNodeId(g, ctx);
+      const entryNode = g.nodes[entryId];
+      if (!this.canNodeRun(entryNode, g, ctx)) continue;
+
+      out.push({ graph: g, initialNodeId: entryId });
+    }
+
+    return out;
+  }
+
+  /**
+   * Returns all runnable non-headless stories for an NPC dialogue interaction,
+   * including any suspended HoldNode stories waiting on talking to this NPC.
+   */
+  async getPendingNpcStories(
+    npcUid: number | undefined,
+    flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
+  ): Promise<PendingStoryEntry[]> {
+    const ctx = this.toEvalContext(flagsOrCtx);
+    const out: PendingStoryEntry[] = [];
+    const seen = new Set<string>();
+
+    // 1. Suspended stories ready to resume during this NPC interaction
+    const suspendedIds = new Set<string>(Object.keys(this.suspendedNodes));
+    if (ctx.scenario) {
+      for (const sid of ctx.scenario.suspendedNodes.keys()) suspendedIds.add(sid);
+    }
+    for (const sid of suspendedIds) {
+      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+        continue;
+      }
+      const g = await this.getStoryGraph(sid);
+      if (!g || g.headless) continue;
+      const reqOk = g.req.length === 0 || g.req.every((f) => ctx.flags.has(f));
+      const forbidOk = g.forbid.every((f) => !ctx.flags.has(f));
+      if (!reqOk || !forbidOk) continue;
+      if (g.exitConds && g.exitConds.length > 0 && evaluateConditions(g.exitConds, ctx)) continue;
+
+      const resumeId = this.resolveResumableNodeId(g, ctx);
+      if (resumeId) {
+        seen.add(sid);
+        out.push({ graph: g, initialNodeId: resumeId });
+      }
+    }
+
+    // 2. NPC-indexed stories
+    const npcStories = this.getNpcStoryIds(npcUid);
+    for (const sid of npcStories) {
+      if (seen.has(sid)) continue;
+      seen.add(sid);
+      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+        continue;
+      }
+      if (this.getSuspendedNodeIds(sid, ctx.scenario).length > 0) continue;
+
+      const g = await this.getStoryGraph(sid);
+      if (!g || g.headless) continue;
+      if (!this.isGraphConditionMet(g, ctx)) continue;
+
+      const entryId = this.resolveStoryEntryNodeId(g, ctx);
+      const entryNode = g.nodes[entryId];
+      if (!this.canNodeRun(entryNode, g, ctx)) continue;
+
+      out.push({ graph: g, initialNodeId: entryId });
+    }
+
+    return out;
   }
 
   /**
@@ -714,17 +1062,25 @@ export class StoryEngine {
     mapId: string,
     flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
   ): Promise<MasterStoryGraph | null> {
+    const ctx = this.toEvalContext(flagsOrCtx);
     const ordered = CANONICAL_MAP_AUTO_ORDER[mapId];
-    if (!ordered || ordered.length === 0) return null;
-    for (const sid of ordered) {
-      if (this.completedStories.has(sid)) continue;
-      const g = await this.getStoryGraph(sid);
-      if (!g) continue;
-      if (this.isGraphConditionMet(g, flagsOrCtx)) {
-        return g;
+    if (ordered && ordered.length > 0) {
+      for (const sid of ordered) {
+        if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+          continue;
+        }
+        const g = await this.getStoryGraph(sid);
+        if (!g) continue;
+        if (this.isGraphConditionMet(g, ctx)) {
+          const entryId = this.resolveStoryEntryNodeId(g, ctx);
+          if (this.canNodeRun(g.nodes[entryId], g, ctx)) {
+            return g;
+          }
+        }
       }
     }
-    return null;
+    const pending = await this.getPendingMapStories(mapId, ctx);
+    return pending[0]?.graph ?? null;
   }
 
   /**
@@ -735,11 +1091,18 @@ export class StoryEngine {
     flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
     ignoreCompleted = false,
   ): Promise<MasterStoryGraph | null> {
+    const ctx = this.toEvalContext(flagsOrCtx);
     for (const sid of candidateIds) {
       if (!ignoreCompleted && this.completedStories.has(sid)) continue;
+      if (this.closedStories.has(sid) || this.timedOutStories.has(sid)) continue;
       const g = await this.getStoryGraph(sid);
       if (!g) continue;
-      if (this.isGraphConditionMet(g, flagsOrCtx)) return g;
+      if (this.isGraphConditionMet(g, ctx)) {
+        const entryId = this.resolveStoryEntryNodeId(g, ctx);
+        if (this.canNodeRun(g.nodes[entryId], g, ctx)) {
+          return g;
+        }
+      }
     }
     return null;
   }
@@ -752,9 +1115,9 @@ export class StoryEngine {
       const m = FRIENDLY_STORY_TITLES['Role1-1'];
       return { groupName: 'Chính Tuyến · Mở Màn', storyId: 'Role1-1', title: m.title, hint: m.hint, mapId: '5006' };
     }
-    const templeBranch = flags.has('Role1-1绑架洛千雪')
+    const templeBranch = flags.has('Role1-1_kidnap_luo')
       ? 'Role1-2-3'
-      : flags.has('Role1-1绑架燕子窝弟子')
+      : flags.has('Role1-1_kidnap_yanzi')
         ? 'Role1-2-4'
         : 'Role1-2';
     if (
@@ -843,6 +1206,8 @@ export class StoryEngine {
       hearsayLogs: this.hearsayLogs,
       newsLogs: this.newsLogs,
       journalLogs: this.journalLogs,
+      suspendedNodes: { ...this.suspendedNodes },
+      lastBattleResult: this.lastBattleResult,
     };
   }
 
@@ -855,6 +1220,8 @@ export class StoryEngine {
     hearsayLogs?: Array<{ key: string; text: string; day: number }>;
     newsLogs?: Array<{ newsType: number; key: string; text: string; day: number }>;
     journalLogs?: StoryJournalEntry[];
+    suspendedNodes?: Record<string, string[]>;
+    lastBattleResult?: number | null;
   }): void {
     this.reset();
     if (!snap) return;
@@ -866,5 +1233,15 @@ export class StoryEngine {
     if (Array.isArray(snap.hearsayLogs)) this.hearsayLogs = snap.hearsayLogs;
     if (Array.isArray(snap.newsLogs)) this.newsLogs = snap.newsLogs;
     if (Array.isArray(snap.journalLogs)) this.journalLogs = snap.journalLogs;
+    if (snap.suspendedNodes && typeof snap.suspendedNodes === 'object') {
+      for (const [sid, nids] of Object.entries(snap.suspendedNodes)) {
+        if (sid && Array.isArray(nids) && nids.length > 0) {
+          this.suspendedNodes[sid] = [...new Set(nids.filter(Boolean))];
+        }
+      }
+    }
+    if (typeof snap.lastBattleResult === 'number' || snap.lastBattleResult === null) {
+      this.lastBattleResult = snap.lastBattleResult;
+    }
   }
 }
