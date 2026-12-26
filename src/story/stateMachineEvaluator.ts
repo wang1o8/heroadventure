@@ -1,6 +1,7 @@
 import type { ScenarioVM } from './scenarioVM';
 
 export interface StoryCondition {
+  branches?: StoryCondition[][];
   c: string;
   neg?: number;
   // Map / Area / World
@@ -47,6 +48,7 @@ export interface StoryCondition {
 }
 
 export interface StoryChoice {
+  nexts?: string[];
   l: string;
   to: string | null;
   conds?: StoryCondition[];
@@ -215,6 +217,8 @@ export interface StoryNode {
   noRetreat?: boolean;
   healAfter?: boolean;
   win?: string | null;
+  winNexts?: string[];
+  loseNexts?: string[];
   win1?: string | null;
   win2?: string | null;
   lose?: string | null;
@@ -275,6 +279,7 @@ export interface StoryEvaluationContext {
   partyUids?: ReadonlySet<number>;
   partyMaxSize?: number;
   deadNpcUids?: ReadonlySet<number>;
+  sightNpcUids?: ReadonlySet<number>;
   mapNpcUids?: ReadonlySet<number>;
   npcLocations?: ReadonlyMap<number, { mapId: string; a: number; b: number }>;
   activePetUid?: number | null;
@@ -285,6 +290,9 @@ export interface StoryEvaluationContext {
   eliminatedFactions?: ReadonlySet<string>;
   lastBattleResult?: number | null; // Unity BattleFinishResult: 0=Win, 1=Lose, 2=ForceOver, 3=Retreat
   talkingNpcUid?: number | null;
+  npcFunction?: number;
+  previousPartyUids?: ReadonlySet<number>;
+  spouseUids?: ReadonlySet<number>;
   isDlcMaskEnabled?: (mask: number) => boolean;
   isWorldMapCityVisible?: (mapId: string) => boolean;
   isBuildingBroken?: (saveId: number) => boolean;
@@ -306,6 +314,7 @@ export interface StoryEvaluationContext {
 
 export interface StoryExecutionCallbacks {
   onFlag?: (tag: string, add: boolean) => void;
+  onTamePet?: (uid: number) => void;
   onTagNum?: (tag: string, value: number, mode: number) => void;
   onMoney?: (delta: number, type?: number) => void;
   onItem?: (itemId: string, delta: number) => void;
@@ -331,7 +340,7 @@ export interface StoryExecutionCallbacks {
   onNpcItem?: (npcUid: number, itemId: string, delta: number, mode: number) => void;
   onNpcMoney?: (npcUid: number, delta: number, mode: number, type: number) => void;
   onNpcExp?: (npcUid: number, amount: number, mode: number) => void;
-  onFactionChange?: (faction: string, mode: number, quitType: number, keepVal: boolean) => void;
+  onFactionChange?: (faction: string, mode: number, quitType: number, keepVal: boolean) => boolean | void;
   onFactionFame?: (faction: string, delta: number, mode: number) => void;
   onFactionFunction?: (faction: string) => void;
   onFactionNpcProp?: (node: StoryNode) => void;
@@ -771,6 +780,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     }
     case 'NpcSightInCondition': {
       if (ctx.onWorldMap) return false;
+      if (ctx.sightNpcUids) return c.npcId ? ctx.sightNpcUids.has(c.npcId) : ctx.sightNpcUids.size > 0;
       if (!c.npcId) return Boolean(ctx.mapNpcUids && ctx.mapNpcUids.size > 0);
       if (ctx.mapNpcUids) return ctx.mapNpcUids.has(c.npcId);
       const loc = ctx.npcLocations?.get(c.npcId);
@@ -779,8 +789,10 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     case 'NpcSwimCondition': {
       return c.npcId ? ctx.flags.has(`npc_swim_${c.npcId}`) : false;
     }
-    case 'HavePartnerCondition':
-    case 'IsJoinedTeamCondition': {
+    case 'IsJoinedTeamCondition':
+      return !!c.npcId && (!!ctx.partyUids?.has(c.npcId) || !!ctx.previousPartyUids?.has(c.npcId) ||
+        ctx.flags.has('joined_before_' + c.npcId));
+    case 'HavePartnerCondition': {
       if (!c.npcId) return false;
       return ctx.partyUids?.has(c.npcId) ?? false;
     }
@@ -802,6 +814,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return rel >= (c.val ?? 0);
     }
     case 'TriggerNpcFunctionCondition': {
+      if (c.funcType && ctx.npcFunction !== c.funcType) return false;
       if (c.npcId && c.npcId > 0) {
         return ctx.talkingNpcUid === c.npcId;
       }
@@ -822,8 +835,13 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return rel >= target;
     }
     case 'AffectionCondition': {
+      if (ctx.spouseUids) {
+        if (c.mode === 3) return ctx.spouseUids.size >= (c.val ?? 1);
+        if (c.mode === 1) return ctx.spouseUids.size > 0;
+        return !!c.npcId && ctx.spouseUids.has(c.npcId);
+      }
       const aff = c.npcId && ctx.getNpcAffection ? ctx.getNpcAffection(c.npcId) : 0;
-      return aff >= (c.val ?? 0);
+      return aff >= Math.max(1, c.val ?? 0);
     }
     case 'HaveFactionCondition': {
       const targetFac = c.faction ?? '';
@@ -834,7 +852,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
         }
         return (
           factionsMatch(ctx.joinedFaction, targetFac) ||
-          hasFactionFlagMatch(ctx.flags, targetFac)
+          (ctx.joinedFaction === undefined && hasFactionFlagMatch(ctx.flags, targetFac))
         );
       };
       const checkNpcHasTarget = (uid: number): boolean => {
@@ -862,7 +880,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     case 'FactionFameCondition': {
       const fac = c.faction ?? '';
       const fame = ctx.getFactionFame
-        ? Math.max(ctx.getFactionFame(fac), ctx.getFactionFame(resolveCanonicalFactionId(fac)))
+        ? ctx.getFactionFame(fac)
         : 0;
       return fame >= (c.val ?? 0);
     }
@@ -872,6 +890,8 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return (
         ctx.eliminatedFactions?.has(fac) ||
         ctx.eliminatedFactions?.has(canonId) ||
+        ctx.eliminatedFactions?.has(FACTION_ID_TO_NAME[canonId] ?? fac) ||
+        ctx.flags.has(`faction_eliminated_${FACTION_ID_TO_NAME[canonId] ?? fac}`) ||
         ctx.flags.has(`faction_eliminated_${fac}`) ||
         ctx.flags.has(`faction_eliminated_${canonId}`)
       );
@@ -943,7 +963,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     case 'HaveArraySpaceCondition': {
       const cur = ctx.partyUids?.size ?? 0;
       const max = ctx.partyMaxSize ?? 5;
-      return max - cur >= (c.num ?? 1);
+      return c.num === undefined ? cur < max : max - cur === c.num;
     }
     case 'HaveNpcBagItemCondition': {
       if (!c.npcId || !c.itemId) return false;
@@ -957,6 +977,11 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     }
 
     // --- Flags / Story / Time / DLC / Battle (10) ---
+    case 'ForestWaitElapsed': {
+      const due = ctx.scenario?.getTagNum('forestVisitorDue') ?? 0;
+      return due > 0 && ctx.currentMapId === '5006' && !ctx.onWorldMap &&
+        (ctx.day ?? 1) * 96 + (ctx.quarter ?? 0) >= due;
+    }
     case 'CheckStringCondition': {
       return c.tag ? ctx.flags.has(c.tag) : false;
     }
@@ -1097,7 +1122,9 @@ function formatPropLabel(prop?: string): string {
 }
 
 export function evaluateCondition(cond: StoryCondition, ctx: StoryEvaluationContext): boolean {
-  const raw = evalSingleCondition(cond, ctx);
+  const raw = cond.c === 'AnyBranch'
+    ? Boolean(cond.branches?.some(path => path.length && evaluateConditions(path, ctx)))
+    : evalSingleCondition(cond, ctx);
   return cond.neg ? !raw : raw;
 }
 
@@ -1114,6 +1141,7 @@ export function evaluateConditions(
  * (never exposes raw C# class names like HaveBuffCondition).
  */
 export function formatConditionLockReason(c: StoryCondition): string {
+  if (c.branches) return c.branches.map(path => path.map(formatConditionLockReason).join(' và ')).join(' hoặc ');
   const prefix = c.neg ? 'Không ' : '';
   switch (c.c) {
     case 'EnterAreaCondition':
@@ -1358,6 +1386,8 @@ export function executeActionNode(
       if (node.tag) {
         ctx.scenario?.setFlag(node.tag);
         cb.onFlag?.(node.tag, true);
+        const pet = /^A(15\d{3})-/.exec(storyId);
+        if (pet && node.tag.endsWith('Đã Hàng phục')) cb.onTamePet?.(Number(pet[1]));
       }
       return { nextNodeId: node.nx ?? null };
     }
@@ -1457,8 +1487,8 @@ export function executeActionNode(
     }
     case 'team_prop': {
       if (node.k && node.v !== undefined) {
-        cb.onTeamProp?.(node.k, node.v);
-        cb.onProp?.(node.k, node.v, 0, 0);
+        if (cb.onTeamProp) cb.onTeamProp(node.k, node.v);
+        else cb.onProp?.(node.k, node.v, 0, 0);
         return { nextNodeId: node.nx ?? null, notice: `${node.k} ${node.v > 0 ? '+' : ''}${node.v}` };
       }
       return { nextNodeId: node.nx ?? null };
@@ -1494,15 +1524,18 @@ export function executeActionNode(
       return { nextNodeId: node.nx ?? null };
     }
     case 'buff': {
-      if (node.buffId) {
-        cb.onBuffChange?.(node.buffId, (node.state ?? 1) === 0 || (node.state ?? 1) === 1, Number(node.mode ?? 0), node.uid ?? 0, node.faction);
+      const buffId = node.buffId || (storyId.startsWith('Role1-') && node.tag === 'Thanh Trừ Dây Gai trói thân' ? '35' : '');
+      if (buffId) {
+        const binding = storyId.startsWith('Role1-') && buffId === '35';
+        const add = (node.state ?? 0) === 0 || (!binding && (node.state ?? 1) === 1);
+        cb.onBuffChange?.(buffId, add, Number(node.mode ?? 0), node.uid ?? 0, node.faction);
       }
       return { nextNodeId: node.nx ?? null };
     }
     case 'rep': {
       if (node.v) {
-        cb.onRepChange?.(node.v);
-        cb.onProp?.('fame', node.v, 0, 0);
+        if (cb.onRepChange) cb.onRepChange(node.v);
+        else cb.onProp?.('fame', node.v, 0, 0);
         return { nextNodeId: node.nx ?? null, notice: `Danh vọng ${node.v > 0 ? '+' : ''}${node.v}` };
       }
       return { nextNodeId: node.nx ?? null };
@@ -1528,6 +1561,10 @@ export function executeActionNode(
     }
     case 'party': {
       if (node.uid) {
+        if (node.join && !ctx.partyUids?.has(node.uid) &&
+            (ctx.partyUids?.size ?? 0) >= (ctx.partyMaxSize ?? 5)) {
+          return { nextNodeId: node.nx ?? null, notice: 'Đội đã đủ người.' };
+        }
         cb.onParty?.(node.uid, Boolean(node.join), Number(node.mode ?? 0));
         return {
           nextNodeId: node.nx ?? null,
@@ -1560,7 +1597,10 @@ export function executeActionNode(
       return { nextNodeId: node.nx ?? null };
     }
     case 'npc_money': {
-      if (node.uid) cb.onNpcMoney?.(node.uid, node.v ?? 0, Number(node.mode ?? 0), node.type ?? 0);
+      if (node.uid) {
+        const delta = node.pct ? Math.trunc((ctx.getNpcMoney?.(node.uid) ?? 0) * (node.per ?? 0)) : node.v ?? 0;
+        cb.onNpcMoney?.(node.uid, delta, Number(node.mode ?? 0), node.type ?? 0);
+      }
       return { nextNodeId: node.nx ?? null };
     }
     case 'npc_exp': {
@@ -1568,12 +1608,13 @@ export function executeActionNode(
       return { nextNodeId: node.nx ?? null };
     }
     case 'faction': {
-      if (node.faction) {
-        const fMode = Number(node.mode ?? 0);
-        cb.onFactionChange?.(node.faction, fMode, node.quitType ?? 0, Boolean(node.keepVal));
+      const fMode = Number(node.mode ?? 0);
+      const target = node.faction || (fMode !== 0 ? ctx.joinedFaction : null);
+      if (target) {
+        const changed = cb.onFactionChange?.(target, fMode, node.quitType ?? 0, Boolean(node.keepVal));
         return {
           nextNodeId: node.nx ?? null,
-          notice: fMode === 0 ? `Gia nhập 【${node.faction}】` : `Rời khỏi 【${node.faction}】`,
+          notice: changed === false ? undefined : fMode === 0 ? `Gia nhập 【${target}】` : `Rời khỏi 【${target}】`,
         };
       }
       return { nextNodeId: node.nx ?? null };
@@ -1667,7 +1708,7 @@ export function executeActionNode(
         ...(node.loseHidden ? { loseHidden: node.loseHidden } : {}),
         ...(node.win1 ? { win1: node.win1 } : {}),
         ...(node.win2 ? { win2: node.win2 } : {}),
-        npcUid: node.uid,
+        npcUid: node.uid || node.aggId || undefined,
         factionId: node.faction,
         noRetreat: node.noRetreat,
         healAfter: node.healAfter,

@@ -851,7 +851,7 @@ def compile_condition(ccls: str, ct: dict) -> dict | None:
     return base
 
 
-def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], dict]:
+def load_master_graph_nodes():
     print("[2/4] Decoding all 2,115 master StoryGraphs from story_assets_all.bundle ...", flush=True)
     z = zipfile.ZipFile(r"D:\hero\hero.zip")
     scripts = UnityPy.load(z.read(next(i for i in z.namelist() if i.endswith("monoscripts.bundle")))).assets[0]
@@ -886,6 +886,11 @@ def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], d
         elif cls:
             objs[o.path_id] = (cls, t)
 
+    return objs, story_graphs
+
+
+def extract_master_story_graphs(loc: dict[str, str]) -> tuple[dict[str, dict], dict]:
+    objs, story_graphs = load_master_graph_nodes()
     all_stories: dict[str, dict] = {}
     by_map: dict[str, list[str]] = collections.defaultdict(list)
     by_npc: dict[str, list[str]] = collections.defaultdict(list)

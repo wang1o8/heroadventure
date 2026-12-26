@@ -632,6 +632,7 @@ export class CombatMapOverlay {
     const hpBar = new Graphics();
 
     const nameText = new Text({
+      resolution: 2,
       text: unit.name,
       style: new TextStyle({
         fontFamily: 'Segoe UI, system-ui, sans-serif',
@@ -688,7 +689,7 @@ export class CombatMapOverlay {
           const h = Math.max(54, sprite.height);
           hud.position.set(0, -h - 6);
         } else {
-          const fb = new CharacterAnimator('100');
+          const fb = new CharacterAnimator('277');
           void fb.preload(['stand1'], ['Z']).then(() => {
             const ft = fb.sample(0);
             if (ft && !sprite.destroyed) {

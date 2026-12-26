@@ -31,6 +31,7 @@ const BAG_TABS: Array<{ id: BagCategory; label: string }> = [
 ];
 
 export interface CharacterUICallbacks {
+  manuals: import('../core/manualLearning').ManualActions;
   stats: () => ReturnType<PlayerState['getEffectiveStats']>;
   profile: HeroProfileSystem;
   getPartySummary: () => PartyMemberSummary[];
@@ -454,7 +455,8 @@ export class CharacterUI {
         .map(([k, v]) => `+${v} ${k.toUpperCase()}`)
         .join(' · ');
       const sellVal = Math.max(5, Math.round(selItem.price * 0.6));
-      const canUse = selItem.type === 'consumable';
+      const manual = this.callbacks.manuals.inspect(selItem.id);
+    const canUse = selItem.type === 'consumable';
       const canEquip = selItem.type === 'equipment' && !!selItem.slot;
 
       inspector.innerHTML = `
@@ -471,13 +473,18 @@ export class CharacterUI {
         <p class="orig-insp-desc">${selItem.desc}</p>
         ${bonusStr ? `<div class="orig-insp-bonus"><strong>Thuộc tính:</strong> <span class="bonus-text">${bonusStr}</span></div>` : ''}
         <div class="orig-insp-actions">
-          ${canUse ? `<button class="btn btn-accent" id="insp-use">Sử dụng</button>` : ''}
+          ${manual ? `<button class="btn btn-accent" id="insp-learn" ${manual.ready ? '' : 'disabled'}>${manual.label}</button>` : ''}
+      ${canUse ? `<button class="btn btn-accent" id="insp-use">Sử dụng</button>` : ''}
           ${canEquip ? `<button class="btn btn-accent" id="insp-equip">Trang bị</button>` : ''}
           <button class="btn" id="insp-sell">Bán nhanh (+${sellVal} Bạc)</button>
         </div>
       `;
 
-      inspector.querySelector('#insp-use')?.addEventListener('click', () => {
+      inspector.querySelector('#insp-learn')?.addEventListener('click', () => {
+      this.callbacks.manuals.learn(selItem.id);
+      this.renderBag();
+    });
+    inspector.querySelector('#insp-use')?.addEventListener('click', () => {
         if (this.player.useConsumable(selItem.id)) {
           this.callbacks.onPlaySfx('consume');
           this.callbacks.onToast(`Đã dùng ${selItem.name}${bonusStr ? ` (${bonusStr})` : ''}!`);

@@ -131,7 +131,9 @@ export class CharacterAnimator {
       for (const act of actions) {
         const key = `${d}:${act}`;
         if (this.clips.has(key)) continue;
-        const meta = getClipMeta(this.charId, d, act);
+        const alternate: Partial<Record<AnimAction, AnimAction>> = { spe1:'spe2', spe2:'spe1', sit:'stand2', stand2:'stand1' };
+        const alt = alternate[act];
+        const meta = getClipMeta(this.charId, d, act) ?? (alt && getClipMeta(this.charId, d, alt));
         if (!meta) continue;
         tasks.push(
           Promise.all(meta.f.map(loadSpriteFrame)).then((loaded) => {

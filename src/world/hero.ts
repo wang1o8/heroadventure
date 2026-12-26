@@ -32,6 +32,8 @@ export class HeroController {
   private readonly shadow = new Graphics();
   private readonly sprite = new Sprite();
   private readonly marker = new Graphics();
+  private readonly mount = new Sprite();
+  private mountAnimator?: CharacterAnimator;
   private readonly mountBadge = new Graphics();
   readonly animator = new CharacterAnimator('100');
 
@@ -54,10 +56,15 @@ export class HeroController {
       .stroke({ color: 0x7be8b5, width: 1.6, alpha: 0.75 });
     this.mountBadge.visible = false;
 
-    this.container.addChild(this.shadow, this.mountBadge, this.sprite, this.marker);
+    this.mount.anchor.set(0.5, 0.96);
+    this.mount.visible = false;
+    this.container.addChild(this.shadow, this.mountBadge, this.mount, this.sprite, this.marker);
   }
 
-  setMountedPet(pet: { id: string; name: string; speedBonus: number } | null): void {
+  setMountedPet(pet: { id: string; name: string; speedBonus: number } | null, spriteId?: string): void {
+    this.mountAnimator = spriteId ? new CharacterAnimator(spriteId) : undefined;
+    void this.mountAnimator?.preload(['stand1','walk'], ['Z','B']);
+    if (pet) void this.animator.preload(['sit'], ['Z','B']);
     if (!pet) {
       this.mountedPetId = null;
       this.mountedPetName = null;
@@ -128,6 +135,8 @@ export class HeroController {
   }
 
   sampleStoryFrame(dt: number, action: AnimAction): void {
+    this.mount.visible = this.mountBadge.visible = false;
+    this.sprite.y = this.marker.y = 0;
     this.animator.setState(this.dir, action);
     const tex = this.animator.sample(dt, 1.15);
     if (tex) this.sprite.texture = tex;
@@ -214,7 +223,16 @@ export class HeroController {
     const animMult = moved
       ? (shiftPressed ? 1.85 : 1.25) * (1 + Math.min(0.6, this.mountSpeedBonus / 150))
       : 1.0;
-    this.animator.setState(this.dir, moved ? 'walk' : 'stand1');
+    const gait = moved ? 'walk' : 'stand1';
+    this.mountAnimator?.setState(this.dir, gait);
+    const frame = !this.stealth && this.mountAnimator?.sample(dt, animMult);
+    this.mount.visible = !!frame;
+    if (frame) {
+      this.mount.texture = frame;
+      this.mount.scale.x = this.side;
+    }
+    this.sprite.y = this.marker.y = frame ? -Math.round(this.mount.height * 0.55) : 0;
+    this.animator.setState(this.dir, frame ? 'sit' : gait);
     const tex = this.animator.sample(dt, animMult);
     if (tex) this.sprite.texture = tex;
 

@@ -2,6 +2,7 @@ import type { WeaponMasteries } from './heroAttributes';
 import type { StatBonus } from './playerState';
 
 export interface KungfuDef {
+  reqProps?: { k: string; v: number[] }[];
   id: string;
   uid?: number;
   name: string;

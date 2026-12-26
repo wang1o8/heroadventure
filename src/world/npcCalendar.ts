@@ -90,6 +90,7 @@ export interface NpcInventoryEntry {
 }
 
 export interface NpcProfile {
+  storyExp?: number;
   uid: number;
   id: string; // normalized runtime id or raw key
   rawKey: string;
@@ -301,7 +302,32 @@ export class NpcCalendar {
     return out;
   }
 
+  storyValues?: ReadonlyMap<string, number>;
+
   getNpcProfile(idOrUname: string | number): NpcProfile | undefined {
+    const profile = this.baseProfile(idOrUname);
+    if (!profile || !this.storyValues) return profile;
+    const prefix = 'npc:' + profile.uid + ':';
+    profile.silver = this.storyValues.get(prefix + 'silver') ?? profile.silver;
+    profile.storyExp = this.storyValues.get(prefix + 'exp') ?? 0;
+    const bag = prefix + 'item:';
+    for (const [key,qty] of this.storyValues) {
+      if (!key.startsWith(bag)) continue;
+      const id = key.slice(bag.length);
+      const item = this.itemResolver?.(id);
+      const existing = profile.npcInventory.find(e => e.itemId === id || e.rawName === id);
+      if (existing) existing.qty = qty;
+      else if (qty > 0) profile.npcInventory.push({
+        itemId: id, rawName: id, name: item?.name ?? id, qty,
+        rarityTier: item?.rarityTier ?? 0, price: item?.price ?? 35,
+        image: item?.image, desc: item?.desc,
+      });
+    }
+    profile.npcInventory = profile.npcInventory.filter(e => e.qty > 0);
+    return profile;
+  }
+
+  private baseProfile(idOrUname: string | number): NpcProfile | undefined {
     const rec = this.findRawRecord(idOrUname);
     if (!rec) {
       const fallbackNpc =

@@ -14,6 +14,7 @@ import type {
   DialogStep,
   MasterStoryGraph,
   StoryChoice,
+  StoryCondition,
   StoryEngine,
   StoryNode,
 } from '../story/storyEngine';
@@ -36,7 +37,7 @@ export interface StoryActionCallbacks extends StoryExecutionCallbacks {
   onExp: (amount: number) => void;
   onProp: (propName: string, delta: number, vMode?: number, npcUid?: number) => void;
   onMapIcon: (mapId: string, show: boolean) => void;
-  onTravel: (mapId: string, pos?: [number, number]) => void;
+  onTravel: (mapId: string, pos?: [number, number]) => void | Promise<void>;
   onFight: (battleName: string, req?: StoryFightRequest) => void;
   onTip: (storyId: string, title: string, msg: string) => void;
   onEnding: (endingId: string) => void;
@@ -110,6 +111,7 @@ export function liftChoicesFromTargets(
       choices.push({
         l: tNode.l || 'Tiếp tục',
         to: tNode.nx ?? tNode.nexts?.[0] ?? null,
+        ...(tNode.nexts ? { nexts: tNode.nexts } : {}),
         conds: tNode.conds,
       });
     } else {
@@ -223,6 +225,21 @@ export function formatStoryText(
     });
 }
 
+const openingChoices = new Map([
+  ["Dìu hắn đứng lên.","Đỡ nàng dậy."],
+  ["Cho nàng cởi trói, dìu nàng đứng lên.","Cởi trói rồi đỡ nàng dậy."],
+  ["Trước tiên đem hắn trói lại!","Trói nàng lại trước đã!"],
+  ["Trước tiên đem nàng trói lại!","Trói nàng lại trước đã!"],
+  ["Vì cầu ổn thỏa, trảm thảo trừ căn đi.","Để tránh hậu họa, ra tay giết nàng."],
+  ["Tốt a, liền theo ngươi nói làm.","Được, cứ làm theo lời cô."],
+  ["Cự tuyệt này đề nghị.","Từ chối đề nghị."],
+  ["Ta dìu ngươi rời đi nơi này đi.","Để ta dìu cô ra khỏi đây."],
+  ["Cáo từ rời đi.","Cáo từ."],
+  ["Tốt a, vậy chúng ta liền đem nàng mang đi.","Được, chúng ta đưa nàng đi cùng."],
+  ["Vẫn là đem tiền trên người ngươi đều cho ta tương đối phù hợp.","Ta muốn nhận số tiền cô mang theo."],
+  ["Đem cầm nã nữ tặc công lao chia cho ta phân nửa tương đối phù hợp.","Chia cho ta một nửa công bắt nữ tặc đi."],
+]);
+
 export function formatChoiceFallback(
   rawLabel: string,
   playerName: string,
@@ -239,7 +256,7 @@ export function formatChoiceFallback(
   if (!replaced || RAW_CHOICE_KEY_RX.test(replaced)) {
     return 'Lựa chọn đặc biệt';
   }
-  return replaced;
+  return replaced.replace(/(?:\s*[（(【\[][^()（）【】\[\]]*?[+＋−-]\s*\d+[^()（）【】\[\]]*[）)】\]]|\s+[+＋−-]\s*\d+)\s*$/u, '').trim() || replaced;
 }
 
 export function StoryEventModal({
@@ -290,6 +307,7 @@ export function StoryEventModal({
   const [fadeDur, setFadeDur] = useState(0.45);
   const [activeEmote, setActiveEmote] = useState<string | null>(null);
 
+  const court = engine.isDirectedStory(story.id);
   const [typedLen, setTypedLen] = useState(0);
   const cueTimersRef = useRef<number[]>([]);
   const orphanCueTimersRef = useRef<number[]>([]);
@@ -327,13 +345,22 @@ export function StoryEventModal({
         setFadeOpacity(0);
       }
     } else if (c.t === 'map' && c.id) {
-      callbacks.onTravel(String(c.id), c.x || c.y ? [c.x ?? 0, c.y ?? 0] : undefined);
+      return callbacks.onTravel(String(c.id), c.x || c.y ? [c.x ?? 0, c.y ?? 0] : undefined);
     } else if (c.t === 'emote' && c.e) {
       const ek = c.e.toLowerCase().replace(/[^a-z]/g, '');
       setActiveEmote(EMOTE_BADGE_MAP[ek] ?? '❗');
       callbacks.onDirectorStep?.(c);
     } else {
       callbacks.onDirectorStep?.(c);
+    }
+  };
+
+  const playSequence = async (steps: DialogStep[], stopped: () => boolean) => {
+    for (const step of steps) {
+      if (stopped()) return;
+      await runCueStep(step, orphanCueTimersRef);
+      const ms = Math.min(10, Math.max(0, step.delay ?? 0)) * 1000;
+      if (ms) await new Promise<void>(resolve => window.setTimeout(resolve, ms));
     }
   };
 
@@ -423,6 +450,11 @@ export function StoryEventModal({
           return;
         }
 
+        if (story.id === 'Role1-1' && curId === 'explore') {
+          engine.beginForestWait(ctx);
+          suspendAndExit(node.nexts!);
+          return;
+        }
         if (node.t === 'scen') {
           setLoading(true);
           const scen = node.k ? await engine.getScenario(node.k) : null;
@@ -435,7 +467,10 @@ export function StoryEventModal({
 
           for (const st of rawSteps) {
             if (st.t === 'talk') {
-              builtTurns.push({ talk: st, cues: pendingCues });
+              const variants = String(st.m ?? '').split('|').filter(Boolean);
+              const talk = court && variants && variants.length > 1
+                ? { ...st, m: variants[builtTurns.length % variants.length] } : st;
+              builtTurns.push({ talk, cues: pendingCues });
               pendingCues = [];
             } else {
               pendingCues.push(st);
@@ -443,12 +478,15 @@ export function StoryEventModal({
           }
 
           if (pendingCues.length > 0 && builtTurns.length === 0) {
-            scheduleCuesSequentially(pendingCues, undefined, orphanCueTimersRef);
+            if (court) {
+              await playSequence(pendingCues, () => cancelled);
+              if (cancelled) return;
+            } else scheduleCuesSequentially(pendingCues, undefined, orphanCueTimersRef);
           } else if (pendingCues.length > 0 && builtTurns.length > 0) {
             const lastTurn = builtTurns[builtTurns.length - 1];
             const deferredPost: DialogStep[] = [];
             for (const pc of pendingCues) {
-              if (pc.t === 'map' && pc.id) {
+              if (court || (pc.t === 'map' && pc.id)) {
                 deferredPost.push(pc);
               } else {
                 lastTurn.cues.push(pc);
@@ -496,7 +534,7 @@ export function StoryEventModal({
                   uid: 0,
                   n: callbacks.playerName,
                   p: callbacks.playerPortraitId ?? '100',
-                  m: story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : story.title || 'Hãy đưa ra lựa chọn của ngươi:',
+                  m: curId === 'chooseSide' ? 'Hai người đều đã bị thương. Bạn sẽ giúp ai?' : story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : engine.getStoryTitle(story.id) || 'Hãy đưa ra lựa chọn của ngươi:',
                 },
                 cues: [],
               },
@@ -525,7 +563,8 @@ export function StoryEventModal({
           // The triggering region or NPC panel closes before React mounts.
           // Its event was validated by the engine and must be consumed only once.
           const triggered = hops === 1 && curId === initialNodeId &&
-            node.conds?.some(c => c.c === 'WorldMapAreaCondition' || c.c === 'TalkToNpcCondition');
+            node.conds?.some(c => [c, ...(c.branches?.flat() ?? [])].some(x =>
+              x.c === 'WorldMapAreaCondition' || x.c === 'TalkToNpcCondition' || x.c === 'TriggerNpcFunctionCondition'));
           if (!triggered && node.conds && !evaluateConditions(node.conds, ctx)) {
             suspendAndExit([curId]);
             return;
@@ -542,7 +581,7 @@ export function StoryEventModal({
                   uid: 0,
                   n: callbacks.playerName,
                   p: callbacks.playerPortraitId ?? '100',
-                  m: story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : story.title || 'Hãy lựa chọn hướng đi tiếp theo:',
+                  m: curId === 'chooseSide' ? 'Hai người đều đã bị thương. Bạn sẽ giúp ai?' : story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : engine.getStoryTitle(story.id) || 'Hãy lựa chọn hướng đi tiếp theo:',
                 },
                 cues: [],
               },
@@ -566,7 +605,7 @@ export function StoryEventModal({
                     uid: 0,
                     n: callbacks.playerName,
                     p: callbacks.playerPortraitId ?? '100',
-                    m: story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : story.title || 'Hãy lựa chọn hướng đi tiếp theo:',
+                    m: curId === 'chooseSide' ? 'Hai người đều đã bị thương. Bạn sẽ giúp ai?' : story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : engine.getStoryTitle(story.id) || 'Hãy lựa chọn hướng đi tiếp theo:',
                   },
                   cues: [],
                 },
@@ -623,13 +662,15 @@ export function StoryEventModal({
           ]);
           setTurnIdx(0);
           setTurnPlaySeq((s) => s + 1);
-          setChoices([{ l: node.l || 'Tiếp tục', to: node.nx ?? node.nexts?.[0] ?? null, conds: node.conds }]);
+          setChoices([{ l: node.l || 'Tiếp tục', to: node.nx ?? node.nexts?.[0] ?? null, nexts: node.nexts, conds: node.conds }]);
           return;
         }
 
         // Execute all non-dialogue Unity StateMachine nodes cleanly
         const res = executeActionNode(node, story.id, engine.getStoryTitle(story.id), ctx, {
           ...callbacks,
+          // Keep the setup tutorial from covering the faction decision.
+          onTutorial: story.id === 'Role1-1' && curId === 'n258' ? undefined : callbacks.onTutorial,
           onHearsay: (k, m) => {
             engine.addHearsay(k, m, ctx.day ?? 1);
             callbacks.onHearsay?.(k, m);
@@ -725,9 +766,19 @@ export function StoryEventModal({
         }
 
         if (res.suspendReason === 'riddles' && callbacks.onSolveRiddles) {
+          setTurns([]);
+          setChoices(null);
           callbacks.onSolveRiddles(node.group || 'default', node.count ?? 3, (won) => {
             if (cancelled) return;
-            setNodeId(won ? (node.win ?? null) : (node.lose ?? null));
+            const targets = won ? node.winNexts : node.loseNexts;
+            const random = targets?.map(id => story.nodes[id]);
+            const result = random?.length && random.every(n => n?.t === 'random')
+              ? pickWeightedRandomBranch(random.map(n => ({
+                  w: n.w ?? 1, to: n.nx ?? null, conds: n.conds,
+                })), buildEvalContext())?.to
+              : won ? node.win : node.lose;
+            if (result) setNodeId(result);
+            else finishAndExit();
           });
           return;
         }
@@ -801,12 +852,21 @@ export function StoryEventModal({
   const evaluatedChoices: EvaluatedChoice[] = useMemo(() => {
     if (!choices) return [];
     const ctx = buildEvalContext();
-    return choices.map((ch) => {
+    const describe = (cond: StoryCondition): string => {
+      if (cond.branches) return cond.branches.map(row => row.map(describe).join(' và ')).join(' hoặc ');
+      if (cond.storyId) return formatConditionLockReason(cond).replace(cond.storyId, engine.getStoryTitle(cond.storyId));
+      if (cond.tag && /^(Role|Guide|Main|Fame|Wish|R[0-9])/i.test(cond.tag)) {
+        const id = cond.tag.split(/[ _]/)[0];
+        return engine.index?.storyMeta[id] ? 'Theo lựa chọn trong “' + engine.getStoryTitle(id) + '”' : 'Phụ thuộc vào lựa chọn trước đó';
+      }
+      return formatConditionLockReason(cond);
+    };
+    return choices.filter(ch => !court || evaluateConditions(ch.conds, ctx)).map((ch) => {
       const unlocked = evaluateConditions(ch.conds, ctx);
       const failed = unlocked
         ? []
-        : (ch.conds ?? []).filter((c) => !evaluateConditions([c], ctx)).map(formatConditionLockReason);
-      const allConds = (ch.conds ?? []).map(formatConditionLockReason);
+        : (ch.conds ?? []).filter((c) => !evaluateConditions([c], ctx)).map(describe);
+      const allConds = (ch.conds ?? []).map(describe);
       const tooltip = unlocked
         ? (allConds.length > 0 ? `Điều kiện thỏa mãn: ${allConds.join('; ')}` : '')
         : `Chưa đủ điều kiện: ${failed.join('; ')}`;
@@ -817,7 +877,9 @@ export function StoryEventModal({
   const curTurn = turns[turnIdx];
   const curLine = curTurn?.talk;
   const atLastLine = turnIdx >= turns.length - 1;
-  const isNoSkip = Boolean(nodeId && story.nodes[nodeId]?.noSkip);
+  const duel = story.id === 'Role1-1' && nodeId === 'n4';
+  const [playingDuel, setPlayingDuel] = useState(false);
+  const isNoSkip = duel || Boolean(nodeId && story.nodes[nodeId]?.noSkip);
 
   const speakerName = formatStoryText(curLine?.n ?? story.title, callbacks);
   const fullMessage = useMemo(
@@ -834,7 +896,23 @@ export function StoryEventModal({
   useEffect(() => {
     if (!curTurn) return;
     setActiveEmote(null);
+    if (court) {
+      let stopped = false;
+      setPlayingDuel(true);
+      void playSequence(curTurn.cues, () => stopped).then(() => {
+        if (stopped) return;
+        callbacks.onDirectorStep?.(curTurn.talk);
+        setPlayingDuel(false);
+      });
+      return () => { stopped = true; clearTurnCueTimers(); };
+    }
     scheduleCuesSequentially(curTurn.cues, curTurn.talk, cueTimersRef);
+    // Keep the timed attacks, impacts and falls alive until their last frame.
+    const duration = duel ? curTurn.cues.reduce((ms, step) =>
+      ms + Math.round(Math.min(10, Math.max(0, step.delay ?? 0)) * 1000), 0) : 0;
+    setPlayingDuel(duration > 0);
+    if (duration > 0) cueTimersRef.current.push(window.setTimeout(
+      () => setPlayingDuel(false), duration + 250));
     return () => {
       clearTurnCueTimers();
     };
@@ -859,7 +937,20 @@ export function StoryEventModal({
 
   const isTyping = typedLen < fullMessage.length;
 
-  const advanceLine = () => {
+  const leaving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const finishCues = async () => {
+    if (leaving.current) return false;
+    leaving.current = true;
+    try {
+      await playSequence(curTurn?.postCues ?? [], () => !mounted.current);
+      return mounted.current;
+    } finally { leaving.current = false; }
+  };
+
+  const advanceLine = async () => {
+    if (!curTurn || playingDuel) return;
     if (itemSelectNode) return;
     if (isTyping) {
       setTypedLen(fullMessage.length);
@@ -871,12 +962,12 @@ export function StoryEventModal({
       setTurnPlaySeq((s) => s + 1);
       return;
     }
-    if (curTurn?.postCues && curTurn.postCues.length > 0) {
-      for (const pc of curTurn.postCues) {
-        runCueStep(pc, orphanCueTimersRef);
-      }
+    if (evaluatedChoices.length || !(await finishCues())) return;
+    if (choices?.length && nodeId) {
+      engine.suspendStory(story.id, [nodeId], buildEvalContext().scenario);
+      onClose();
+      return;
     }
-    if (choices && choices.length > 0) return;
 
     const ctx = buildEvalContext();
     let next = resolvedNextNodeId;
@@ -904,15 +995,31 @@ export function StoryEventModal({
     }
   };
 
-  const pickChoice = (ec: EvaluatedChoice) => {
-    if (!ec.unlocked) return;
+  // Play the two opening scenes continuously, stopping at the actual decision.
+  useEffect(() => {
+    if (!court || (nodeId && story.nodes[nodeId]?.t !== 'scen') ||
+        !curTurn || isTyping || playingDuel || (atLastLine && evaluatedChoices.length) || itemSelectNode) return;
+    const timer = window.setTimeout(advanceLine, Math.max(1250, fullMessage.length * 37));
+    return () => window.clearTimeout(timer);
+  }, [story.id, nodeId, curTurn, isTyping, playingDuel, choices, itemSelectNode, fullMessage]);
+
+  const pickChoice = async (ec: EvaluatedChoice) => {
+    if (!ec.unlocked || playingDuel || !(await finishCues())) return;
     clearCueTimers();
     setTurns([]);
     setChoices(null);
     setResolvedNextNodeId(null);
     setResolvedNextTargets(null);
-    if (ec.choice.to) {
-      setNodeId(ec.choice.to);
+    const branches = ec.choice.nexts;
+    const decision = branches?.length ? selectNextFromTargets(branches, story, buildEvalContext()) : null;
+    if (decision && !decision.nextId && decision.suspendedIds.length) {
+      engine.suspendStory(story.id, decision.suspendedIds, buildEvalContext().scenario);
+      onClose();
+      return;
+    }
+    const target = decision?.nextId ?? ec.choice.to;
+    if (target) {
+      setNodeId(target);
     } else {
       const ctx = buildEvalContext();
       engine.clearSuspended(story.id, ctx.scenario);
@@ -922,14 +1029,15 @@ export function StoryEventModal({
   };
 
   const handleSkipOrCancel = () => {
-    if (isNoSkip || itemSelectNode || !curTurn) return;
+    if (isNoSkip || itemSelectNode || !curTurn || playingDuel || leaving.current) return;
+    if (court) { void advanceLine(); return; }
     if (!atLastLine) {
       clearTurnCueTimers();
       setTurnIdx(turns.length - 1);
       setTurnPlaySeq((s) => s + 1);
     } else if (isTyping) {
       setTypedLen(fullMessage.length);
-    } else if (!choices?.length) {
+    } else if (!evaluatedChoices.length) {
       advanceLine();
     }
   };
@@ -956,7 +1064,7 @@ export function StoryEventModal({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isTyping, atLastLine, evaluatedChoices, turnIdx, fullMessage, nodeId, itemSelectNode, isNoSkip]);
+  }, [playingDuel, curTurn, isTyping, atLastLine, evaluatedChoices, turnIdx, fullMessage, nodeId, itemSelectNode, isNoSkip]);
 
   const showType = curLine?.st ?? 0;
   const isNarration = showType === 4 || (showType === 1 && !curLine?.uid && !curLine?.p);
@@ -1005,6 +1113,7 @@ export function StoryEventModal({
         )}
       </div>
 
+      {duel && playingDuel && <div className="vn-notice-stack"><span className="vn-notice-pill">Lạc Thiên Tuyết và Hoa Thanh Thanh đang giao đấu…</span></div>}
       {notices.length > 0 && (
         <div className="vn-notice-stack">
           {notices.map((n, i) => (
@@ -1052,7 +1161,7 @@ export function StoryEventModal({
         </div>
       )}
 
-      {!itemSelectNode && isNarration ? (
+      {!itemSelectNode && isNarration && !(atLastLine && evaluatedChoices.length) ? (
         <div className="vn-narration-wrap" onClick={advanceLine}>
           <div className="vn-narration-card">
             <p className="vn-narration-text">{shownText}</p>
@@ -1061,21 +1170,25 @@ export function StoryEventModal({
         </div>
       ) : !itemSelectNode ? (
         <div className="vn-bottom-dock">
-          {atLastLine && evaluatedChoices.length > 0 && !isTyping && (
+          {atLastLine && evaluatedChoices.length > 0 && !isTyping && !playingDuel && (
             <div className="vn-choices-stack">
               {evaluatedChoices.map((ec, idx) => (
                 <button
                   key={idx}
                   type="button"
                   disabled={!ec.unlocked}
-                  title={ec.tooltip || undefined}
+                  title={ec.unlocked ? undefined : ec.tooltip}
                   className="vn-choice-plaque"
                   style={!ec.unlocked ? { opacity: 0.56, cursor: 'not-allowed', borderColor: '#6d5c43' } : undefined}
                   onClick={() => pickChoice(ec)}
                 >
                   <span className="vn-choice-num">{ec.unlocked ? idx + 1 : '🔒'}</span>
                   <span className="vn-choice-label">
-                    {formatChoiceFallback(ec.choice.l, callbacks.playerName, callbacks)}
+                    {formatChoiceFallback(
+                      story.id === 'Role1-1' || story.id === 'Role1-2'
+                        ? openingChoices.get(ec.choice.l) ?? ec.choice.l : ec.choice.l,
+                      callbacks.playerName, callbacks,
+                    )}
                     {!ec.unlocked && ec.tooltip && (
                       <small style={{ display: 'block', fontSize: 12, color: '#e6b17a', fontWeight: 500 }}>
                         {ec.tooltip}
@@ -1113,7 +1226,7 @@ export function StoryEventModal({
               <p className="vn-dialog-text">{shownText}</p>
               {!(atLastLine && evaluatedChoices.length > 0 && !isTyping) && (
                 <div className="vn-continue-hint">
-                  {isTyping
+                  {playingDuel ? (duel ? 'Đang giao đấu…' : 'Đang diễn ra…') : isTyping
                     ? 'Nhấn để hiện nhanh…'
                     : atLastLine
                       ? '▼ Tiếp tục cốt truyện'

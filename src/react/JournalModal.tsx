@@ -385,7 +385,6 @@ export function JournalModal({
                               {idx + 1}. {title}
                             </strong>
                             <div className="r-muted" style={{ fontSize: 12 }}>
-                              <code>{sid}</code>
                               {done
                                 ? ' · Đã hoàn thành'
                                 : isNext
@@ -427,7 +426,7 @@ export function JournalModal({
                         {storyEngine.journalLogs.slice(0, 12).map((log, i) => (
                           <div key={i} className="r-row-card">
                             <div>
-                              <strong>✦ {log.title || log.storyId}</strong>
+                              <strong>✦ {log.title && log.title !== log.storyId ? log.title : storyEngine.getStoryTitle(log.storyId)}</strong>
                               <div className="r-muted" style={{ fontSize: 12 }}>{log.text} · Ngày {log.day}</div>
                             </div>
                           </div>
@@ -545,7 +544,7 @@ export function JournalModal({
                         <div>
                           <strong>{st.done ? '✓ ' : '★ '}{st.title}</strong>
                           <div className="r-muted" style={{ fontSize: 12 }}>
-                            <code>{st.id}</code> · {st.groupName}
+                            {st.groupName}
                           </div>
                         </div>
                         <span className="r-tag">{st.done ? 'Đã xong' : 'Chưa xong'}</span>

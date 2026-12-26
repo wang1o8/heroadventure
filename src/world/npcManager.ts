@@ -241,13 +241,14 @@ function safeTextWidth(textObj: Text): number {
 }
 
 function formatNpcNameplate(def: NpcDef, hostile: boolean, stunTag: string): string {
-  const title = def.title?.trim();
+  const title = def.title?.trim().replace(/Yến Tử Oa/g, 'Yến Tử Ổ');
   const baseName =
     title && title !== def.name.trim() ? `${title} · ${def.name}` : def.name;
   return `${hostile ? '⚔ ' : ''}${baseName}${stunTag}`;
 }
 
 export class NpcManager {
+  isBound: (uid?: number) => boolean = () => false;
   readonly spawned: SpawnedNpc[] = [];
   readonly sightManager = new NpcSightManager();
   nearestNpc: SpawnedNpc | null = null;
@@ -427,7 +428,7 @@ export class NpcManager {
       const shadow = new Graphics();
       shadow.ellipse(0, 0, 15, 6).fill({ color: 0x16110e, alpha: 0.45 });
 
-      const animator = new CharacterAnimator(def.spriteId || '100');
+      const animator = new CharacterAnimator(def.spriteId || '277');
 
       // Crisp white outline/glow silhouette behind NPC sprite (only shown when nearest in range)
       const highlightSprite = new Sprite(Texture.EMPTY);
@@ -542,7 +543,8 @@ export class NpcManager {
       };
       this.spawned.push(entry);
 
-      if (route.points.length > 1 || resident.slot || hostile) void animator.preload(['walk'], ['Z', 'B']);
+      if (def.uid === 10084 || def.uid === 10092) void animator.preload(['sit']);
+    if (route.points.length > 1 || resident.slot || hostile) void animator.preload(['walk'], ['Z', 'B']);
       if (route.points.some((p) => p.work)) void animator.preload(['work1'], ['Z', 'B']);
       void animator.preload(['stand1'], ['Z', 'B']).then(() => {
         if (sp.destroyed) return;
@@ -561,7 +563,7 @@ export class NpcManager {
           dot.clear();
           this.layoutLabels(relations);
         } else {
-          const fb = new CharacterAnimator('100');
+          const fb = new CharacterAnimator('277');
           void fb.preload(['stand1'], ['Z']).then(() => {
             const ft = fb.sample(0);
             if (ft && !sp.destroyed) {
@@ -603,7 +605,7 @@ export class NpcManager {
       n.dot.clear();
       const nameObj = n.nameText;
       if (!nameObj || nameObj.destroyed) continue;
-      const stunTag = n.stunRemain > 0 ? ' [Điểm huyệt]' : n.poisoned ? ' [Trúng độc]' : '';
+      const stunTag = this.isBound(n.def.uid) ? " [Bị trói]" : n.stunRemain > 0 ? ' [Điểm huyệt]' : n.poisoned ? ' [Trúng độc]' : '';
       nameObj.text = formatNpcNameplate(n.def, hostile, stunTag);
       nameObj.style = new TextStyle({
         fontFamily: 'Segoe UI, system-ui, sans-serif',
@@ -783,7 +785,12 @@ export class NpcManager {
       }
 
       const hostile = Boolean(opts?.relations?.isHostile(n.def.id, n.def.factionId, n.def.initialFavor));
-      if (n.stunRemain > 0) {
+      const bound = this.isBound(n.def.uid);
+      if (bound) {
+        n.aggroActive = n.inSight = n.alertText.visible = n.perceptionBar.visible = false;
+        n.perception = 0;
+        n.animator.setState('Z', 'sit');
+      } else if (n.stunRemain > 0) {
         n.stunRemain = Math.max(0, n.stunRemain - dt);
         n.aggroActive = false;
         n.inSight = false;
@@ -873,7 +880,7 @@ export class NpcManager {
       }
 
       // Draw wall-occluded ViewOfSight vision cone when player is in Stealth mode OR when NPC is hostile!
-      if ((stealthOn || hostile) && n.stunRemain <= 0) {
+      if (!bound && (stealthOn || hostile) && n.stunRemain <= 0) {
         const coneLen = stealthOn ? 114 : 78;
         const halfAngleRad = stealthOn ? 0.62 : 0.48;
         const pts = this.sightManager.computeOccludedConePolygon(n, grid, coneLen, halfAngleRad, 11);

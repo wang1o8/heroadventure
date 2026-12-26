@@ -115,6 +115,7 @@ export function resolveUnityAction(raw: string): ResolvedUnityAction {
   if (!s) return { action: 'stand1', holdPose: false, holdLastFrame: false };
 
   // Terminal / downed / fainted poses (held indefinitely until another anim/move/cleanup)
+  if (/battleidle/.test(s)) return {action:'stand2', holdPose:true, holdLastFrame:false};
   if (/deadlast/.test(s)) {
     return { action: 'die', holdPose: true, holdLastFrame: true };
   }
@@ -223,7 +224,17 @@ export class StoryDirector {
     }
   }
 
+  private readonly staged = new Map<number, { a: number; b: number; visible: boolean }>();
+
   cleanup(): void {
+    for (const [uid, home] of this.staged) {
+      const actor = this.npcManager.findByUid(uid);
+      if (!actor) continue;
+      this.setActorCoords(uid, home.a, home.b);
+      actor.container.visible = home.visible;
+      actor.animator.setState('Z', 'stand1');
+    }
+    this.staged.clear();
     this.active = false;
     const layer = this.getEntityLayer();
     for (const actor of this.tempActors.values()) {
@@ -310,7 +321,17 @@ export class StoryDirector {
   }
 
   private spawnActor(uid: number, name: string, spriteId: string, a: number, b: number, dirCode = 0): void {
-    if (!uid || this.tempActors.has(uid) || this.npcManager.findByUid(uid)) return;
+    if (!uid || this.tempActors.has(uid)) return;
+    const resident = this.npcManager.findByUid(uid);
+    if (resident) {
+      if (!this.staged.has(uid)) this.staged.set(uid, {
+        a: resident.a, b: resident.b, visible: resident.container.visible,
+      });
+      resident.container.visible = true;
+      if (a || b) this.setActorCoords(uid, a, b);
+      this.setActorFacing(uid, dirCode === 0 || dirCode === 3 ? 1 : -1, dirCode >= 2 ? -1 : 1);
+      return;
+    }
     const layer = this.getEntityLayer();
     const sa = a === 0 && b === 0 ? this.hero.a + 2 : a;
     const sb = a === 0 && b === 0 ? this.hero.b + 1 : b;
@@ -420,7 +441,7 @@ export class StoryDirector {
           this.spawnActor(
             step.uid,
             step.n ?? `Nhân vật #${step.uid}`,
-            step.sp ?? '100',
+            step.sp || this.npcManager.findByUid(step.uid)?.def.spriteId || '277',
             step.x ?? 0,
             step.y ?? 0,
             step.dir ?? 0,
@@ -435,13 +456,15 @@ export class StoryDirector {
         const src = this.npcManager.findByUid(srcUid) ?? this.tempActors.get(srcUid);
         const pos = this.getActorCoords(srcUid) ?? { a: this.hero.a + 1, b: this.hero.b + 1, x: this.hero.x, y: this.hero.y };
         const name = src && 'def' in src ? src.def.name : src ? src.name : `Nhân vật #${tempUid}`;
-        const spriteId = src && 'def' in src ? src.def.spriteId : step.sp ?? '100';
+        const spriteId = src && 'def' in src ? src.def.spriteId : step.sp ?? '277';
         this.spawnActor(tempUid, name, spriteId || '100', pos.a, pos.b, step.dir ?? 0);
         break;
       }
 
       case 'despawn':
         if (step.uid) {
+          const resident = this.npcManager.findByUid(step.uid);
+          if (resident && this.staged.has(step.uid)) resident.container.visible = false;
           const a = this.tempActors.get(step.uid);
           if (a) {
             this.getEntityLayer().removeChild(a.container);
@@ -784,10 +807,15 @@ export class StoryDirector {
         }
         const res = this.npcManager.findByUid(uid);
         if (res) {
+          if (this.staged.has(uid)) res.container.visible = true;
           res.animator.setState(res.animator.dir || 'Z', act);
-          if (sampleDt > dt) {
+          if (sampleDt > 0) {
             const tex = res.animator.sample(sampleDt, 1.0);
-            if (tex && !res.sprite.destroyed) res.sprite.texture = tex;
+            if (tex && !res.sprite.destroyed && res.sprite.texture !== tex) {
+              const sign = Math.sign(res.sprite.scale.x) || 1;
+              res.sprite.texture = tex;
+              res.sprite.scale.set(sign, 1);
+            }
           }
         }
       }

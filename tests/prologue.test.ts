@@ -65,3 +65,26 @@ it('keeps the timed night continuation out of unrelated NPC conversations', asyn
   ctx.talkingNpcUid = 10084;
   expect((await engine.getPendingNpcStories(10084, ctx)).find(e => e.graph.id === 'Role1-3')?.initialNodeId).toBe('n21');
 });
+
+it('plays the duel and requests for help before committing to either rescue', async () => {
+  const engine = await load();
+  const graph = (await engine.getStoryGraph('Role1-1'))!;
+  const keys = [];
+  let id = graph.start;
+  for (let i = 0; i < 20 && id !== 'chooseSide'; i++) {
+    const node = graph.nodes[id];
+    if (node.k) keys.push(node.k);
+    id = node.nx!;
+  }
+  expect(id).toBe('chooseSide');
+  expect(keys).toEqual(['Role1-1_1', 'Role1-1_2']);
+  const duel = (await engine.getScenario(keys[0]))!.s;
+  for (const uid of [10084, 10092]) {
+    expect(duel.some(x => x.t === 'anim' && x.uid === uid && x.a === (uid === 10084 ? 'Special1' : 'Attack1'))).toBe(true);
+  }
+  expect((await engine.getScenario(keys[1]))!.s.some(x => x.t === 'talk' && x.m?.includes('giúp ai'))).toBe(true);
+  const choices = graph.nodes[id].ch!;
+  expect(choices.slice(0,2).map(c => graph.nodes[graph.nodes[c.to!].nx!].tag))
+    .toEqual(['Role1-1_save_luo','Role1-1_save_yanzi']);
+  expect(choices[2].to).toBe('leaveForest');
+});

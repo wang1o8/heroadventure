@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   KUNGFU_TIER_LABELS,
   RARITY_NAMES,
@@ -15,6 +15,7 @@ interface KungfuModalProps {
   petPortraitId?: string;
   onCultivateKungfu: (id: string) => void;
   onAdminLearnKungfu: (id: string) => void;
+  manuals: import('../core/manualLearning').ManualActions;
   onAdminUnlockAllKungfu: () => void;
   onSetActiveCultivate: (id: string) => void;
   onSetMainInternal: (id: string) => void;
@@ -23,9 +24,10 @@ interface KungfuModalProps {
   onClose: () => void;
 }
 
-type CatFilter = 'learned' | 'internal' | 'external' | 'ultimate' | 'bond';
+type CatFilter = 'books' | 'learned' | 'internal' | 'external' | 'ultimate' | 'bond';
 
 const CAT_TABS: Array<{ id: CatFilter; label: string }> = [
+  { id: 'books', label: 'Bí tịch' },
   { id: 'learned', label: 'Đã học' },
   { id: 'internal', label: 'Nội công' },
   { id: 'external', label: 'Ngoại công' },
@@ -52,7 +54,7 @@ export function KungfuModal({
   petName,
   petPortraitId,
   onCultivateKungfu,
-  onAdminLearnKungfu,
+  manuals, onAdminLearnKungfu,
   onAdminUnlockAllKungfu,
   onSetActiveCultivate,
   onSetMainInternal,
@@ -71,20 +73,22 @@ export function KungfuModal({
   const bonus = kungfu.getTotalBonus();
   const needle = fold(query.trim());
 
-  const filtered = useMemo(() => {
-    const base = tab === 'learned'
+  const owned = manuals.owned();
+  const filtered = (() => {
+    const base = tab === 'books' ? owned.map(m => m.skill) : tab === 'learned'
       ? kungfu.getLearnedList()
       : kungfu.catalog.filter((k) => k.category === tab);
     if (!needle) return base;
     return base.filter((k) => fold(`${k.name} ${k.outerType ?? ''} ${k.desc}`).includes(needle));
-  }, [tab, needle, kungfu, Object.keys(kungfu.levels).length]);
+  })();
 
   const pageSize = 30;
   const maxPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);
   const safePage = Math.min(page, maxPage);
   const visible = filtered.slice(safePage * pageSize, safePage * pageSize + pageSize);
 
-  const selected: KungfuDef | undefined = kungfu.getKungfu(selectedId) ?? visible[0] ?? learnedList[0];
+  const selected: KungfuDef | undefined = visible.find(k => k.id === selectedId) ?? visible[0];
+  const manual = owned.find(m => m.skill.id === selected?.id);
   const selLv = selected ? (kungfu.levels[selected.id] ?? 0) : 0;
   const selCurExp = selected ? (kungfu.kfExp[selected.id] ?? 0) : 0;
   const selNeedExp = selected ? kungfu.getExpToNextTier(selected) : 100;
@@ -258,7 +262,7 @@ export function KungfuModal({
 
                 <div className="orig-kf-actions">
                   {selLv === 0 ? (
-                    isAdmin ? (
+                    manual ? (<button className="btn btn-accent" disabled={!manual.ready} onClick={() => manuals.learn(manual.itemId)}>{manual.label}</button>) : isAdmin ? (
                       <button className="btn btn-accent" onClick={() => onAdminLearnKungfu(selected.id)}>
                         👑 [Admin] Lĩnh ngộ ngay môn này
                       </button>

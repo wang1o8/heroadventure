@@ -72,7 +72,7 @@ describe('combatCatalogAdapter & Real M1 Combat Datasets', () => {
     }
   });
 
-  it('builds BattleSetup from real BattleFieldData with formation slots and derived obstacles', () => {
+  it('builds BattleSetup from real BattleFieldData with formation slots without synthetic obstacles', () => {
     const firstBattleId = Object.keys(battlefields)[0];
     const roster: RosterMemberSpec[] = [
       {
@@ -103,7 +103,7 @@ describe('combatCatalogAdapter & Real M1 Combat Datasets', () => {
     expect(setup.battleId).toBe(firstBattleId);
     expect(setup.encounter.enemies.length).toBeGreaterThan(0);
     expect(setup.playerFormationSlots.length).toBeGreaterThan(0);
-    expect(setup.obstacles.length).toBeGreaterThan(0);
+    expect(setup.obstacles).toEqual([]);
   });
 });
 

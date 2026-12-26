@@ -1,0 +1,182 @@
+import type { MasterStoryGraph, StoryEngine, StoryEvaluationContext, StoryExecutionCallbacks } from './storyEngine';
+import type { ScenarioVM } from './scenarioVM';
+
+interface StoryRuntime {
+  storyEngine: StoryEngine;
+  scenario: ScenarioVM;
+  worldMapUI: { readonly isOpen: boolean; readonly isRegionOpen: boolean; close(): void };
+  mapIdNow(): string;
+  blocked(): boolean;
+  buildStoryEvalContext(): StoryEvaluationContext;
+  buildHeadlessStoryCallbacks(): StoryExecutionCallbacks;
+  startScene(graph: MasterStoryGraph, initialNodeId?: string | null): void;
+}
+
+function isDevTemplateStory(storyId: string): boolean {
+  return /^Test-|^100_syy_|^battle_test_/i.test(storyId);
+}
+
+function isWorldMapOnlyStory(graph: MasterStoryGraph): boolean {
+  if (graph.maps.length > 0 || graph.id === 'Role1-4') return false;
+  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
+  const hasWorldMapCond = conds.some(
+    (c) =>
+      c.c === 'WorldMapAreaCondition' ||
+      (c.c === 'EnterAreaCondition' && c.mapId === -1 && Boolean(c.neg)),
+  );
+  const hasSceneCond = conds.some(
+    (c) => c.c === 'EnterAreaCondition' && (c.mapId ?? 0) > 0 && !c.neg,
+  );
+  return hasWorldMapCond && !hasSceneCond;
+}
+
+function hasStepOrProximityTrigger(graph: MasterStoryGraph): boolean {
+  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
+  return conds.flatMap(c => c.branches?.flat() ?? [c]).some(
+    (c) =>
+      (c.c === 'EnterAreaCondition' && !c.totalMap && Boolean(c.area)) ||
+      c.c === 'CloseToNpcCondition' ||
+      c.c === 'NpcSightInCondition' ||
+      c.c === 'ClickBuildingCondition',
+  );
+}
+
+function hasTimeOrFollowupTrigger(graph: MasterStoryGraph): boolean {
+  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
+  return conds.flatMap(c => c.branches?.flat() ?? [c]).some(
+    (c) =>
+      c.c === 'BetweenClockCondition' ||
+      c.c === 'LunarCalendarCondition' ||
+      c.c === 'GameDayPassCondition' ||
+      c.c === 'HaveStoryFinishCondition',
+  );
+}
+
+export function createStoryScheduler(runtime: StoryRuntime) {
+  const { storyEngine, scenario, mapIdNow, blocked, buildStoryEvalContext,
+    buildHeadlessStoryCallbacks, startScene } = runtime;
+  const nonHeadlessStoryIds = new Set<string>();
+  let storyCheckInFlight = false;
+  let pendingCourtCheck = false;
+  function requestCourtCheck() {
+    pendingCourtCheck = true;
+    if (blocked() || storyCheckInFlight || storyEngine.pendingFight || !mapIdNow()) return;
+    pendingCourtCheck = false;
+    void checkAndTriggerMapStories({ trigger: 'court_followup', onWorldMap: runtime.worldMapUI.isRegionOpen });
+  }
+  async function runHeadlessGraphsForCandidates(
+    candidateIds: string[],
+    onWorldMap = false,
+  ): Promise<void> {
+    if (!storyEngine.index || candidateIds.length === 0) return;
+    const ctx: StoryEvaluationContext = {
+      ...buildStoryEvalContext(),
+      onWorldMap: onWorldMap || runtime.worldMapUI.isOpen,
+    };
+    const cb = buildHeadlessStoryCallbacks();
+    for (const sid of new Set(candidateIds)) {
+      if (nonHeadlessStoryIds.has(sid)) continue;
+      if (
+        storyEngine.completedStories.has(sid) ||
+        storyEngine.closedStories.has(sid) ||
+        storyEngine.timedOutStories.has(sid)
+      ) {
+        continue;
+      }
+      const g = await storyEngine.getStoryGraph(sid);
+      if (!g) continue;
+      if (!g.headless) {
+        nonHeadlessStoryIds.add(sid);
+        continue;
+      }
+      await storyEngine.executeHeadlessGraph(g, ctx, cb);
+    }
+  }
+
+  async function runPendingHeadlessChecks(onWorldMap = false): Promise<void> {
+    if (!storyEngine.index) return;
+    const suspended = [
+      ...Object.keys(storyEngine.suspendedNodes),
+      ...scenario.suspendedNodes.keys(),
+    ];
+    const mapIds = storyEngine.getMapStoryIds(mapIdNow());
+    const candidates = [
+      ...suspended,
+      ...mapIds,
+      ...(storyEngine.index.global ?? []),
+      ...storyEngine.courtBackgroundIds(),
+    ];
+    await runHeadlessGraphsForCandidates(candidates, onWorldMap);
+  }
+
+  async function checkAndTriggerMapStories(options: {
+    trigger: 'court_followup' | 'map_enter' | 'tile_step' | 'proximity' | 'shichen_tick' | 'worldmap';
+    onWorldMap?: boolean;
+  }): Promise<void> {
+    const mapId = mapIdNow();
+    const onWm = Boolean(options.onWorldMap || runtime.worldMapUI.isRegionOpen);
+    if (!mapId && !onWm) return;
+    if (blocked() || storyCheckInFlight) return;
+    if (!onWm && runtime.worldMapUI.isOpen) return;
+
+    storyCheckInFlight = true;
+    try {
+      const ctx: StoryEvaluationContext = {
+        ...buildStoryEvalContext(),
+        onWorldMap: onWm,
+      };
+      const pending = await storyEngine.getPendingMapStories(mapId, ctx);
+      const match = pending.find((entry) => {
+        const g = entry.graph;
+        if (isDevTemplateStory(g.id) && !storyEngine.isDirectedStory(g.id)) return false;
+        if (options.trigger === 'court_followup' && !storyEngine.isDirectedStory(g.id)) return false;
+        if (!onWm && isWorldMapOnlyStory(g)) return false;
+        const isSuspended = storyEngine.getSuspendedNodeIds(g.id, scenario).length > 0;
+        if (options.trigger === 'tile_step' || options.trigger === 'proximity') {
+          return isSuspended || hasStepOrProximityTrigger(g);
+        }
+        if (options.trigger === 'shichen_tick') {
+          return isSuspended || hasTimeOrFollowupTrigger(g);
+        }
+        return true;
+      });
+      if (!match) return;
+      if (blocked() || (onWm && !runtime.worldMapUI.isRegionOpen) || mapIdNow() !== mapId) return;
+      if (onWm && runtime.worldMapUI.isOpen) runtime.worldMapUI.close();
+      startScene(match.graph, match.initialNodeId);
+    } finally {
+      storyCheckInFlight = false;
+      if (pendingCourtCheck) requestCourtCheck();
+    }
+  }
+
+  async function handleExpiredStoryTimers(
+    expiredTimers: ReturnType<ScenarioVM['checkExpiredTimers']>,
+  ): Promise<void> {
+    for (const rec of expiredTimers) {
+      if (storyEngine.completedStories.has(rec.storyId) || storyEngine.closedStories.has(rec.storyId) ||
+          storyEngine.timedOutStories.has(rec.storyId)) continue;
+      if (rec.timeoutNodeId) {
+        const g = await storyEngine.getStoryGraph(rec.storyId);
+        if (g && g.nodes[rec.timeoutNodeId]) {
+          storyEngine.suspendStory(rec.storyId, [rec.timeoutNodeId], scenario);
+          continue;
+        }
+      }
+      scenario.setFlag(`timeout_${rec.storyId}`);
+      storyEngine.markTimedOut(rec.storyId);
+    }
+    await runPendingHeadlessChecks(runtime.worldMapUI.isOpen);
+    await checkAndTriggerMapStories({
+      trigger: 'shichen_tick',
+      onWorldMap: runtime.worldMapUI.isOpen,
+    });
+  }
+
+  return {
+    requestCourtCheck, runHeadlessGraphsForCandidates, runPendingHeadlessChecks,
+    checkAndTriggerMapStories, handleExpiredStoryTimers,
+    get pending() { return pendingCourtCheck; },
+    set pending(value: boolean) { pendingCourtCheck = value; },
+  };
+}

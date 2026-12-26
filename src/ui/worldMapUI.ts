@@ -72,6 +72,8 @@ export class WorldMapUI {
     });
   }
 
+  get regionId(): string { return this.activeRegionId; }
+
   get isRegionOpen(): boolean {
     return this.isOpen && this.mode === 'region';
   }

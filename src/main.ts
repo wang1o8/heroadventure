@@ -1,3 +1,7 @@
+import { companionActions } from './story/companionActions';
+import { factionActions } from './story/factionActions';
+import { createStoryProperties } from './story/storyProperties';
+import { createStoryScheduler } from './story/storyScheduler';
 import { NpcCalendar,quarterOfDay } from './world/npcCalendar';
 import type { MotionSave } from './world/npcManager';
 import './styles.css';
@@ -36,12 +40,11 @@ import { WorldDiscovery } from './core/worldDiscovery';
 import { ScenarioVM } from './story/scenarioVM';
 import {
   StoryEngine,
-  type MasterStoryGraph,
   type StoryEvaluationContext,
   type StoryExecutionCallbacks,
 } from './story/storyEngine';
 import { AuctionManager, loadAuctionConfigs } from './systems/auctionSystem';
-import { SwornManager, UIBonds, loadBondsConfig } from './systems/bondSystem';
+import { BondType, SwornManager, UIBonds, loadBondsConfig } from './systems/bondSystem';
 import { BountyHunterManager } from './systems/bountySystem';
 import { DynamicKungfuManager } from './systems/craftAdvancedSystem';
 import { FactionManager, loadFactionsDataset } from './systems/factionSystem';
@@ -90,6 +93,7 @@ const hero = new HeroController();
 const camera = new CameraController();
 const renderer = new IsoWorldRenderer(hero);
 const relations = new RelationStore();
+import { manualLearning } from './core/manualLearning';
 const player = new PlayerState();
 const heroProfile = new HeroProfileSystem();
 const lifeSkills = new LifeSkillSystem();
@@ -138,7 +142,6 @@ let lastBattleEnemyNames: string[] = [];
 let lastTickQuarter = -1;
 let lastTickDay = -1;
 let sitAccumSec = 0;
-const nonHeadlessStoryIds = new Set<string>();
 const playedCityVideos = new Set<string>();
 let pendingInteractNode: WorldInteractable | null = null;
 let activeMiningInteractable: WorldInteractable | null = null;
@@ -150,7 +153,25 @@ let defeatedEnemyDay = 1;
 let killStanceActive = false;
 let currentTalkingNpcUid: number | null = null;
 let lastBattleResultCode: number | null = null;
-let storyCheckInFlight = false;
+const storyScheduler = createStoryScheduler({
+  storyEngine, scenario, buildStoryEvalContext, buildHeadlessStoryCallbacks,
+  get worldMapUI() { return worldMapUI; },
+  mapIdNow: () => currentMap?.id ?? '',
+  blocked: () => loadingMap || shellActive || storyDirector.isActive || combatUI.isOpen ||
+    dialogueUI.isOpen || characterUI.isOpen || relationsUI.isOpen,
+  startScene(graph, initialNodeId) {
+    if (graph.id === 'Role1-1' && initialNodeId === 'n31') {
+      meditationManager.stopMeditation();
+      sitManager.stopSit();
+    }
+    storyEngine.markStarted(graph, timeSystem.day);
+    storyDirector.begin();
+    notifyReact();
+    window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: { graph, initialNodeId } }));
+  },
+});
+const { requestCourtCheck, runHeadlessGraphsForCandidates, runPendingHeadlessChecks,
+  checkAndTriggerMapStories, handleExpiredStoryTimers } = storyScheduler;
 let lastStoryTileKey = '';
 let lastStoryNearestNpcId = '';
 let heroGender = 0;
@@ -175,226 +196,15 @@ function findNpcByUid(uid?: number): NpcDef | undefined {
   return allNpcs.find((n) => n.uid === uid);
 }
 
-function getFameLevel(pts = heroProfile.fame): number {
-  if (pts <= 20) return Math.max(1, pts);
-  if (pts >= 12000) return 10;
-  if (pts >= 8000) return 9;
-  if (pts >= 5000) return 8;
-  if (pts >= 3000) return 7;
-  if (pts >= 1800) return 6;
-  if (pts >= 1000) return 5;
-  if (pts >= 600) return 4;
-  if (pts >= 300) return 3;
-  if (pts >= 100) return 2;
-  return 1;
-}
-
-function getStoryPropertyValue(propName: string, npcUid?: number): number {
-  const p = (propName || '').trim();
-  const low = p.toLowerCase();
-  if (npcUid && npcUid > 0) {
-    const npc = findNpcByUid(npcUid);
-    if (low === 'fame_level' || low === 'thanh danh cấp bậc' || low === 'cấp danh vọng') {
-      return getFameLevel(npc ? relations.getFavor(npc.id, npc.initialFavor) : 1);
-    }
-    if (low === 'fame' || low === 'rep') return npc ? relations.getFavor(npc.id, npc.initialFavor) : 0;
-    const prof = calendar.getNpcProfile(npcUid);
-    if (prof) {
-      if (low === 'level' || low === 'lv' || low === 'cấp độ' || low === 'đẳng cấp') return prof.level;
-      if (low === 'tý lực') return prof.stats.str;
-      if (low === 'thể chất') return prof.stats.con;
-      if (low === 'mẫn tiệp') return prof.stats.dex;
-      if (low === 'ngộ tính' || low === 'int') return prof.stats.int;
-      if (low === 'phúc duyên') return prof.stats.luk;
-    }
-    return 0;
-  }
-
-  const eff = getTotalHeroStats();
-  if (low === 'fame_level' || low === 'thanh danh cấp bậc' || low === 'cấp danh vọng') {
-    return getFameLevel(heroProfile.fame);
-  }
-  if (low === 'fame' || low === 'rep' || low.includes('thanh danh') || low.includes('danh vọng')) {
-    return heroProfile.fame;
-  }
-  if (low === 'level' || low === 'lv' || low === 'cấp độ' || low === 'đẳng cấp') return player.level;
-  if (low === 'kinh nghiệm') return player.exp;
-  if (low === 'max_hp' || low === 'maxhp' || low === 'sinh lực tối đa') return eff.maxHp;
-  if (low === 'hp' || low === 'cur_hp' || low === 'đỡ tiền hp' || low.includes('sinh lực')) {
-    return Math.min(eff.maxHp, heroCurrentHp);
-  }
-  if (low === 'max_mp' || low === 'maxmp' || low === 'nội lực tối đa') return eff.maxMp;
-  if (low === 'mp' || low === 'cur_mp' || low.includes('nội lực')) return Math.min(eff.maxMp, heroCurrentMp);
-  if (low === 'max_stamina' || low === 'maxstamina') return heroProfile.maxStamina;
-  if (low === 'stamina' || low === 'đội ngũ thể lực' || low.includes('thể lực')) return heroProfile.stamina;
-  if (low === 'max_mood' || low === 'maxmood') return heroProfile.maxMood;
-  if (low === 'mood' || low.includes('tâm tình')) return heroProfile.mood;
-  if (low === 'silver' || low === 'money' || low === 'bạc') return player.silver;
-  if (low === 'công kích') return eff.atk;
-  if (low === 'phòng ngự') return eff.def;
-  if (low === 'khinh công' || low === 'lw') return eff.spd;
-
-  // Five attributes
-  if (low === 'tý lực' || low.includes('lực tay')) return heroProfile.attrs.strength;
-  if (low === 'thể chất') return heroProfile.attrs.constitution;
-  if (low === 'mẫn tiệp' || low.includes('nhanh nhẹn')) return heroProfile.attrs.agility;
-  if (low === 'ngộ tính' || low === 'int') return heroProfile.attrs.intelligence;
-  if (low === 'phúc duyên') return heroProfile.attrs.luck;
-
-  // Six virtues (Vietnamese & Unity BENE/RIGH/PRO/TRUST/WIS/COUR)
-  if (low === 'nhân đức' || low === 'bene') return heroProfile.virtues.benevolence;
-  if (low === 'nghĩa khí' || low === 'righ') return heroProfile.virtues.righteousness;
-  if (low === 'lễ tiết' || low === 'pro') return heroProfile.virtues.etiquette;
-  if (low === 'tín dụng' || low === 'trust') return heroProfile.virtues.credibility;
-  if (low === 'trí tuệ' || low === 'wis') return heroProfile.virtues.wisdom;
-  if (low === 'dũng khí' || low === 'cour') return heroProfile.virtues.courage;
-
-  // Weapon masteries (Vietnamese & Unity FIST/SWD/BLD/SW)
-  if (low === 'quyền chưởng' || low === 'fist') return heroProfile.weaponMasteries.fist;
-  if (low === 'ngự kiếm' || low === 'swd') return heroProfile.weaponMasteries.sword;
-  if (low === 'sái đao' || low === 'bld') return heroProfile.weaponMasteries.blade;
-  if (low === 'trường binh') return heroProfile.weaponMasteries.spear;
-  if (low === 'đoản binh' || low === 'sw') return heroProfile.weaponMasteries.short;
-  if (low === 'âm luật' || low === 'nhạc khí') return heroProfile.weaponMasteries.music;
-
-  // Life skills (canonical, short & all 24+ Kỹ Năng_* aliases)
-  const lsAlias: Record<string, string> = {
-    ls_mining: 'ls_mining',
-    'kỹ năng_hái tập_lấy quặng': 'ls_mining',
-    ls_logging: 'ls_logging',
-    'kỹ năng_hái tập_đốn củi': 'ls_logging',
-    ls_herb: 'ls_herb',
-    'kỹ năng_hái tập_hái thuốc': 'ls_herb',
-    ls_fish: 'ls_fish',
-    'kỹ năng_hái tập_câu ngư': 'ls_fish',
-    ls_bug: 'ls_bug',
-    'kỹ năng_hái tập_bắt trùng': 'ls_bug',
-    ls_tame: 'ls_tame',
-    ls_taming: 'ls_tame',
-    ls_beast_speak: 'ls_tame',
-    'kỹ năng_sinh giữ_tuần thú': 'ls_tame',
-    ls_map: 'ls_map',
-    'kỹ năng_sinh giữ_biết đồ': 'ls_map',
-    ls_explore: 'ls_explore',
-    'kỹ năng_sinh giữ_thăm dò': 'ls_explore',
-    ls_commerce: 'ls_commerce',
-    'kỹ năng_sinh giữ_kinh thương': 'ls_commerce',
-    ls_eloquence: 'ls_eloquence',
-    'kỹ năng_sinh giữ_khẩu tài': 'ls_eloquence',
-    ls_ambush: 'ls_ambush',
-    'kỹ năng_thị đá_tập kích': 'ls_ambush',
-    ls_mechanism: 'ls_mechanism',
-    'kỹ năng_thị đá_cơ quan': 'ls_mechanism',
-    ls_poison: 'ls_poison',
-    'kỹ năng_thị đá_hạ độc': 'ls_poison',
-    ls_acupoint: 'ls_acupoint',
-    'kỹ năng_thị đá_điểm huyệt': 'ls_acupoint',
-    ls_steal: 'ls_steal',
-    'kỹ năng_thị đá_ngầm lấy': 'ls_steal',
-    ls_weapon: 'ls_weapon',
-    'kỹ năng_chế tạo_binh khí': 'ls_weapon',
-    ls_armor: 'ls_armor',
-    'kỹ năng_chế tạo_hộ giáp': 'ls_armor',
-    ls_cook: 'ls_cook',
-    ls_cooking: 'ls_cook',
-    'kỹ năng_chế tạo_đồ ăn': 'ls_cook',
-    ls_alchemy: 'ls_alchemy',
-    ls_medicine: 'ls_medicine',
-    'kỹ năng_chế tạo_đan dược': 'ls_medicine',
-    'kỹ năng_giám định_đan dược': 'ls_medicine',
-    ls_tool: 'ls_tool',
-    ls_craft: 'ls_tool',
-    'kỹ năng_chế tạo_trang sức': 'ls_tool',
-    'kỹ năng_chế tạo_hợp thành': 'ls_tool',
-    ls_antique: 'ls_antique',
-    'kỹ năng_giám định_đồ cổ': 'ls_antique',
-    'kỹ năng_giám định_trang sức': 'ls_antique',
-    ls_accessory: 'ls_accessory',
-    ls_books: 'ls_books',
-    ls_book: 'ls_books',
-    'kỹ năng_giám định_thư tịch': 'ls_books',
-    ls_calligraphy: 'ls_calligraphy',
-    ls_painting: 'ls_calligraphy',
-    'kỹ năng_giám định_tranh chữ': 'ls_calligraphy',
-  };
-  if (lsAlias[low]) return lifeSkills.getLevel(lsAlias[low]);
-  if (low === 'tox' || low === 'độc thuật') return lifeSkills.getLevel('ls_poison') * 25;
-  if (low === 'y thuật') return lifeSkills.getLevel('ls_medicine') * 25;
-  if (low === 'ám khí') return Math.max(heroProfile.weaponMasteries.short, lifeSkills.getLevel('ls_ambush') * 35);
-  if (low === 'võ học thường thức') return kungfu.getLearnedList().length * 5;
-  return 0;
-}
-
-function applyStoryPropertyDelta(propName: string, delta: number, vMode = 0, _npcUid?: number): void {
-  const low = (propName || '').trim().toLowerCase();
-  const applyNum = (cur: number, min: number, max: number) =>
-    Math.max(min, Math.min(max, vMode === 1 ? delta : cur + delta));
-
-  if (low === 'fame' || low === 'fame_level' || low === 'rep' || low.includes('danh vọng') || low.includes('thanh danh')) {
-    heroProfile.fame = Math.max(0, vMode === 1 ? delta : heroProfile.fame + delta);
-  } else if (low === 'stamina' || low === 'đội ngũ thể lực' || low.includes('thể lực')) {
-    heroProfile.stamina = applyNum(heroProfile.stamina, 0, heroProfile.maxStamina);
-  } else if (low === 'mood' || low.includes('tâm tình')) {
-    heroProfile.mood = applyNum(heroProfile.mood, 0, heroProfile.maxMood);
-  } else if (low === 'hp' || low === 'cur_hp' || low === 'đỡ tiền hp' || low.includes('sinh lực')) {
-    const eff = getTotalHeroStats();
-    heroCurrentHp = applyNum(heroCurrentHp, 1, eff.maxHp);
-  } else if (low === 'mp' || low === 'cur_mp' || low.includes('nội lực')) {
-    const eff = getTotalHeroStats();
-    heroCurrentMp = applyNum(heroCurrentMp, 0, eff.maxMp);
-  } else if (low === 'nhân đức' || low === 'bene') {
-    heroProfile.virtues.benevolence = applyNum(heroProfile.virtues.benevolence, -100, 100);
-  } else if (low === 'nghĩa khí' || low === 'righ') {
-    heroProfile.virtues.righteousness = applyNum(heroProfile.virtues.righteousness, -100, 100);
-  } else if (low === 'lễ tiết' || low === 'pro') {
-    heroProfile.virtues.etiquette = applyNum(heroProfile.virtues.etiquette, -100, 100);
-  } else if (low === 'tín dụng' || low === 'trust') {
-    heroProfile.virtues.credibility = applyNum(heroProfile.virtues.credibility, -100, 100);
-  } else if (low === 'trí tuệ' || low === 'wis') {
-    heroProfile.virtues.wisdom = applyNum(heroProfile.virtues.wisdom, -100, 100);
-  } else if (low === 'dũng khí' || low === 'cour') {
-    heroProfile.virtues.courage = applyNum(heroProfile.virtues.courage, -100, 100);
-  } else if (low === 'tý lực' || low.includes('lực tay')) {
-    heroProfile.attrs.strength = applyNum(heroProfile.attrs.strength, 1, 99);
-  } else if (low === 'thể chất') {
-    heroProfile.attrs.constitution = applyNum(heroProfile.attrs.constitution, 1, 99);
-  } else if (low === 'mẫn tiệp' || low === 'lw' || low.includes('nhanh nhẹn')) {
-    heroProfile.attrs.agility = applyNum(heroProfile.attrs.agility, 1, 99);
-  } else if (low === 'ngộ tính' || low === 'int') {
-    heroProfile.attrs.intelligence = applyNum(heroProfile.attrs.intelligence, 1, 99);
-  } else if (low === 'phúc duyên') {
-    heroProfile.attrs.luck = applyNum(heroProfile.attrs.luck, 1, 99);
-  } else if (low === 'quyền chưởng' || low === 'fist') {
-    heroProfile.weaponMasteries.fist = applyNum(heroProfile.weaponMasteries.fist, 0, 999);
-  } else if (low === 'ngự kiếm' || low === 'swd') {
-    heroProfile.weaponMasteries.sword = applyNum(heroProfile.weaponMasteries.sword, 0, 999);
-  } else if (low === 'sái đao' || low === 'bld') {
-    heroProfile.weaponMasteries.blade = applyNum(heroProfile.weaponMasteries.blade, 0, 999);
-  } else if (low === 'trường binh') {
-    heroProfile.weaponMasteries.spear = applyNum(heroProfile.weaponMasteries.spear, 0, 999);
-  } else if (low === 'đoản binh' || low === 'sw') {
-    heroProfile.weaponMasteries.short = applyNum(heroProfile.weaponMasteries.short, 0, 999);
-  } else if (low === 'âm luật' || low === 'nhạc khí') {
-    heroProfile.weaponMasteries.music = applyNum(heroProfile.weaponMasteries.music, 0, 999);
-  } else if (low === 'tox' || low === 'độc thuật') {
-    if (delta > 0) lifeSkills.recordActivity('ls_poison', Math.max(10, delta));
-  } else if (low === 'kinh nghiệm') {
-    if (delta > 0) player.addExp(delta);
-  } else if (low.includes('năng lực kinh nghiệm')) {
-    if (low.includes('đồ cổ')) lifeSkills.recordActivity('ls_antique', Math.max(10, delta));
-    else if (low.includes('cơ quan')) lifeSkills.recordActivity('ls_mechanism', Math.max(10, delta));
-    else if (low.includes('khẩu tài')) lifeSkills.recordActivity('ls_eloquence', Math.max(10, delta));
-    else if (low.includes('tập kích')) lifeSkills.recordActivity('ls_ambush', Math.max(10, delta));
-    else if (low.includes('hạ độc')) lifeSkills.recordActivity('ls_poison', Math.max(10, delta));
-    else if (low.includes('kinh thương')) lifeSkills.recordActivity('ls_commerce', Math.max(10, delta));
-    else if (low.includes('điểm huyệt')) lifeSkills.recordActivity('ls_acupoint', Math.max(10, delta));
-    else if (low.includes('tranh chữ')) lifeSkills.recordActivity('ls_calligraphy', Math.max(10, delta));
-    else if (low.includes('thư tịch')) lifeSkills.recordActivity('ls_books', Math.max(10, delta));
-    else if (low.includes('thăm dò')) lifeSkills.recordActivity('ls_explore', Math.max(10, delta));
-    else if (low.includes('biết đồ')) lifeSkills.recordActivity('ls_map', Math.max(10, delta));
-  }
-  syncDiscovery();
-}
+const { getFameLevel, getStoryPropertyValue, applyStoryPropertyDelta } = createStoryProperties({
+  kungfu, syncDiscovery, heroProfile, lifeSkills, player, relations, findNpcByUid,
+  getTotalHeroStats: () => getTotalHeroStats(),
+  get calendar() { return calendar; },
+  get hp() { return heroCurrentHp; },
+  set hp(value) { heroCurrentHp = value; },
+  get mp() { return heroCurrentMp; },
+  set mp(value) { heroCurrentMp = value; },
+});
 
 function buildStoryEvalContext(): StoryEvaluationContext {
   const eff = getTotalHeroStats();
@@ -410,6 +220,7 @@ function buildStoryEvalContext(): StoryEvaluationContext {
       if (Number.isFinite(uid) && uid > 0) deadNpcUids.add(uid);
     }
   }
+  const sightNpcUids = new Set<number>();
   const mapNpcUids = new Set<number>();
   const npcLocations = new Map<number, { mapId: string; a: number; b: number }>();
   for (const n of allNpcs) {
@@ -418,6 +229,7 @@ function buildStoryEvalContext(): StoryEvaluationContext {
   for (const sp of npcManager.spawned) {
     if (sp.def.uid) {
       mapNpcUids.add(sp.def.uid);
+      if (sp.inSight) sightNpcUids.add(sp.def.uid);
       npcLocations.set(sp.def.uid, { mapId: currentMap?.id ?? sp.def.mapId, a: sp.a, b: sp.b });
     }
   }
@@ -435,7 +247,7 @@ function buildStoryEvalContext(): StoryEvaluationContext {
     closedStories: storyEngine.closedStories,
     timedOutStories: storyEngine.timedOutStories,
     currentMapId: currentMap?.id,
-    currentWorldMapId: currentMap ? worldMapUI.findRegionForMap(currentMap.id) : undefined,
+    currentWorldMapId: worldMapUI.isRegionOpen ? worldMapUI.regionId : currentMap ? worldMapUI.findRegionForMap(currentMap.id) : undefined,
     onWorldMap: worldMapUI.isOpen,
     heroPos: { a: hero.a, b: hero.b },
     day: timeSystem.day,
@@ -455,7 +267,11 @@ function buildStoryEvalContext(): StoryEvaluationContext {
     maxMood: heroProfile.maxMood,
     partyUids,
     partyMaxSize: 5,
+    spouseUids: new Set(uiBonds.getBondsByType(BondType.Marriage)
+      .map(b => allNpcs.find(n => n.id === b.npcId)?.uid)
+      .filter((uid): uid is number => uid !== undefined)),
     deadNpcUids,
+    sightNpcUids,
     mapNpcUids,
     npcLocations,
     activePetUid: activePet?.uid ?? null,
@@ -500,7 +316,11 @@ function buildStoryEvalContext(): StoryEvaluationContext {
       return prof?.npcInventory.find((e) => e.itemId === itemId || e.rawName === itemId)?.qty ?? 0;
     },
     getNpcMoney: (npcUid) => calendar.getNpcProfile(npcUid)?.silver ?? 0,
-    getFactionFame: (factionId) => factionManager.getFame(factionId),
+    getNpcFaction: (uid) => {
+      const npc = findNpcByUid(uid);
+      return npc?.factionId ? String(npc.factionId) : npc?.faction;
+    },
+    getFactionFame: (id) => factionManager.getFame(factionManager.getFaction(id)?.id ?? id),
     getItemCount: (itemId) => player.getItemQty(itemId),
     hasEquippedItem: (itemId) => Object.values(player.equipment).includes(itemId),
     getKungfuLevel: (kfId) => kungfu.levels[kfId] ?? 0,
@@ -512,7 +332,7 @@ function buildStoryEvalContext(): StoryEvaluationContext {
   };
 }
 
-function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
+function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks & Required<Pick<StoryExecutionCallbacks, 'onParty'>> {
   return {
     onFlag: (tag, add) => {
       if (add) scenario.setFlag(tag);
@@ -546,21 +366,11 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
         npcManager.refreshRelationColors(relations);
       }
     },
-    onAffection: (npcUid, mode) => {
-      const found = findNpcByUid(npcUid);
-      if (found) {
-        relations.addFavor(found.id, mode === 0 ? 15 : -15);
-        npcManager.refreshRelationColors(relations);
-      }
-    },
-    onParty: (npcUid, join) => {
-      const found = findNpcByUid(npcUid);
-      if (found) {
-        if (join) heroProfile.partyIds.add(found.id);
-        else heroProfile.partyIds.delete(found.id);
-        syncResidents();
-      }
-    },
+    ...companionActions({
+      heroProfile, uiBonds, scenario, findNpcByUid, notifyReact, syncResidents, showToast,
+      day: () => timeSystem.day, mapId: () => currentMap?.id,
+      findPet: uid => catalogs.pets.find(p => p.uid === uid),
+    }),
     onExp: (amount) => {
       player.addExp(amount);
       const mRes = kungfu.gainCombatExp(amount);
@@ -572,7 +382,9 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
       if (mRes.daoPointGained > 0) heroProfile.daoPoints += mRes.daoPointGained;
       notifyReact();
     },
-    onKungfuChange: (kfId, level, mode, npcUid) => {
+    onKungfuChange: (key, level, mode, npcUid) => {
+    const kfId = kungfu.catalog.find(k => k.id === key || String(k.uid) === key || k.name === key)?.id;
+    if (!kfId) return;
       if (npcUid !== 0) return;
       if (mode === 1) {
         delete kungfu.levels[kfId];
@@ -658,73 +470,23 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
         syncResidents(true);
       }
     },
-    onNpcFaction: (npcUid, mode) => {
-      const found = findNpcByUid(npcUid);
-      if (found && mode === 1) {
-        found.faction = 'Tự do';
-        found.factionId = 0;
-      }
+    ...factionActions({
+      factionManager, scenario, relations, findNpcByUid, syncDiscovery, notifyReact, showToast,
+      getCalendar: () => calendar,
+      refreshRelations: () => npcManager.refreshRelationColors(relations),
+      openFaction: () => openReactPanel('faction', { factionTab: 'faction' }),
+    }),
+    onNpcItem: (uid, id, delta) => {
+      const bag = calendar.getNpcProfile(uid)?.npcInventory;
+      const entry = bag?.find(e => e.itemId === id || e.rawName === id);
+      scenario.setTagNum(`npc:${uid}:item:${entry?.itemId ?? id}`, Math.max(0, (entry?.qty ?? 0) + delta));
     },
-    onNpcItem: () => {},
-    onNpcMoney: () => {},
-    onNpcExp: () => {},
-    onFactionChange: (faction, mode, _quitType, keepVal) => {
-      const facEntry = faction
-        ? factionManager.getFaction(faction)
-        : factionManager.joinedFactionId
-          ? factionManager.getFaction(factionManager.joinedFactionId)
-          : undefined;
-      const factionName = facEntry?.name || faction || factionManager.joinedFactionId || '';
-      if (mode === 0) {
-        if (faction) factionManager.joinFaction(faction);
-        if (factionName) {
-          scenario.setFlag(`Gia nhập ${factionName}`);
-          scenario.removeFlag(`Rời khỏi ${factionName}`);
-        }
-        if (faction && faction !== factionName) {
-          scenario.setFlag(`Gia nhập ${faction}`);
-          scenario.removeFlag(`Rời khỏi ${faction}`);
-        }
-        scenario.setFlag('Gia Nhập Môn Phái');
-      } else {
-        if (
-          !faction ||
-          factionManager.joinedFactionId === faction ||
-          factionManager.joinedFactionId === factionName
-        ) {
-          factionManager.joinedFactionId = null;
-          factionManager.rank = 0;
-          if (!keepVal) factionManager.tribute = 0;
-        }
-        if (factionName) {
-          scenario.setFlag(`Rời khỏi ${factionName}`);
-          scenario.removeFlag(`Gia nhập ${factionName}`);
-        }
-        if (faction && faction !== factionName) {
-          scenario.setFlag(`Rời khỏi ${faction}`);
-          scenario.removeFlag(`Gia nhập ${faction}`);
-        }
-        if (!factionManager.joinedFactionId) {
-          scenario.removeFlag('Gia Nhập Môn Phái');
-        }
-      }
-      syncDiscovery();
-      notifyReact();
+    onNpcMoney: (uid, delta, _mode, type) => {
+      if (type !== 0) return;
+      const silver = calendar.getNpcProfile(uid)?.silver ?? 0;
+      scenario.setTagNum(`npc:${uid}:silver`, Math.max(0, silver + delta));
     },
-    onFactionFame: (faction, delta, mode) => {
-      if (mode === 1) factionManager.fameByFaction[faction] = delta;
-      else factionManager.addFame(faction, delta);
-      notifyReact();
-    },
-    onFactionFunction: (faction) => {
-      openReactPanel('faction', { factionTab: 'faction' });
-      showToast(`⛩ Mở giao diện môn phái: ${faction}`, 2200);
-    },
-    onFactionNpcProp: () => {},
-    onFactionUniqueDead: (faction) => {
-      factionManager.destroyFaction(faction);
-      notifyReact();
-    },
+    onNpcExp: (uid, amount) => { scenario.addTagNum(`npc:${uid}:exp`, amount); },
     onMapIcon: (mapId, show) => {
       if (show) {
         worldDiscovery.recordVisit(mapId, worldMapUI.findRegionForMap(mapId));
@@ -799,182 +561,6 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
       window.dispatchEvent(new CustomEvent('wuxia-open-ending', { detail: { endingId } }));
     },
   };
-}
-
-function isDevTemplateStory(storyId: string): boolean {
-  return /^Test-|^100_syy_|^battle_test_/i.test(storyId);
-}
-
-function isWorldMapOnlyStory(graph: MasterStoryGraph): boolean {
-  if (graph.maps.length > 0 || graph.id === 'Role1-4') return false;
-  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
-  const hasWorldMapCond = conds.some(
-    (c) =>
-      c.c === 'WorldMapAreaCondition' ||
-      (c.c === 'EnterAreaCondition' && c.mapId === -1 && Boolean(c.neg)),
-  );
-  const hasSceneCond = conds.some(
-    (c) => c.c === 'EnterAreaCondition' && (c.mapId ?? 0) > 0 && !c.neg,
-  );
-  return hasWorldMapCond && !hasSceneCond;
-}
-
-function hasStepOrProximityTrigger(graph: MasterStoryGraph): boolean {
-  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
-  return conds.some(
-    (c) =>
-      (c.c === 'EnterAreaCondition' && !c.totalMap && Boolean(c.area)) ||
-      c.c === 'CloseToNpcCondition' ||
-      c.c === 'NpcSightInCondition' ||
-      c.c === 'ClickBuildingCondition',
-  );
-}
-
-function hasTimeOrFollowupTrigger(graph: MasterStoryGraph): boolean {
-  const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
-  return conds.some(
-    (c) =>
-      c.c === 'BetweenClockCondition' ||
-      c.c === 'LunarCalendarCondition' ||
-      c.c === 'GameDayPassCondition' ||
-      c.c === 'HaveStoryFinishCondition',
-  );
-}
-
-async function runHeadlessGraphsForCandidates(
-  candidateIds: string[],
-  onWorldMap = false,
-): Promise<void> {
-  if (!storyEngine.index || candidateIds.length === 0) return;
-  const ctx: StoryEvaluationContext = {
-    ...buildStoryEvalContext(),
-    onWorldMap: onWorldMap || worldMapUI.isOpen,
-  };
-  const cb = buildHeadlessStoryCallbacks();
-  for (const sid of new Set(candidateIds)) {
-    if (nonHeadlessStoryIds.has(sid)) continue;
-    if (
-      storyEngine.completedStories.has(sid) ||
-      storyEngine.closedStories.has(sid) ||
-      storyEngine.timedOutStories.has(sid)
-    ) {
-      continue;
-    }
-    const g = await storyEngine.getStoryGraph(sid);
-    if (!g) continue;
-    if (!g.headless) {
-      nonHeadlessStoryIds.add(sid);
-      continue;
-    }
-    await storyEngine.executeHeadlessGraph(g, ctx, cb);
-  }
-}
-
-async function runPendingHeadlessChecks(onWorldMap = false): Promise<void> {
-  if (!storyEngine.index) return;
-  const suspended = [
-    ...Object.keys(storyEngine.suspendedNodes),
-    ...scenario.suspendedNodes.keys(),
-  ];
-  const mapIds = currentMap ? storyEngine.getMapStoryIds(currentMap.id) : [];
-  const candidates = [
-    ...suspended,
-    ...mapIds,
-    ...(storyEngine.index.global ?? []),
-  ];
-  await runHeadlessGraphsForCandidates(candidates, onWorldMap);
-}
-
-async function checkAndTriggerMapStories(options: {
-  trigger: 'map_enter' | 'tile_step' | 'proximity' | 'shichen_tick' | 'worldmap';
-  onWorldMap?: boolean;
-}): Promise<void> {
-  const mapId = currentMap?.id ?? '';
-  const onWm = Boolean(options.onWorldMap || worldMapUI.isOpen);
-  if (!mapId && !onWm) return;
-  if (
-    loadingMap ||
-    storyDirector.isActive ||
-    storyCheckInFlight ||
-    shellActive ||
-    combatUI.isOpen ||
-    dialogueUI.isOpen ||
-    characterUI.isOpen ||
-    relationsUI.isOpen
-  ) {
-    return;
-  }
-  if (!onWm && worldMapUI.isOpen) return;
-
-  storyCheckInFlight = true;
-  try {
-    const ctx: StoryEvaluationContext = {
-      ...buildStoryEvalContext(),
-      onWorldMap: onWm,
-    };
-    const pending = await storyEngine.getPendingMapStories(mapId, ctx);
-    const match = pending.find((entry) => {
-      const g = entry.graph;
-      if (isDevTemplateStory(g.id)) return false;
-      if (!onWm && isWorldMapOnlyStory(g)) return false;
-      const isSuspended = storyEngine.getSuspendedNodeIds(g.id, scenario).length > 0;
-      if (options.trigger === 'tile_step' || options.trigger === 'proximity') {
-        return isSuspended || hasStepOrProximityTrigger(g);
-      }
-      if (options.trigger === 'shichen_tick') {
-        return isSuspended || hasTimeOrFollowupTrigger(g);
-      }
-      return true;
-    });
-    if (!match) return;
-    if (
-      loadingMap ||
-      shellActive ||
-      combatUI.isOpen ||
-      dialogueUI.isOpen ||
-      storyDirector.isActive ||
-      (onWm && !worldMapUI.isRegionOpen) ||
-      currentMap?.id !== mapId
-    ) {
-      return;
-    }
-    if (onWm && worldMapUI.isOpen) {
-      worldMapUI.close();
-    }
-    storyEngine.markStarted(match.graph, timeSystem.day);
-    storyDirector.begin();
-    notifyReact();
-    window.dispatchEvent(
-      new CustomEvent('wuxia-play-story', {
-        detail: { graph: match.graph, initialNodeId: match.initialNodeId },
-      }),
-    );
-  } finally {
-    storyCheckInFlight = false;
-  }
-}
-
-async function handleExpiredStoryTimers(
-  expiredTimers: ReturnType<ScenarioVM['checkExpiredTimers']>,
-): Promise<void> {
-  for (const rec of expiredTimers) {
-    if (storyEngine.completedStories.has(rec.storyId) || storyEngine.closedStories.has(rec.storyId) ||
-        storyEngine.timedOutStories.has(rec.storyId)) continue;
-    if (rec.timeoutNodeId) {
-      const g = await storyEngine.getStoryGraph(rec.storyId);
-      if (g && g.nodes[rec.timeoutNodeId]) {
-        storyEngine.suspendStory(rec.storyId, [rec.timeoutNodeId], scenario);
-        continue;
-      }
-    }
-    scenario.setFlag(`timeout_${rec.storyId}`);
-    storyEngine.markTimedOut(rec.storyId);
-  }
-  await runPendingHeadlessChecks(worldMapUI.isOpen);
-  await checkAndTriggerMapStories({
-    trigger: 'shichen_tick',
-    onWorldMap: worldMapUI.isOpen,
-  });
 }
 
 function isMapLocked(mapId: string, mapName?: string): boolean {
@@ -1431,6 +1017,7 @@ function buildDynamicCombatSkills(): SkillDef[] {
 function enterMapCombatVisuals(extraNpcIds: Iterable<string> = []): void {
   hero.container.visible = false;
   const hiddenIds = new Set<string>(extraNpcIds);
+  for (const n of npcManager.spawned) hiddenIds.add(n.def.id);
   for (const pid of heroProfile.partyIds) {
     hiddenIds.add(pid);
     const npc = allNpcs.find((n) => n.id === pid);
@@ -1482,10 +1069,19 @@ function launchBattle(
       Object.values(cache.battlefields).find((b) => b.id === battleId || String(b.uid) === battleId),
   );
   if (inBattlefields || !allEncounters.some((e) => e.id === battleId)) {
+    const courtBattle = pendingReq && storyEngine.isDirectedStory(pendingReq.storyId) ? pendingReq : null;
+    const enemies = courtBattle?.npcUid ? [String(courtBattle.npcUid)] :
+      courtBattle?.mode === 'instant' && courtBattle.factionId
+        ? npcManager.spawned.filter(n => String(n.def.factionId) === courtBattle.factionId &&
+            !heroProfile.partyIds.has(n.def.id)).slice(0, 8).map(n => String(n.def.uid ?? n.def.name)) : [];
     void combatUI.openBattleField(battleId, undefined, {
+      storyTitle: courtBattle ? storyEngine.getStoryTitle(courtBattle.storyId) : undefined,
+      storyEnemies: enemies,
+      duel: courtBattle?.mode === 'duel',
+      noRetreat: courtBattle?.noRetreat,
       playerLevel: player.level,
       ambush: options?.ambush,
-      skipFormation: options?.skipFormation,
+      skipFormation: courtBattle?.mode === 'duel' || options?.skipFormation,
     }).then(() => {
       if (combatUI.isOpen) enterMapCombatVisuals(preHide);
     });
@@ -1950,7 +1546,7 @@ const dialogueUI = new DialogueUI(relations, {
       void (async () => {
         const pending = await storyEngine.getPendingNpcStories(npc.uid, ctx);
         const entry = pending[0];
-        if (entry) {
+        if (entry && !storyDirector.isActive) {
           storyEngine.markStarted(entry.graph, timeSystem.day);
           storyDirector.begin();
           notifyReact();
@@ -2110,7 +1706,7 @@ const dialogueUI = new DialogueUI(relations, {
       const favor = relations.getFavor(npc.id);
       if (favor >= 60) {
         const candidate = kungfu.catalog.find((k) => (kungfu.levels[k.id] ?? 0) === 0 && k.rarity <= 3);
-        if (candidate && kungfu.learnKungfu(candidate.id)) {
+        if (candidate && kungfu.learnKungfu(candidate.id).ok) {
           heroProfile.addVirtue('wisdom', 2);
           audio.playUi('win');
           refreshPlayerBadge();
@@ -2132,17 +1728,7 @@ const dialogueUI = new DialogueUI(relations, {
     } else if (action === 'spar') {
       openNpcBattle(npc, 'spar');
     } else if (action === 'invite') {
-      const favor = relations.getFavor(npc.id);
-      if (favor < 25 && !heroProfile.partyIds.has(npc.id)) {
-        showToast(`Cần Hảo cảm ≥ 25 với ${npc.name} để mời nhập đội (hiện ${favor}).`);
-        return;
-      }
-      const res = heroProfile.toggleParty(npc.id);
-      if (res === 'joined') showToast(`${npc.name} đã gia nhập đội ngũ!`);
-      else if (res === 'left') showToast(`${npc.name} tạm rời đội ngũ.`);
-      else showToast('Đội ngũ đã đầy (tối đa 5 đồng đội).');
-      syncResidents();
-      notifyReact();
+      void toggleStoryCompanion(npc);
     }
   },
   onClose: () => {
@@ -2242,20 +1828,7 @@ const relationsUI = new RelationsUI(relations, {
     notifyReact();
     showToast(`Tặng quà cho ${npc.name}: +12 Hảo cảm (${next}), +2 Lễ Tiết`);
   },
-  onToggleParty: (npc) => {
-    const favor = relations.getFavor(npc.id);
-    if (favor < 25 && !heroProfile.partyIds.has(npc.id)) {
-      showToast(`Cần Hảo cảm ≥ 25 với ${npc.name} để mời nhập đội (hiện ${favor}).`);
-      return;
-    }
-    const res = heroProfile.toggleParty(npc.id);
-    audio.playUi('click');
-    if (res === 'joined') showToast(`${npc.name} đã gia nhập đội ngũ!`);
-    else if (res === 'left') showToast(`${npc.name} tạm rời đội ngũ.`);
-    else showToast('Đội ngũ đã đầy (tối đa 5 đồng đội).');
-    syncResidents();
-    notifyReact();
-  },
+  onToggleParty: npc => { void toggleStoryCompanion(npc); },
   onBondNpc: (npc) => {
     openReactPanel('bonds', { bondTab: 'bonds' });
     showToast(`Mở Kết Duyên · Kết Bái (${npc.name})`, 1800);
@@ -2306,7 +1879,21 @@ function refreshPlayerBadge(): void {
   heroCurrentMp = Math.min(eff.maxMp, Math.max(0, heroCurrentMp));
 }
 
+const books = manualLearning(player, kungfu, () => {
+  const m = heroProfile.weaponMasteries;
+  return { MP: getTotalHeroStats().maxMp, FIST:m.fist, SWD:m.sword, BLD:m.blade, LW:m.spear, SW:m.short,
+    'Nhạc khí':m.music, 'lớn Cao Chuyên thuộc Trị': Math.max(...Object.values(m)) };
+});
+const manuals = { ...books, learn(itemId: string) {
+  const skill = books.learn(itemId);
+  if (!skill) return;
+  audio.playUi('win');
+  refreshPlayerBadge();
+  notifyReact();
+  showToast('Đã lĩnh ngộ ' + skill.name + ' · Tầng 1');
+}};
 const characterUI = new CharacterUI(player, {
+  manuals,
   stats: getTotalHeroStats,
   profile: heroProfile,
   getPartySummary,
@@ -2378,6 +1965,7 @@ function saveProgress(): void {
       lifeXp: lifeSkills.xp,
       lifeCounts: lifeSkills.counts,
       kungfu: kungfu.levels,
+    kfExp: kungfu.kfExp,
       martialExp: kungfu.martialExp,
       activeCultivateId: kungfu.activeCultivateId,
       equippedInternal: kungfu.equippedInternal,
@@ -2410,6 +1998,7 @@ function loadProgress(): void {
     if (data.lifeXp) lifeSkills.xp = data.lifeXp;
     if (data.lifeCounts) lifeSkills.counts = data.lifeCounts;
     if (data.kungfu && Object.keys(data.kungfu).length > 0) kungfu.levels = data.kungfu;
+    kungfu.kfExp = data.kfExp ?? {};
     if (typeof data.martialExp === 'number') kungfu.martialExp = data.martialExp;
     if (typeof data.activeCultivateId === 'string') kungfu.activeCultivateId = data.activeCultivateId;
     if (typeof data.equippedInternal === 'string') kungfu.equippedInternal = data.equippedInternal;
@@ -2470,6 +2059,9 @@ function buildFullSaveSlotV2(slotId: number): FullSaveSlotV2 {
     },
     lifeXp: { ...lifeSkills.xp },
     kungfu: { ...kungfu.levels },
+    kfExp: { ...kungfu.kfExp },
+    martialExp: kungfu.martialExp,
+    activeCultivateId: kungfu.activeCultivateId,
     equippedInternal: kungfu.equippedInternal,
     equippedExternals: [...kungfu.equippedExternals],
     acupoints: Array.from(kungfu.unlockedAcupoints),
@@ -2646,8 +2238,82 @@ function setLoading(show: boolean, title = '', detail = '', pct = 0): void {
   }
 }
 
+let invitationPending = false;
+async function toggleStoryCompanion(npc: NpcDef) {
+  if (invitationPending || storyDirector.isActive) return;
+  invitationPending = true;
+  try {
+    const leaving = heroProfile.partyIds.has(npc.id);
+    if (!leaving && npc.uid) {
+      const origin = currentMap;
+      const fromDialogue = dialogueUI.isOpen;
+      const entry = await storyEngine.invitationFor(npc.uid, buildStoryEvalContext());
+      if (loadingMap || currentMap !== origin || storyDirector.isActive || combatUI.isOpen ||
+          (fromDialogue && currentTalkingNpcUid !== npc.uid)) return;
+      if (entry) {
+        if (dialogueUI.isOpen) dialogueUI.close();
+        if (relationsUI.isOpen) relationsUI.close();
+        storyEngine.markStarted(entry.graph, timeSystem.day);
+        storyDirector.begin();
+        window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: entry }));
+        return;
+      }
+    }
+    if (!leaving && relations.getFavor(npc.id) < 25) {
+      showToast('Bạn và ' + npc.name + ' chưa đủ thân thiết.');
+      return;
+    }
+    const result = heroProfile.toggleParty(npc.id);
+    if (result === 'joined' && npc.uid) scenario.setFlag('joined_before_' + npc.uid);
+    showToast(result === 'full' ? 'Đội đã đủ người.' :
+      npc.name + (result === 'joined' ? ' đã nhập đội.' : ' đã rời đội.'));
+    syncResidents();
+    notifyReact();
+  } finally { invitationPending = false; }
+}
+
+npcManager.isBound = uid => !storyDirector.isActive && (currentMap?.id === '1301' || currentMap?.id === '5006') && captive(uid);
+function captive(uid?: number): boolean {
+  if (uid !== 10084 && uid !== 10092) return false;
+  const luo = uid === 10084;
+  const release = luo ? 'Role1-2-3' : 'Role1-2-4';
+  if (storyEngine.completedStories.has(release) || scenario.flags.has(luo
+    ? 'Role1-2-3 Thích Phóng Lạc Thiên Tuyết' : 'Role1-2-4 Thích Phóng Yến Tử Ổ đệ tử')) return false;
+  return scenario.flags.has(`buff_${uid}_35`) || scenario.flags.has(luo ? 'Role1-1_kidnap_luo' : 'Role1-1_kidnap_yanzi');
+}
+
 function openNpcDialogue(npc: NpcDef): void {
+  const actor = npc.uid;
+  const originMap = currentMap;
+  if ((actor === 10084 || actor === 10092) &&
+      ((originMap?.id === '5006' && !storyEngine.completedStories.has('Role1-1')) ||
+       (originMap?.id === '1301' && (captive(actor) || !storyEngine.completedStories.has('Role1-2'))))) {
+    void storyEngine.getPendingNpcStories(actor, {...buildStoryEvalContext(), talkingNpcUid:actor}).then(entries => {
+      if (currentMap !== originMap || storyDirector.isActive || combatUI.isOpen || loadingMap || isModalOpen()) return;
+      const entry = entries.find(e => originMap.id === '5006' ? e.graph.id === 'Role1-1'
+        : ['Role1-2', 'Role1-3', actor === 10084 ? 'Role1-2-3' : 'Role1-2-4'].includes(e.graph.id));
+      if (!entry) return showToast(captive(actor) ? 'Nàng vẫn đang bị trói.' : 'Hãy đợi diễn biến tiếp theo.');
+      storyEngine.markStarted(entry.graph, timeSystem.day);
+      storyDirector.begin();
+      notifyReact();
+      window.dispatchEvent(new CustomEvent('wuxia-play-story', {detail: entry}));
+    });
+    return;
+  }
   if (npc.isWildBeast) {
+    if (npc.uid && !killStanceActive && !hero.stealth && storyEngine.getNpcStoryIds(npc.uid).length) {
+      const origin = currentMap;
+      const uid = npc.uid;
+      void storyEngine.getPendingNpcStories(uid, { ...buildStoryEvalContext(), talkingNpcUid: uid }).then(entries => {
+        if (origin !== currentMap || loadingMap || storyDirector.isActive || isModalOpen()) return;
+        const entry = entries.find(e => storyEngine.isDirectedStory(e.graph.id));
+        if (!entry) { openNpcBattle(npc, 'hostile'); return; }
+        storyEngine.markStarted(entry.graph, timeSystem.day);
+        storyDirector.begin();
+        window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: entry }));
+      });
+      return;
+    }
     openNpcBattle(npc, hero.stealth ? 'ambush' : 'hostile');
     return;
   }
@@ -2659,7 +2325,23 @@ function openNpcDialogue(npc: NpcDef): void {
   player.markCondition('talk_npc', npc.id);
   scenario.setFlag(`talked_${npc.id}`);
   if (npc.uid) {
-    void runHeadlessGraphsForCandidates(storyEngine.getNpcStoryIds(npc.uid));
+    const uid = npc.uid;
+    const origin = currentMap;
+    const metBefore = relations.hasMet(npc.id);
+    void runHeadlessGraphsForCandidates(storyEngine.getNpcStoryIds(uid)).then(async () => {
+      if (currentTalkingNpcUid !== uid || origin !== currentMap) return;
+      const ctx = buildStoryEvalContext();
+      const pending = await storyEngine.getPendingNpcStories(uid, { ...ctx, talkingNpcUid: uid,
+        getNpcMet: id => id === uid ? metBefore : Boolean(ctx.getNpcMet?.(id)) });
+      const entry = pending.find(e => storyEngine.isDirectedStory(e.graph.id));
+      if (!entry || !dialogueUI.isOpen || currentTalkingNpcUid !== uid || currentMap !== origin ||
+          storyDirector.isActive || combatUI.isOpen || shellActive || loadingMap) return;
+      dialogueUI.close();
+      storyEngine.markStarted(entry.graph, timeSystem.day);
+      storyDirector.begin();
+      notifyReact();
+      window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: entry }));
+    });
   }
   syncDiscovery();
   npcManager.faceHero(npc.id, hero.x);
@@ -2806,7 +2488,9 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     }
 
     const mapData = (await res.json()) as MapData;
+    const continuingScene = storyDirector.isActive;
     storyDirector.cleanup();
+    if (continuingScene) storyDirector.begin();
     npcManager.clear(renderer.entityLayer);
     currentMap = mapData;
     collision = new CollisionGrid(mapData);
@@ -2889,12 +2573,31 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     mapData.name = displayName;
     camera.snapToTarget(hero.a, hero.b, hero.x, hero.y);
     showSceneTitleBanner(mapId, displayName);
+
+    // The opening owns the first frame. A clock/proximity poll can otherwise
+    // occupy storyCheckInFlight when the one-shot map_enter fires.
+    if (!continuingScene && (mapId === '5006' || mapId === '1301') && !playedVideo) {
+      const id = mapId === '5006' ? 'Role1-1' : 'Role1-2';
+      if (!storyEngine.completedStories.has(id) && !storyEngine.closedStories.has(id) &&
+          !storyEngine.timedOutStories.has(id) && !storyEngine.pendingFight &&
+          !storyEngine.getSuspendedNodeIds(id, scenario).length) {
+        const graph = await storyEngine.getStoryGraph(id);
+        const ctx = buildStoryEvalContext();
+        if (graph && currentMap?.id === mapId && storyEngine.isGraphConditionMet(graph, ctx)) {
+          const initialNodeId = storyEngine.resolveStoryEntryNodeId(graph, ctx);
+          storyEngine.markStarted(graph, timeSystem.day);
+          storyDirector.begin();
+          window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: { graph, initialNodeId } }));
+        }
+      }
+    }
   } catch (err) {
     console.error('openMap failed:', mapId, err);
     showToast(`Lỗi khi mở map ${mapId}: ${String(err)}`, 4000);
   } finally {
     loadingMap = false;
     setLoading(false);
+    if (!storyDirector.isActive && !playedCityVideos.has(mapId)) requestCourtCheck();
   }
 }
 
@@ -3216,6 +2919,7 @@ async function bootstrap(): Promise<void> {
     const hasSave = player.hasSavedGame();
 
     calendar = new NpcCalendar(await calendarRes.json(), allNpcs);
+    calendar.storyValues = scenario.tagNums;
     allNpcs = calendar.directory(quarterOfDay(timeSystem.hour));
     relationsUI.setCalendar(calendar, () => quarterOfDay(timeSystem.hour), () => heroProfile.partyIds);
     relations.init(allNpcs);
@@ -3518,6 +3222,11 @@ async function bootstrap(): Promise<void> {
         shellActive = detail.screen !== 'playing' || Boolean(detail.overlayOpen);
       }
       if (shellActive) keys.clear();
+      else if (storyScheduler.pending) requestCourtCheck();
+      else if (currentMap?.id === '5006' && !storyEngine.completedStories.has('Role1-1') &&
+          !storyEngine.pendingFight && !storyDirector.isActive && !loadingMap) {
+        void checkAndTriggerMapStories({ trigger: 'map_enter' });
+      }
     });
 
     bindEvents();
@@ -3648,6 +3357,7 @@ async function bootstrap(): Promise<void> {
         const isAdmin = Boolean(profile.isAdmin || isAdminSecretName(profile.name));
         adminMode.setEnabled(isAdmin);
         playedCityVideos.clear();
+        storyScheduler.pending = false;
         storyEngine.reset();
         storyEngine.markVideoWatched('AfterCreatePlayer');
         player.reset();
@@ -3701,23 +3411,12 @@ async function bootstrap(): Promise<void> {
         heroCurrentHp = freshEff.maxHp;
         heroCurrentMp = freshEff.maxMp;
 
-        if (isAdmin) {
-          applyAdminUnlocks();
-          // Admin Khoi nguyen spawns cleanly in Vô Danh Tiểu Thôn (1100) for fast full-world testing (still can run Role1-1 anytime from Ký sự!)
-          storyEngine.markCompleted('Role1-1', 1);
-          player.save('1100', 6, 16);
-          refreshPlayerBadge();
-          void hero.setAppearance(profile.charId);
-          void openMap('1100', [6, 16]);
-          showToast(`👑 Chào mừng Admin Khoi nguyen! Đã mở khóa toàn bộ 449 bản đồ, 614 võ công, 84 huyệt, 110 thiên phú, ${(storyEngine.index?.totalMasterStories ?? 2113).toLocaleString('vi')} sự kiện & Gia Viên!`, 5200);
-        } else {
-          syncDiscovery();
-          // Authentic Hero's Adventure opening: Forest Ambush Map 5006 -> Role1-1 (Lạc Thiên Tuyết vs Hoa Thanh Thanh) -> Phá Miếu 1301 -> Mê Tung Lâm 1400 -> Vô Danh Tiểu Thôn 1100!
-          player.save('5006', 12, 12);
-          refreshPlayerBadge();
-          void hero.setAppearance(profile.charId);
-          void openMap('5006');
-        }
+        if (isAdmin) applyAdminUnlocks();
+        syncDiscovery();
+        player.save('5006', 12, 12);
+        refreshPlayerBadge();
+        void hero.setAppearance(profile.charId);
+        void openMap('5006');
       },
       onContinueGame: () => {
         const targetMap = mapsIndex.some((m) => m.id === player.lastMapId) ? player.lastMapId : '1100';
@@ -3763,9 +3462,10 @@ async function bootstrap(): Promise<void> {
           showToast('Chưa đủ Kinh nghiệm Thực chiến (hãy chiến đấu / luận bàn / làm nhiệm vụ để tích lũy)!');
         }
       },
-      onAdminLearnKungfu: (id) => {
+      manuals,
+  onAdminLearnKungfu: (id) => {
         if (!adminMode.enabled) return;
-        if (kungfu.learnKungfu(id)) {
+        if (kungfu.learnKungfu(id).ok) {
           audio.playUi('win');
           refreshPlayerBadge();
           notifyReact();
@@ -3984,6 +3684,8 @@ async function bootstrap(): Promise<void> {
       onStoryClosed: (closedId) => {
         storyDirector.cleanup();
         if (storyEngine.completedStories.has(closedId)) scenario.cancelTimer(closedId);
+        if (storyEngine.isDirectedStory(closedId) && storyEngine.completedStories.has(closedId)
+            && !scenario.hasEnding(closedId)) storyScheduler.pending = true;
         if (closedId === 'Role1-1' && storyEngine.getSuspendedNodeIds(closedId, scenario).includes('n198')) {
           window.setTimeout(() => {
             if (currentMap?.id === '5006') worldMapUI.openOverworld('1000', '5006');
@@ -4037,6 +3739,10 @@ async function bootstrap(): Promise<void> {
         ...buildHeadlessStoryCallbacks(),
         playerName: player.name,
         playerPortraitId: player.charId,
+        getTeamerName: (slot) => {
+          const id = [...heroProfile.partyIds][slot - 1];
+          return allNpcs.find(n => n.id === id)?.name;
+        },
         scenario,
         evalContext: () => buildStoryEvalContext(),
         resolveItemName: (itemId) =>
@@ -4076,15 +3782,6 @@ async function bootstrap(): Promise<void> {
           }
           notifyReact();
         },
-        onParty: (npcUid, join) => {
-          const found = findNpcByUid(npcUid);
-          if (found) {
-            if (join) heroProfile.partyIds.add(found.id);
-            else heroProfile.partyIds.delete(found.id);
-            syncResidents();
-            notifyReact();
-          }
-        },
         onExp: (amount) => {
           player.addExp(amount);
           const mRes = kungfu.gainCombatExp(amount);
@@ -4105,8 +3802,10 @@ async function bootstrap(): Promise<void> {
         onTravel: (mapId, pos) => {
           if (mapId === '600') {
             openReactPanel('pagoda');
+          } else if (/^100[0-7]$/.test(mapId)) {
+            worldMapUI.openOverworld(mapId, currentMap?.id ?? '1100');
           } else if (mapsIndex.some((m) => m.id === mapId)) {
-            void openMap(mapId, pos, currentMap?.id);
+            return openMap(mapId, pos, currentMap?.id);
           }
         },
         onFight: (battleName, req) => {
@@ -4193,10 +3892,13 @@ async function bootstrap(): Promise<void> {
             onStoryRiddlesDone: onDone,
           });
         },
-        onShowBonds: (_npcUid, onDone) => {
+        onShowBonds: (uid, onDone) => {
+          const npc = findNpcByUid(uid);
+          if (!npc) { onDone(false); return; }
           openReactPanel('bonds', {
             bondTab: 'bonds',
-            onStoryBondsDone: onDone,
+            storyBondCandidate: { id: npc.id, name: npc.name, favor: relations.getFavor(npc.id) },
+            onStoryBondsDone: () => onDone(uiBonds.hasBond(npc.id, BondType.Marriage)),
           });
         },
         onRestoreRelation: (onDone) => {
@@ -4268,7 +3970,10 @@ async function bootstrap(): Promise<void> {
         if (slot.lifeXp) lifeSkills.xp = { ...slot.lifeXp };
         player.traitName = slot.player.traitName ?? '';
         kungfu.levels = { ...slot.kungfu };
-        if (slot.equippedInternal) kungfu.equippedInternal = slot.equippedInternal;
+        kungfu.kfExp = { ...slot.kfExp };
+      kungfu.martialExp = slot.martialExp ?? 0;
+      kungfu.activeCultivateId = slot.activeCultivateId ?? slot.equippedInternal ?? '';
+      kungfu.equippedInternal = slot.equippedInternal ?? '';
         if (slot.equippedExternals) kungfu.equippedExternals = [...slot.equippedExternals];
         kungfu.unlockedAcupoints = new Set(slot.acupoints);
         forge.levels = { ...slot.forgeLevels };
@@ -4744,9 +4449,13 @@ async function bootstrap(): Promise<void> {
           }
         }
 
-        const petBoost = 1 + (heroProfile.getActivePet()?.speedBonus ?? 0) / 100;
+        const mount = heroProfile.getMountedPet();
+    if (hero.mountedPetId !== (mount?.id ?? null)) {
+      hero.setMountedPet(mount ?? null, mount && (calendar.getNpcProfile(mount.uid)?.spriteId || mount.portraitId));
+    }
+    hero.setMountSpeedBonus(mount ? heroProfile.getMountSpeedBonus() : 0);
         const visibleGates = getVisibleGateways(currentMap);
-        hero.update(dt * petBoost, dx, dy, keys.has('shift') || pad.pressed.sprint, collision, visibleGates);
+        hero.update(dt, dx, dy, keys.has('shift') || pad.pressed.sprint, collision, visibleGates);
         worldInteractables.update(hero.a, hero.b);
 
         const curTileKey = `${currentMap.id}:${Math.round(hero.a)},${Math.round(hero.b)}`;

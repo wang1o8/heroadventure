@@ -19,6 +19,9 @@ export interface FullSaveSlot {
   };
   kungfu: Record<string, number>;
   equippedInternal?: string;
+  kfExp?: Record<string,number>;
+  activeCultivateId?: string;
+  martialExp?: number;
   equippedExternals?: string[];
   acupoints: string[];
   forgeLevels: Record<string, number>;

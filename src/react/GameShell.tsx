@@ -119,7 +119,8 @@ export interface ModalOpenContext {
   onStoryAuctionDone?: (outcome: 'win' | 'break' | 'compereDead' | 'stealed' | 'lose' | 'uiOut') => void;
   onStorySicBoDone?: (winner: 'player' | 'banker') => void;
   onStoryRiddlesDone?: (won: boolean) => void;
-  onStoryBondsDone?: (ok: boolean) => void;
+  storyBondCandidate?: { id: string; name: string; favor: number };
+  onStoryBondsDone?: () => void;
   onStoryRestoreDone?: (paid: boolean) => void;
 }
 
@@ -177,6 +178,7 @@ export interface GameShellBridge {
   onContinueGame: () => void;
   onCultivateKungfu: (id: string) => void;
   onAdminLearnKungfu: (id: string) => void;
+  manuals: import('../core/manualLearning').ManualActions;
   onAdminUnlockAllKungfu: () => void;
   onSetActiveCultivate: (id: string) => void;
   onSetMainInternal: (id: string) => void;
@@ -785,6 +787,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
             bridge.onCultivateKungfu(id);
             setTick((t) => t + 1);
           }}
+          manuals={bridge.manuals}
           onAdminLearnKungfu={(id) => {
             bridge.onAdminLearnKungfu(id);
             setTick((t) => t + 1);
@@ -1105,6 +1108,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
 
       {overlay === 'riddle' && (
         <RiddleModal
+          storyMode={Boolean(modalCtx.onStoryRiddlesDone)}
           group={modalCtx.riddleGroup}
           npcId={modalCtx.riddleNpcId}
           count={modalCtx.riddleCount}
@@ -1144,7 +1148,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
       {overlay === 'bonds' && (
         <BondSwornModal
           initialTab={modalCtx.bondTab ?? 'bonds'}
-          candidates={bridge.getBondCandidates()}
+          candidates={modalCtx.storyBondCandidate ? [modalCtx.storyBondCandidate] : bridge.getBondCandidates()}
           hostileTargets={bridge.getHostileTargets()}
           silver={bridge.getSilver()}
           day={timeInfo.day}
@@ -1162,7 +1166,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
             const onBonds = modalCtx.onStoryBondsDone;
             const onRestore = modalCtx.onStoryRestoreDone;
             openOverlay('none');
-            onBonds?.(true);
+            onBonds?.();
             onRestore?.(true);
           }}
         />

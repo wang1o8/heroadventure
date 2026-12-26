@@ -7,6 +7,7 @@ import {
 } from '../systems/riddleSystem';
 
 export interface RiddleModalProps {
+  storyMode?: boolean;
   group?: string;
   npcId?: number;
   count?: number;
@@ -19,6 +20,7 @@ export function RiddleModal({
   group,
   npcId,
   count = 5,
+  storyMode = false,
   onComplete,
   onGrantRewards,
   onClose,
@@ -99,6 +101,7 @@ export function RiddleModal({
         </div>
 
         <div className="rel-tools" style={{ marginBottom: 12 }}>
+          {!storyMode && <>
           <select value={selectedGroup} onChange={(e) => startNew(e.target.value)}>
             <option value="all">Ngẫu nhiên toàn bộ Đố Đèn</option>
             {groups.map((g) => (
@@ -108,6 +111,7 @@ export function RiddleModal({
           <button type="button" className="btn" onClick={() => startNew(selectedGroup)}>
             🔄 Lượt đố mới
           </button>
+          </>}
           {current && (
             <button type="button" className="btn" disabled={eliminated.length > 0} onClick={handleHint}>
               💡 Gợi ý (Loại 2 đáp án sai)
@@ -162,9 +166,10 @@ export function RiddleModal({
               Phần thưởng: +{curSummary.silverReward} Bạc · +{curSummary.repReward} Danh vọng · +{curSummary.wisdomXp} Ngộ tính
             </p>
             <div style={{ marginTop: 12 }}>
+              {storyMode ? <button type="button" className="btn btn-accent" onClick={onClose}>Tiếp tục</button> :
               <button type="button" className="btn btn-accent" onClick={() => startNew(selectedGroup)}>
                 Chơi lượt mới
-              </button>
+              </button>}
             </div>
           </div>
         )}

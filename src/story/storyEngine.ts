@@ -1,3 +1,8 @@
+import { prepareForestOpening } from './forestOpening';
+import backgroundStories from './backgroundStories.json';
+import regionTitles from './regionTitles.json';
+import conditionData from './courtConditions.json';
+import { courtTitles } from './courtTitles';
 import {
   evaluateConditions,
   executeActionNode,
@@ -382,6 +387,32 @@ export class StoryEngine {
   private readonly dialogCache = new Map<number, Record<string, ScenarioData>>();
   private readonly graphCache = new Map<number, Record<string, MasterStoryGraph>>();
   private readonly storyToGroup = new Map<string, string>();
+  private readonly courtOrder = new Map<string, number>();
+
+  private readonly partnerStories = new Set<string>();
+  private readonly chapterTitles = new Map<string, string>();
+
+  beginForestWait(ctx: StoryEvaluationContext): void {
+    const vm = ctx.scenario;
+    if (!vm) return;
+    vm.removeFlag('clicked_Role1-1 thần Kham');
+    if (!vm.getTagNum('forestVisitorDue')) {
+      vm.setTagNum('forestVisitorDue', (ctx.day ?? 1) * 96 + (ctx.quarter ?? 0) + 5);
+    }
+  }
+
+  isDirectedStory(id: string): boolean {
+    return this.isCourtStory(id) || this.chapterTitles.has(id);
+  }
+
+  isCourtStory(id: string): boolean {
+    return this.courtOrder.has(id);
+  }
+
+  courtBackgroundIds(): string[] {
+    return backgroundStories.filter(id => this.isDirectedStory(id));
+  }
+
   private readonly chaptersById = new Map<string, StoryChapterNode>();
 
   async init(): Promise<void> {
@@ -403,9 +434,20 @@ export class StoryEngine {
       if (chRes.ok) {
         this.chaptersData = (await chRes.json()) as CompiledStoryChapters;
         this.chaptersById.clear();
+        this.courtOrder.clear();
+        this.chapterTitles.clear();
+        this.partnerStories.clear();
         for (const ch of this.chaptersData.chapters ?? []) {
           this.chaptersById.set(ch.id, ch);
-          for (const sid of ch.stories) {
+          for (const [index, sid] of ch.stories.entries()) {
+            if (ch.category === 'partners_pets') this.partnerStories.add(sid);
+            if (ch.category === 'regions_cities' || ch.category === 'sects_factions' || ch.category === 'partners_pets') {
+              this.chapterTitles.set(sid, (regionTitles as Record<string,string>)[sid] ?? ch.title + ' · Chuyện thứ ' + (index + 1));
+            }
+            if (ch.category === 'main_court') {
+              this.courtOrder.set(sid, this.courtOrder.size);
+              this.storyToGroup.set(sid, ch.title);
+            }
             if (!this.storyToGroup.has(sid)) this.storyToGroup.set(sid, ch.title);
           }
         }
@@ -498,29 +540,49 @@ export class StoryEngine {
       const res = await fetch(`./data/story/graphs/g${String(b).padStart(2, '0')}.json`);
       if (!res.ok) return null;
       shard = (await res.json()) as Record<string, MasterStoryGraph>;
+      const rules = conditionData as unknown as Record<string, Record<string, StoryCondition[]>>;
+      for (const graph of Object.values(shard)) {
+        const patch = rules[graph.id];
+        if (!patch) continue;
+        for (const [key, conditions] of Object.entries(patch)) {
+          if (key === 'openConds' || key === 'playConds' || key === 'exitConds') graph[key] = conditions;
+          else if (graph.nodes[key]) graph.nodes[key].conds = conditions;
+        }
+        if (patch.openConds || patch.playConds) {
+          // req/forbid are flattened copies of flags already checked on each path.
+          graph.req = [];
+          graph.forbid = [];
+        }
+        // The exporter also embeds choice and random nodes in their parents.
+        const options = Object.values(graph.nodes).filter(n => n.t === 'choice' || n.t === 'random');
+        for (const node of Object.values(graph.nodes)) {
+          for (const choice of node.ch ?? []) {
+            const source = options.find(n => n.t === 'choice' && n.l === choice.l && n.nx === choice.to);
+            if (source?.conds?.some(c => c.branches)) choice.conds = source.conds;
+          }
+          for (const branch of node.rand ?? []) {
+            const source = options.find(n => n.t === 'random' && n.nx === branch.to);
+            if (source?.conds?.some(c => c.branches)) branch.conds = source.conds;
+          }
+        }
+      }
       // The forest hub multiplexes clicks, proximity and dialogue. A first-match
       // traversal otherwise always targets Luo before the player can select Hua.
-      const forest = shard['Role1-1']?.nodes;
-      if (forest?.n9?.ch && forest.n14?.ch && forest.n6?.nexts) {
-        forest.n6 = { t: 'pass', ch: [
-          { l: 'Đến bên Lạc Thiên Tuyết', to: 'n9', conds: [
-            { c: 'NpcDeadCondition', npcId: 10084, neg: 1 }, ...(forest.n9.conds ?? [])] },
-          { l: 'Đến bên Hoa Thanh Thanh', to: 'approachHua', conds: [
-            { c: 'NpcDeadCondition', npcId: 10092, neg: 1 },
-            { c: 'CheckStringCondition', tag: 'Role1-1_save_yanzi', neg: 1 }] },
-          { l: 'Tiếp tục cùng Lạc Thiên Tuyết', to: 'n69', conds: forest.n69.conds },
-          { l: 'Xem xét thần khám', to: 'n168', conds: [{ c: 'CheckStringCondition', tag: 'Role1-1 Sơ nữa thần Kham', neg: 1 }] },
-          { l: 'Trở lại thần khám', to: 'revisitShrine', conds: [{ c: 'CheckStringCondition', tag: 'Role1-1 Sơ nữa thần Kham' }] },
-          { l: 'Không giúp bên nào, rời rừng', to: 'leaveForest', conds: [
-            { c: 'CheckStringCondition', tag: 'Role1-1_save_luo', neg: 1 },
-            { c: 'CheckStringCondition', tag: 'Role1-1_save_yanzi', neg: 1 }] },
-          { l: 'Chờ đến khi người áo đen xuất hiện', to: 'n31', conds: forest.n31.conds },
-          { l: 'Đi về phía lối ra', to: 'n127' },
-        ] };
-        forest.leaveForest = { ...forest.n145, conds: [] };
-        forest.revisitShrine = { ...forest.n192, conds: [] };
-        forest.approachHua = { ...forest.n14, conds: [] };
-
+      prepareForestOpening(shard);
+      for (const graph of Object.values(shard)) {
+        // Legacy shards stored ChangePartnerNode.state itself in "join".
+        // Unity uses 0 for adding a partner and 1 for removing one.
+        if (this.partnerStories.has(graph.id)) {
+          for (const node of Object.values(graph.nodes)) {
+            if (node.t === 'party' && node.join !== undefined) node.join = !node.join;
+            // The source bundle contains just the graph header, no dialogue or actor steps.
+            if (node.t === 'scen' && node.k === 'R10015-2_0') node.t = 'pass';
+          }
+        }
+        if (courtTitles[graph.id]) graph.title = courtTitles[graph.id];
+        else if (this.chapterTitles.has(graph.id) && (!graph.title || graph.title === graph.id)) {
+          graph.title = this.chapterTitles.get(graph.id)!;
+        }
       }
       this.graphCache.set(b, shard);
     }
@@ -544,7 +606,8 @@ export class StoryEngine {
   getStoryTitle(storyId: string): string {
     const friendly = FRIENDLY_STORY_TITLES[storyId];
     if (friendly) return friendly.title;
-    return this.index?.storyMeta[storyId]?.[1] ?? storyId;
+    const title = courtTitles[storyId] ?? this.index?.storyMeta[storyId]?.[1];
+    return title && title !== storyId ? title : this.chapterTitles.get(storyId) ?? storyId;
   }
 
   markVideoWatched(videoId: string): void {
@@ -679,6 +742,8 @@ export class StoryEngine {
     depth = 0,
   ): boolean {
     if (!node || depth > 8) return false;
+    if (node.ch?.length && this.isDirectedStory(graph.id) &&
+        !node.ch.some(c => evaluateConditions(c.conds, ctx))) return false;
     if (node.conds && !evaluateConditions(node.conds, ctx)) return false;
     if (
       node.t === 'pass' &&
@@ -761,6 +826,11 @@ export class StoryEngine {
     flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
   ): boolean {
     const ctx = this.toEvalContext(flagsOrCtx);
+
+    // The unnumbered sparring prototypes have no trigger. Only their
+    // NPC-bound counterparts should be offered during normal play.
+    if (/^Test-\d+$/.test(g.id) && !g.openConds?.length && !g.playConds?.length &&
+        !g.npcs.length && !g.maps.length) return false;
 
     // Standalone copies of the two night scenes also occur inside Role1-3.
     if (g.id === 'Role1-3-1' || g.id === 'Role1-3-2') return false;
@@ -994,11 +1064,22 @@ export class StoryEngine {
       }
     }
 
+    // The opening clearing is private until the prologue resolves. Do not
+    // let global messengers take control while the player waits or meditates.
+    if (mapId === '5006' && !ctx.onWorldMap && this.getSuspendedNodeIds('Role1-1', ctx.scenario).length) {
+      return out.filter(entry => entry.graph.id === 'Role1-1');
+    }
+
     // 2. Check canonical map order + all byMap[mapId] + all global[] stories
     const canonical = CANONICAL_MAP_AUTO_ORDER[mapId] ?? [];
     const mapSpecific = mapId ? this.getMapStoryIds(mapId) : [];
     const globalList = this.index?.global ?? [];
-    const candidates = [...canonical, ...mapSpecific, ...globalList];
+    // Only eligible scenes can run. Chapter order breaks ties, never unlocks a branch.
+    const mapped = new Set(Object.values(this.index?.byMap ?? {}).flat());
+    const extra = [...this.courtOrder.keys(), ...this.chapterTitles.keys()].filter(id => ctx.onWorldMap || !mapped.has(id));
+    const ranked = [...new Set([...mapSpecific, ...globalList, ...extra])].sort((a,b) =>
+      (this.courtOrder.get(a) ?? Infinity) - (this.courtOrder.get(b) ?? Infinity));
+    const candidates = [...canonical, ...ranked];
 
     for (const sid of candidates) {
       if (seen.has(sid)) continue;
@@ -1010,6 +1091,9 @@ export class StoryEngine {
 
       const g = await this.getStoryGraph(sid);
       if (!g || g.headless) continue;
+      if (ctx.onWorldMap && g.maps.length && !g.maps.includes(ctx.currentMapId ?? '') &&
+          ![...(g.openConds ?? []), ...(g.playConds ?? [])].some(c => c.c === 'WorldMapAreaCondition' ||
+            c.branches?.some(path => path.some(x => x.c === 'WorldMapAreaCondition')))) continue;
       if (!this.isGraphConditionMet(g, ctx)) continue;
 
       const entryId = this.resolveStoryEntryNodeId(g, ctx);
@@ -1026,6 +1110,16 @@ export class StoryEngine {
    * Returns all runnable non-headless stories for an NPC dialogue interaction,
    * including any suspended HoldNode stories waiting on talking to this NPC.
    */
+  async invitationFor(uid: number, context: StoryEvaluationContext) {
+    const ctx = { ...context, talkingNpcUid: uid, npcFunction: 1 };
+    const entries = await this.getPendingNpcStories(uid, ctx);
+    return entries.find(({ graph, initialNodeId }) =>
+      [ ...(graph.openConds ?? []), ...(graph.playConds ?? []),
+        ...(graph.nodes[initialNodeId ?? graph.start]?.conds ?? []) ]
+        .some(c => [c, ...(c.branches?.flat() ?? [])].some(x =>
+          x.c === 'TriggerNpcFunctionCondition' && x.funcType === 1 && x.npcId === uid)));
+  }
+
   async getPendingNpcStories(
     npcUid: number | undefined,
     flagsOrCtx: ReadonlySet<string> | StoryEvaluationContext,
@@ -1054,8 +1148,10 @@ export class StoryEngine {
       // conversation menu of whichever resident the player happens to click.
       const resumeId = this.getSuspendedNodeIds(sid, ctx.scenario).find(id => {
         const node = g.nodes[id];
-        return node?.conds?.some(c => c.c === 'TalkToNpcCondition' &&
-          !c.neg && (!c.npcId || c.npcId === npcUid)) && this.canNodeRun(node, g, ctx);
+        const talks = (c: StoryCondition): boolean =>
+          ((c.c === 'TalkToNpcCondition' || c.c === 'TriggerNpcFunctionCondition') && !c.neg && (!c.npcId || c.npcId === npcUid)) ||
+          Boolean(c.branches?.some(path => path.some(talks) && evaluateConditions(path, ctx)));
+        return node?.conds?.some(talks) && this.canNodeRun(node, g, ctx);
       });
       if (resumeId) {
         seen.add(sid);
@@ -1064,7 +1160,8 @@ export class StoryEngine {
     }
 
     // 2. NPC-indexed stories
-    const npcStories = this.getNpcStoryIds(npcUid);
+    const npcStories = [...this.getNpcStoryIds(npcUid)].sort((a,b) =>
+      (this.courtOrder.get(a) ?? Infinity) - (this.courtOrder.get(b) ?? Infinity));
     for (const sid of npcStories) {
       if (seen.has(sid)) continue;
       seen.add(sid);
@@ -1180,8 +1277,9 @@ export class StoryEngine {
       const m = FRIENDLY_STORY_TITLES['Main10099-1'];
       return { groupName: 'Chính Tuyến · Vô Danh Tiểu Thôn', storyId: 'Main10099-1', title: m.title, hint: m.hint, mapId: '1100' };
     }
-    for (const rec of this.activeStories.values()) {
-      if (!rec.completed) {
+    for (const rec of [...this.activeStories.values()].sort((a, b) =>
+      Number(this.isCourtStory(b.id)) - Number(this.isCourtStory(a.id)))) {
+      if (!rec.completed && !this.closedStories.has(rec.id) && !this.timedOutStories.has(rec.id)) {
         return {
           groupName: rec.groupName,
           storyId: rec.id,
@@ -1271,7 +1369,10 @@ export class StoryEngine {
     for (const id of snap.completedStories ?? []) this.completedStories.add(id);
     for (const id of snap.closedStories ?? []) this.closedStories.add(id);
     for (const id of snap.timedOutStories ?? []) this.timedOutStories.add(id);
-    for (const rec of snap.activeStories ?? []) this.activeStories.set(rec.id, rec);
+    for (const rec of snap.activeStories ?? []) {
+      const title = rec.title === rec.id ? this.getStoryTitle(rec.id) : courtTitles[rec.id] ?? rec.title;
+      this.activeStories.set(rec.id, { ...rec, title, tip: rec.tip?.replace(rec.id, title) });
+    }
     for (const vid of snap.watchedVideos ?? []) this.watchedVideos.add(vid);
     if (Array.isArray(snap.hearsayLogs)) this.hearsayLogs = snap.hearsayLogs;
     if (Array.isArray(snap.newsLogs)) this.newsLogs = snap.newsLogs;

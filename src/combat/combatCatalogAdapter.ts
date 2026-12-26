@@ -891,7 +891,9 @@ function buildEnemyFromName(
   gy: number,
   playerLevel = 1,
 ): EnemyDef {
-  const npc = cache.npcsByKey.get(enemyKey);
+  const role = enemyKey.replace(/^M\d+(?:-\d+)+\s*/i, '');
+  const npc = cache.npcsByKey.get(enemyKey) ?? cache.npcsByKey.get(role)
+    ?? (/võ sư/i.test(role) ? cache.npcsByKey.get('Hộ viện võ sư') : undefined);
   const lvMatch = enemyKey.match(/(?:cấp|cap|lv\.?)\s*(\d+)|(\d+)\s*(?:cấp|cap)/i);
   const lv = npc?.level ?? (lvMatch ? Number(lvMatch[1] ?? lvMatch[2]) : Math.max(1, playerLevel));
   const isBoss = Boolean(npc?.boss) || /boss|trưởng|chủ|vương|tông sư|cốc chủ|chưởng môn/i.test(enemyKey);
@@ -917,7 +919,7 @@ function buildEnemyFromName(
   return {
     id: `e_${index}_${enemyKey}`,
     rawName: enemyKey,
-    name: displayName || enemyKey,
+    name: displayName.replace(/vũ Mị Nữ tử/i, "Nữ tử kiều diễm").replace(/lạc phách mới võ sư/i, "Võ sư sa cơ").replace(/^(?:Tan)?(?:Role|Fame|Guide|Main|R|M)\d*(?:-\d+)+[\s_·-]+/i, '') || enemyKey,
     sprite: `./assets/sprites/Z${spriteId}_stand1_01.png`,
     maxHp,
     maxMp: 80 + lv * 6,
@@ -932,6 +934,7 @@ function buildEnemyFromName(
 }
 
 export interface BuildBattleSetupOptions {
+  storyEnemies?: string[];
   playerLevel?: number;
   activePet?: SummonSpec | null;
   mapPropHintCount?: number;
@@ -955,15 +958,18 @@ export function buildBattleSetupFromBattleFieldData(
   if (!bf) {
     const playerSlots = defaultPlayerSlots.slice(0, 6);
     playerSlots.forEach(([x, y]) => used.add(`${x},${y}`));
-    const enemySlots = defaultEnemySlots.slice(0, 2);
+    const actors = options.storyEnemies?.filter(key => cache.npcsByKey.has(key)).slice(0, 8) ?? [];
+    const enemySlots = defaultEnemySlots.slice(0, actors.length || 2);
     enemySlots.forEach(([x, y]) => used.add(`${x},${y}`));
 
-    const fallbackEnemies = [
+    const fallbackEnemies = actors.length
+      ? actors.map((key, i) => buildEnemyFromName(key, i, enemySlots[i][0], enemySlots[i][1], options.playerLevel))
+      : [
       buildEnemyFromName('Sơn Tặc Đao Thủ', 0, enemySlots[0][0], enemySlots[0][1], options.playerLevel),
       buildEnemyFromName('Sơn Tặc Lâu La', 1, enemySlots[1][0], enemySlots[1][1], options.playerLevel),
     ];
 
-    const obstacles = deriveObstaclesForBattle(battleId, '1100', [...playerSlots, ...enemySlots], options.mapPropHintCount);
+    const obstacles: ReturnType<typeof deriveObstaclesForBattle> = [];
     return {
       battleId,
       mapId: '1100',
@@ -1022,7 +1028,7 @@ export function buildBattleSetupFromBattleFieldData(
         id: `force_${fm}`,
         rawName: fm,
         name: npc?.name || fm,
-        sprite: `./assets/sprites/Z${npc?.spriteId || '100'}_stand1_01.png`,
+        sprite: `./assets/sprites/Z${npc?.spriteId || '277'}_stand1_01.png`,
         maxHp: 220 + (options.playerLevel ?? 1) * 20,
         maxMp: 100,
         atk: 36 + (options.playerLevel ?? 1) * 4,
@@ -1044,7 +1050,7 @@ export function buildBattleSetupFromBattleFieldData(
         id: `sel_${sm}`,
         rawName: sm,
         name: npc?.name || sm,
-        sprite: `./assets/sprites/Z${npc?.spriteId || '100'}_stand1_01.png`,
+        sprite: `./assets/sprites/Z${npc?.spriteId || '277'}_stand1_01.png`,
         maxHp: 200 + (options.playerLevel ?? 1) * 18,
         maxMp: 95,
         atk: 32 + (options.playerLevel ?? 1) * 4,
@@ -1064,7 +1070,7 @@ export function buildBattleSetupFromBattleFieldData(
         id: `npc_ally_${idx}_${aKey}`,
         rawName: aKey,
         name: npc?.name || aKey,
-        sprite: `./assets/sprites/Z${npc?.spriteId || '100'}_stand1_01.png`,
+        sprite: `./assets/sprites/Z${npc?.spriteId || '277'}_stand1_01.png`,
         maxHp: 230 + (options.playerLevel ?? 1) * 22,
         maxMp: 100,
         atk: 35 + (options.playerLevel ?? 1) * 4,
@@ -1081,12 +1087,7 @@ export function buildBattleSetupFromBattleFieldData(
       return buildEnemyFromName(eKey, idx, pos[0], pos[1], options.playerLevel);
     });
 
-  const occupiedAll: Array<[number, number]> = [
-    ...playerFormationSlots,
-    ...allyPositions.slice(0, allies.length),
-    ...enemies.map((e) => [e.gx, e.gy] as [number, number]),
-  ];
-  const obstacles = deriveObstaclesForBattle(bf.id, bf.mapId || '1100', occupiedAll, options.mapPropHintCount);
+  const obstacles: ReturnType<typeof deriveObstaclesForBattle> = [];
 
   const rewardExp = bf.expBonus > 0 ? bf.expBonus : Math.max(90, enemies.length * 75);
   const rewardSilver = Math.max(40, enemies.length * 45);

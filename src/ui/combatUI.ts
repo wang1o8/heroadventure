@@ -435,6 +435,10 @@ export class CombatUI {
       ambush?: boolean;
       skipFormation?: boolean;
       playerLevel?: number;
+      storyTitle?: string;
+      storyEnemies?: string[];
+      duel?: boolean;
+      noRetreat?: boolean;
       onBattleEnd?: (res: CombatResult | { status: CombatCloseReason }) => void;
     } = {},
   ): Promise<void> {
@@ -480,7 +484,9 @@ export class CombatUI {
           })),
         ];
 
-    const setup = buildBattleSetupFromBattleFieldData(battleId, builtRoster, {
+    const rosterForBattle = options.duel ? builtRoster.filter(m => m.isHero) : builtRoster;
+    const setup = buildBattleSetupFromBattleFieldData(battleId, rosterForBattle, {
+      storyEnemies: options.storyEnemies,
       playerLevel: options.playerLevel ?? 1,
       activePet: this.resourcesProvider?.getActivePet?.() ?? null,
       extraHeroAuras: this.resourcesProvider?.getHeroAuras?.(),
@@ -498,6 +504,8 @@ export class CombatUI {
     this.actionTab = 'skills';
     this.selectedFormationUnitId = null;
     this.resultBanner.hidden = true;
+    if (options.storyTitle) setup.encounter.name = options.storyTitle;
+    if (options.noRetreat) setup.couldRetreat = setup.encounter.couldRetreat = false;
     this.pendingBattleEndCb = options.onBattleEnd;
 
     const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };

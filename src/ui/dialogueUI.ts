@@ -316,13 +316,6 @@ export class DialogueUI {
       labelSpan.textContent = c.label;
       btn.appendChild(labelSpan);
 
-      if (c.favorDelta) {
-        const badge = document.createElement('small');
-        badge.className = c.favorDelta > 0 ? 'delta-pos' : 'delta-neg';
-        badge.textContent = c.favorDelta > 0 ? `+${c.favorDelta}` : `${c.favorDelta}`;
-        btn.appendChild(badge);
-      }
-
       if (locked) {
         btn.disabled = true;
         btn.title = `Cần Hảo cảm ≥ ${c.minFavor}`;

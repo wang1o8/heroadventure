@@ -112,7 +112,7 @@ body .modal-backdrop :is(.r-box, .char-box) h3 {
   color: #efd59c; font: 600 17px "Times New Roman", serif;
   border-bottom: 1px solid #665335; padding-bottom: 7px; margin-bottom: 8px;
 }
-#char-overlay .char-tabs { display: none; }
+#char-overlay .char-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* Rarity badges (0=Đinh Trắng, 1=Bính Lục, 2=Ất Lam, 3=Giáp Tím, 4=Tuyệt Vàng) */
 .rar-badge-0 { background: #3b352c !important; color: #e2d8c5 !important; border-color: #8f8470 !important; }
