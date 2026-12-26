@@ -238,13 +238,13 @@ const CANONICAL_MAP_AUTO_ORDER: Record<string, string[]> = {
 /** Fallback friendly Vietnamese titles for canonical opening stories whose raw ID is used as title */
 const FRIENDLY_STORY_TITLES: Record<string, { title: string; hint: string; mapId: string }> = {
   'Role1-1': {
-    title: 'Mở Màn · Rừng Rậm Giao Chiến (Quan vs Đạo)',
-    hint: 'Chứng kiến Lạc Thiên Tuyết (Thần Bộ Môn) giao đấu Hoa Thanh Thanh (Yến Tử Ổ) tại Rừng Phục Kích và chọn phe ứng cứu.',
+    title: 'Cuộc giao đấu trong rừng',
+    hint: 'Chọn người muốn tiếp cận và quyết định cách cứu giúp.',
     mapId: '5006',
   },
   'Role1-2': {
-    title: 'Phá Miếu Dưỡng Thương',
-    hint: 'Đưa người bị thương về Miếu Hoang chữa trị và nghe chuyện giang hồ.',
+    title: 'Dưỡng thương ở Miếu Hoang',
+    hint: 'Nói chuyện với người vừa được cứu và chọn phần thưởng.',
     mapId: '1301',
   },
   'Role1-2-3': {
@@ -258,13 +258,13 @@ const FRIENDLY_STORY_TITLES: Record<string, { title: string; hint: string; mapId
     mapId: '1301',
   },
   'Role1-3': {
-    title: 'Giang Hồ Đêm Thứ Nhất',
-    hint: 'Nghỉ đêm tại Miếu Hoang và chuẩn bị cho hành trình ngày mai.',
+    title: 'Đêm đầu ở Miếu Hoang',
+    hint: 'Nghỉ tại miếu ba canh giờ để chờ người bị thương hồi phục.',
     mapId: '1301',
   },
   'Role1-4': {
-    title: 'Rừng Cây Kiếm Thức Ăn',
-    hint: 'Ra Mê Tung Lâm hái quả mọng mang về Miếu Hoang.',
+    title: 'Tìm thức ăn',
+    hint: 'Mở bản đồ lớn, đến Mê Tung Lâm tìm thức ăn rồi trở về miếu.',
     mapId: '1400',
   },
   'Role1-6': {
@@ -498,6 +498,30 @@ export class StoryEngine {
       const res = await fetch(`./data/story/graphs/g${String(b).padStart(2, '0')}.json`);
       if (!res.ok) return null;
       shard = (await res.json()) as Record<string, MasterStoryGraph>;
+      // The forest hub multiplexes clicks, proximity and dialogue. A first-match
+      // traversal otherwise always targets Luo before the player can select Hua.
+      const forest = shard['Role1-1']?.nodes;
+      if (forest?.n9?.ch && forest.n14?.ch && forest.n6?.nexts) {
+        forest.n6 = { t: 'pass', ch: [
+          { l: 'Đến bên Lạc Thiên Tuyết', to: 'n9', conds: [
+            { c: 'NpcDeadCondition', npcId: 10084, neg: 1 }, ...(forest.n9.conds ?? [])] },
+          { l: 'Đến bên Hoa Thanh Thanh', to: 'approachHua', conds: [
+            { c: 'NpcDeadCondition', npcId: 10092, neg: 1 },
+            { c: 'CheckStringCondition', tag: 'Role1-1_save_yanzi', neg: 1 }] },
+          { l: 'Tiếp tục cùng Lạc Thiên Tuyết', to: 'n69', conds: forest.n69.conds },
+          { l: 'Xem xét thần khám', to: 'n168', conds: [{ c: 'CheckStringCondition', tag: 'Role1-1 Sơ nữa thần Kham', neg: 1 }] },
+          { l: 'Trở lại thần khám', to: 'revisitShrine', conds: [{ c: 'CheckStringCondition', tag: 'Role1-1 Sơ nữa thần Kham' }] },
+          { l: 'Không giúp bên nào, rời rừng', to: 'leaveForest', conds: [
+            { c: 'CheckStringCondition', tag: 'Role1-1_save_luo', neg: 1 },
+            { c: 'CheckStringCondition', tag: 'Role1-1_save_yanzi', neg: 1 }] },
+          { l: 'Chờ đến khi người áo đen xuất hiện', to: 'n31', conds: forest.n31.conds },
+          { l: 'Đi về phía lối ra', to: 'n127' },
+        ] };
+        forest.leaveForest = { ...forest.n145, conds: [] };
+        forest.revisitShrine = { ...forest.n192, conds: [] };
+        forest.approachHua = { ...forest.n14, conds: [] };
+
+      }
       this.graphCache.set(b, shard);
     }
     return shard[storyId] ?? null;
@@ -738,6 +762,8 @@ export class StoryEngine {
   ): boolean {
     const ctx = this.toEvalContext(flagsOrCtx);
 
+    // Standalone copies of the two night scenes also occur inside Role1-3.
+    if (g.id === 'Role1-3-1' || g.id === 'Role1-3-2') return false;
     const reqOk = g.req.length === 0 || g.req.every((f) => ctx.flags.has(f));
     const forbidOk = g.forbid.every((f) => !ctx.flags.has(f));
     if (!reqOk || !forbidOk) return false;
@@ -1024,7 +1050,13 @@ export class StoryEngine {
       if (!reqOk || !forbidOk) continue;
       if (g.exitConds && g.exitConds.length > 0 && evaluateConditions(g.exitConds, ctx)) continue;
 
-      const resumeId = this.resolveResumableNodeId(g, ctx);
+      // A timed or proximity continuation belongs to the map, not the
+      // conversation menu of whichever resident the player happens to click.
+      const resumeId = this.getSuspendedNodeIds(sid, ctx.scenario).find(id => {
+        const node = g.nodes[id];
+        return node?.conds?.some(c => c.c === 'TalkToNpcCondition' &&
+          !c.neg && (!c.npcId || c.npcId === npcUid)) && this.canNodeRun(node, g, ctx);
+      });
       if (resumeId) {
         seen.add(sid);
         out.push({ graph: g, initialNodeId: resumeId });
@@ -1111,17 +1143,21 @@ export class StoryEngine {
    * Progressive primary objective for HUD .r-tracker & Ký Sự top banner.
    */
   getPrimaryTracker(flags: ReadonlySet<string>): StoryTrackerGoal {
+    if (flags.has('Role1-1 Hai không tướng giúp') && !this.completedStories.has('Role1-4-1')) {
+      return { groupName: 'Chính tuyến', storyId: 'Role1-4-1', title: 'Rời rừng', hint: 'Ra bản đồ lớn để tiếp tục hành trình.', mapId: '1000' };
+    }
     if (!this.completedStories.has('Role1-1')) {
       const m = FRIENDLY_STORY_TITLES['Role1-1'];
       return { groupName: 'Chính Tuyến · Mở Màn', storyId: 'Role1-1', title: m.title, hint: m.hint, mapId: '5006' };
     }
-    const templeBranch = flags.has('Role1-1_kidnap_luo')
+    const neutral = flags.has('Role1-1 Hai không tướng giúp');
+    const templeBranch = flags.has('Role1-1_temple_heal') ? 'Role1-2' : flags.has('Role1-1_kidnap_luo')
       ? 'Role1-2-3'
       : flags.has('Role1-1_kidnap_yanzi')
         ? 'Role1-2-4'
         : 'Role1-2';
     if (
-      !this.completedStories.has(templeBranch) &&
+      !neutral && !this.completedStories.has(templeBranch) &&
       !this.completedStories.has('Role1-2') &&
       !this.completedStories.has('Role1-2-3') &&
       !this.completedStories.has('Role1-2-4')
@@ -1129,9 +1165,16 @@ export class StoryEngine {
       const m = FRIENDLY_STORY_TITLES[templeBranch];
       return { groupName: 'Chính Tuyến · Phá Miếu', storyId: templeBranch, title: m.title, hint: m.hint, mapId: '1301' };
     }
-    if (!this.completedStories.has('Role1-3')) {
+    if (!neutral && !this.completedStories.has('Role1-3')) {
       const m = FRIENDLY_STORY_TITLES['Role1-3'];
       return { groupName: 'Chính Tuyến · Phá Miếu', storyId: 'Role1-3', title: m.title, hint: m.hint, mapId: '1301' };
+    }
+    if (!neutral && !this.timedOutStories.has('Role1-4') && !this.completedStories.has('Role1-4') && (flags.has('Role1-1_save_yanzi') || flags.has('Role1-1_save_luo'))) {
+      const gathering = flags.has('Role1-4 Tiến vào Mê Tung Lâm');
+      return { groupName: 'Chính tuyến', storyId: 'Role1-4', ...FRIENDLY_STORY_TITLES['Role1-4'],
+        hint: gathering ? 'Mang 5 quả mọng hoặc 1 phần thịt rắn về Miếu Hoang trước khi hết hạn.'
+          : 'Ra bản đồ lớn rồi đến Mê Tung Lâm tìm thức ăn.' };
+
     }
     if (!this.completedStories.has('Main10099-1')) {
       const m = FRIENDLY_STORY_TITLES['Main10099-1'];

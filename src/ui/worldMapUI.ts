@@ -72,6 +72,10 @@ export class WorldMapUI {
     });
   }
 
+  get isRegionOpen(): boolean {
+    return this.isOpen && this.mode === 'region';
+  }
+
   get isOpen(): boolean {
     return !this.overlay.hidden;
   }

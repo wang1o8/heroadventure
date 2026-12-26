@@ -635,10 +635,10 @@ export class CombatMapOverlay {
       text: unit.name,
       style: new TextStyle({
         fontFamily: 'Segoe UI, system-ui, sans-serif',
-        fontSize: 11,
+        fontSize: 8,
         fontWeight: '700',
         fill: unit.team === 'player' ? 0xaaf5cc : 0xffb3ad,
-        stroke: { color: 0x14100e, width: 3 },
+        stroke: { color: 0x14100e, width: 1.6 },
       }),
     });
     nameText.anchor.set(0.5, 1);

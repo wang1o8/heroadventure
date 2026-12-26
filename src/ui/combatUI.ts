@@ -154,6 +154,7 @@ export class CombatUI {
     this.btnEndTurn = document.getElementById('cbt-end-turn') as HTMLButtonElement;
     this.btnMute = document.getElementById('cbt-mute') as HTMLButtonElement;
 
+    document.getElementById('cbt-finish')?.addEventListener('click', () => this.close());
     this.injectScopedStyles();
     this.injectActionTabs();
     this.injectFormationPanel();
@@ -518,6 +519,11 @@ export class CombatUI {
   }
 
   close(reason: CombatCloseReason = 'manual'): void {
+    if (!this.isOpen) return;
+    if (this.engine.outcome !== 'ongoing') {
+      this.checkEndBanner();
+      reason = this.engine.outcome === 'victory' ? 'victory' : 'defeat';
+    }
     this.sessionGen++;
     window.clearInterval(this.animFrameTimer);
     this.mapOverlay?.exitCombat();
@@ -531,6 +537,10 @@ export class CombatUI {
   }
 
   handleHotkey(key: string): boolean {
+    if (this.isOpen && this.outcomeReported && key === 'enter') {
+      this.close();
+      return true;
+    }
     if (!this.isOpen || this.busy || this.engine.outcome !== 'ongoing') return false;
     if (this.engine.phase === 'formation') {
       if (key === ' ') {
@@ -1155,7 +1165,10 @@ export class CombatUI {
   private checkEndBanner(): void {
     if (this.engine.outcome === 'ongoing' || this.outcomeReported) return;
     this.outcomeReported = true;
+    this.autoBattle = false;
     this.resultBanner.hidden = false;
+    this.resultBanner.style.zIndex = '100';
+    document.getElementById('cbt-finish')?.focus?.({ preventScroll: true });
     const enc = this.engine.encounter!;
 
     if (this.engine.outcome === 'victory') {
@@ -1181,7 +1194,7 @@ export class CombatUI {
       this.audio.play('battleFailed.wav', 0.65);
       this.resultTitle.textContent = 'TRỌNG THƯƠNG BẠI TRẬN';
       this.resultTitle.className = 'cbt-res-lose';
-      this.resultSub.textContent = 'Đóng bảng để rút lui về nơi an toàn tĩnh dưỡng!';
+      this.resultSub.textContent = 'Kết thúc trận để tiếp tục hành trình.';
     }
   }
 

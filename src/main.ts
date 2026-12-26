@@ -136,6 +136,7 @@ let pendingBattleOutcomeCb: ((outcome: 'win' | 'lose' | 'escape', result?: Comba
 let lastBattleVictoryResult: CombatResult | null = null;
 let lastBattleEnemyNames: string[] = [];
 let lastTickQuarter = -1;
+let lastTickDay = -1;
 let sitAccumSec = 0;
 const nonHeadlessStoryIds = new Set<string>();
 const playedCityVideos = new Set<string>();
@@ -143,6 +144,7 @@ let pendingInteractNode: WorldInteractable | null = null;
 let activeMiningInteractable: WorldInteractable | null = null;
 let hostileAggroCooldown = 0;
 let activeBattleNpc: NpcDef | null = null;
+const subduedToday = new Set<string>();
 const defeatedEnemiesToday = new Set<string>();
 let defeatedEnemyDay = 1;
 let killStanceActive = false;
@@ -773,6 +775,7 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks {
           if (resumed.nextNodeId) {
             void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
               if (g) {
+                storyDirector.begin();
                 window.dispatchEvent(
                   new CustomEvent('wuxia-play-story', {
                     detail: { graph: g, initialNodeId: resumed.nextNodeId },
@@ -891,6 +894,7 @@ async function checkAndTriggerMapStories(options: {
   if (!mapId && !onWm) return;
   if (
     loadingMap ||
+    storyDirector.isActive ||
     storyCheckInFlight ||
     shellActive ||
     combatUI.isOpen ||
@@ -928,7 +932,9 @@ async function checkAndTriggerMapStories(options: {
       shellActive ||
       combatUI.isOpen ||
       dialogueUI.isOpen ||
-      (!onWm && currentMap?.id !== mapId)
+      storyDirector.isActive ||
+      (onWm && !worldMapUI.isRegionOpen) ||
+      currentMap?.id !== mapId
     ) {
       return;
     }
@@ -952,10 +958,11 @@ async function handleExpiredStoryTimers(
   expiredTimers: ReturnType<ScenarioVM['checkExpiredTimers']>,
 ): Promise<void> {
   for (const rec of expiredTimers) {
+    if (storyEngine.completedStories.has(rec.storyId) || storyEngine.closedStories.has(rec.storyId) ||
+        storyEngine.timedOutStories.has(rec.storyId)) continue;
     if (rec.timeoutNodeId) {
       const g = await storyEngine.getStoryGraph(rec.storyId);
       if (g && g.nodes[rec.timeoutNodeId]) {
-        storyEngine.completedStories.delete(rec.storyId);
         storyEngine.suspendStory(rec.storyId, [rec.timeoutNodeId], scenario);
         continue;
       }
@@ -1011,10 +1018,17 @@ async function playStoryById(storyId: string): Promise<void> {
     showToast(`Không tìm thấy tuyến cốt truyện ${storyId}`);
     return;
   }
+  const ctx = buildStoryEvalContext();
+  const entry = adminMode.enabled ? undefined :
+    (await storyEngine.getPendingMapStories(ctx.currentMapId ?? '', ctx)).find(e => e.graph.id === storyId);
+  if (!adminMode.enabled && (!entry || storyDirector.isActive || combatUI.isOpen)) {
+    showToast('Sự kiện chưa sẵn sàng. Hãy kiểm tra địa điểm, nhân vật và nhiệm vụ trước đó.');
+    return;
+  }
   storyEngine.markStarted(graph, timeSystem.day);
   storyDirector.begin();
   notifyReact();
-  window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: graph }));
+  window.dispatchEvent(new CustomEvent('wuxia-play-story', { detail: entry ?? graph }));
 }
 
 function unlockAllAchievementsAdmin(): void {
@@ -1086,6 +1100,7 @@ function syncResidents(force = false): void {
   if (timeSystem.day !== defeatedEnemyDay) {
     defeatedEnemyDay = timeSystem.day;
     defeatedEnemiesToday.clear();
+    subduedToday.clear();
     force = true;
   }
   const q = quarterOfDay(timeSystem.hour);
@@ -1594,7 +1609,7 @@ function openNpcBattle(npc: NpcDef, mode: 'spar' | 'hostile' | 'ambush'): void {
           ? `🗡 Đột kích · ${npc.name}`
           : isBeast
             ? `🐺 Dã thú tập kích · ${npc.name}`
-            : `🔥 Tử chiến · ${npc.name}`,
+            : `🔥 Giao đấu · ${npc.name}`,
     desc: `${npc.title} (${npc.faction})`,
     rewardExp: mode === 'spar' ? 75 : 115 + (enemies.length - 1) * 45,
     rewardSilver: mode === 'spar' ? 20 : (isBeast ? 45 : 95) + (enemies.length - 1) * 35,
@@ -1852,8 +1867,6 @@ function enterGateway(gw: MapData['gateways'][number]): void {
   if (/^100[0-7]$/.test(gw.targetMapId) && currentMap) {
     audio.playUi('door');
     worldMapUI.openOverworld(gw.targetMapId, currentMap.id);
-    void runPendingHeadlessChecks(true);
-    void checkAndTriggerMapStories({ trigger: 'worldmap', onWorldMap: true });
     return;
   }
   const targetExists = mapsIndex.some((m) => m.id === gw.targetMapId);
@@ -2191,8 +2204,6 @@ const worldMapUI = new WorldMapUI({
       scenario.setFlag('left_nameless_village');
       syncDiscovery();
     }
-    void runPendingHeadlessChecks(true);
-    void checkAndTriggerMapStories({ trigger: 'worldmap', onWorldMap: true });
     void openMap(mapId, undefined, originMapId);
   },
   onWalkToGate: (a, b) => {
@@ -2512,7 +2523,7 @@ const combatUI = new CombatUI(
     }
     // Award BattleField loots & obstacle drops
     for (const drop of res.brokenObstacleDrops ?? []) {
-      if (drop.silver) player.addSilver(drop.silver);
+      // Broken obstacle silver is included in rewardSilver.
       if (drop.itemId) player.addItem(drop.itemId, 1);
     }
     for (const lootKey of res.loots ?? []) {
@@ -2532,7 +2543,10 @@ const combatUI = new CombatUI(
     }
     // Remove defeated wild beast / hostile bandit from the map until tomorrow + drop real item loot!
     let dropTxt = '';
-    if (activeBattleNpc && (activeBattleNpc.isWildBeast || activeBattleNpc.isBandit || relations.isHostile(activeBattleNpc.id, activeBattleNpc.factionId, activeBattleNpc.initialFavor))) {
+    if (activeBattleNpc && !res.encounterId.startsWith('npc_spar_')) {
+      subduedToday.add(activeBattleNpc.id);
+    }
+    if (activeBattleNpc && (activeBattleNpc.isWildBeast || (activeBattleNpc.isBandit && !activeBattleNpc.uid))) {
       defeatedEnemiesToday.add(activeBattleNpc.id);
       const dropPool = shopCatalog.filter((it) => it.type === 'consumable' || it.category === 'material');
       const loot = dropPool.length > 0 ? dropPool[Math.floor(Math.random() * dropPool.length)] : null;
@@ -2919,7 +2933,14 @@ function interact(): void {
 }
 
 function bindEvents(): void {
+  let wasOnRegion = false;
   const observer = new MutationObserver(() => {
+    const regionOpen = worldMapUI.isRegionOpen;
+    if (regionOpen && !wasOnRegion) {
+      void runPendingHeadlessChecks(true);
+      void checkAndTriggerMapStories({ trigger: 'worldmap', onWorldMap: true });
+    }
+    wasOnRegion = regionOpen;
     notifyReact();
   });
   for (const id of ['char-overlay', 'relations-overlay', 'worldmap-overlay', 'dialogue-overlay', 'combat-overlay']) {
@@ -3962,6 +3983,12 @@ async function bootstrap(): Promise<void> {
       },
       onStoryClosed: (closedId) => {
         storyDirector.cleanup();
+        if (storyEngine.completedStories.has(closedId)) scenario.cancelTimer(closedId);
+        if (closedId === 'Role1-1' && storyEngine.getSuspendedNodeIds(closedId, scenario).includes('n198')) {
+          window.setTimeout(() => {
+            if (currentMap?.id === '5006') worldMapUI.openOverworld('1000', '5006');
+          }, 0);
+        }
         if (
           storyEngine.pendingFight?.storyId === closedId ||
           storyEngine.getSuspendedNodeIds(closedId, scenario).length > 0
@@ -3970,6 +3997,12 @@ async function bootstrap(): Promise<void> {
           return;
         }
         // Authentic seamless opening chain: after Role1-1 in Forest 5006 -> transition automatically to Phá Miếu (1301)!
+        if (closedId === 'Role1-1' && (scenario.hasEnding(closedId) || scenario.flags.has('Role1-1 Hai không tướng giúp'))) {
+          if (!scenario.hasEnding(closedId)) window.setTimeout(() => worldMapUI.openOverworld('1000', '5006'), 0);
+          syncDiscovery();
+          notifyReact();
+          return;
+        }
         if (closedId === 'Role1-1' && currentMap?.id === '5006') {
           if (
             !scenario.flags.has('Role1-1_temple_heal') &&
@@ -3987,6 +4020,9 @@ async function bootstrap(): Promise<void> {
         if ((closedId === 'Role1-2' || closedId === 'Role1-2-3' || closedId === 'Role1-2-4') && currentMap?.id === '1301') {
           syncDiscovery();
           notifyReact();
+          window.setTimeout(() => {
+            if (currentMap?.id === '1301') void checkAndTriggerMapStories({ trigger: 'shichen_tick' });
+          }, 0);
         }
         if (closedId === 'Role1-3' && currentMap?.id === '1301') {
           worldDiscovery.recordVisit('1100', '1000');
@@ -4081,6 +4117,7 @@ async function bootstrap(): Promise<void> {
               if (resumed.nextNodeId) {
                 void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
                   if (g) {
+                    storyDirector.begin();
                     window.dispatchEvent(
                       new CustomEvent('wuxia-play-story', {
                         detail: { graph: g, initialNodeId: resumed.nextNodeId },
@@ -4661,8 +4698,9 @@ async function bootstrap(): Promise<void> {
         timeSystem.tick(dt);
         worldInteractables.onDayChanged(timeSystem.day);
         const qNow = quarterOfDay(timeSystem.hour);
-        if (qNow !== lastTickQuarter) {
+        if (qNow !== lastTickQuarter || timeSystem.day !== lastTickDay) {
           lastTickQuarter = qNow;
+          lastTickDay = timeSystem.day;
           const expiredTimers = scenario.checkExpiredTimers(timeSystem.day, qNow);
           if (expiredTimers.length > 0) {
             void handleExpiredStoryTimers(expiredTimers);
@@ -4776,7 +4814,7 @@ async function bootstrap(): Promise<void> {
           stealth: hero.stealth,
           relations,
           onHostileAggro: (hostileNpc) => {
-            if (hostileAggroCooldown > 0 || isModalOpen()) return;
+            if (subduedToday.has(hostileNpc.id) || hostileAggroCooldown > 0 || isModalOpen()) return;
             hostileAggroCooldown = 12;
             showToast(`⚔ ${hostileNpc.name} (Thù địch) phát hiện và lao tới tấn công!`, 3200);
             openNpcBattle(hostileNpc, 'hostile');

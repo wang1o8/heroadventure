@@ -176,6 +176,9 @@ export function resolveScenNextNode(
   ctx: StoryEvaluationContext,
   story?: MasterStoryGraph,
 ): string | null {
+  if (node.nexts && node.nexts.length > 1 && story && !node.ch?.length && !node.rand?.length) {
+    return selectNextFromTargets(node.nexts, story, ctx).nextId;
+  }
   if (node.nx !== undefined && node.nx !== null) return node.nx;
   if ((!node.ch || node.ch.length === 0) && node.rand && node.rand.length > 0) {
     const picked = pickWeightedRandomBranch(node.rand, ctx);
@@ -267,7 +270,7 @@ export function StoryEventModal({
   };
 
   const [nodeId, setNodeId] = useState<string | null>(() =>
-    initialNodeId !== undefined
+    initialNodeId != null
       ? initialNodeId
       : resolveStoryStartNode(story, buildEvalContext(), engine),
   );
@@ -493,7 +496,7 @@ export function StoryEventModal({
                   uid: 0,
                   n: callbacks.playerName,
                   p: callbacks.playerPortraitId ?? '100',
-                  m: story.title || 'Hãy đưa ra lựa chọn của ngươi:',
+                  m: story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : story.title || 'Hãy đưa ra lựa chọn của ngươi:',
                 },
                 cues: [],
               },
@@ -519,7 +522,11 @@ export function StoryEventModal({
         }
 
         if (node.t === 'pass') {
-          if (node.conds && !evaluateConditions(node.conds, ctx)) {
+          // The triggering region or NPC panel closes before React mounts.
+          // Its event was validated by the engine and must be consumed only once.
+          const triggered = hops === 1 && curId === initialNodeId &&
+            node.conds?.some(c => c.c === 'WorldMapAreaCondition' || c.c === 'TalkToNpcCondition');
+          if (!triggered && node.conds && !evaluateConditions(node.conds, ctx)) {
             suspendAndExit([curId]);
             return;
           }
@@ -535,7 +542,7 @@ export function StoryEventModal({
                   uid: 0,
                   n: callbacks.playerName,
                   p: callbacks.playerPortraitId ?? '100',
-                  m: story.title || 'Hãy lựa chọn hướng đi tiếp theo:',
+                  m: story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : story.title || 'Hãy lựa chọn hướng đi tiếp theo:',
                 },
                 cues: [],
               },
@@ -559,7 +566,7 @@ export function StoryEventModal({
                     uid: 0,
                     n: callbacks.playerName,
                     p: callbacks.playerPortraitId ?? '100',
-                    m: story.title || 'Hãy lựa chọn hướng đi tiếp theo:',
+                    m: story.id === 'Role1-1' && curId === 'n6' ? 'Bạn muốn làm gì?' : story.title || 'Hãy lựa chọn hướng đi tiếp theo:',
                   },
                   cues: [],
                 },
@@ -781,7 +788,8 @@ export function StoryEventModal({
         curId = res.nextNodeId;
       }
 
-      finishAndExit();
+      if (curId) suspendAndExit([curId]);
+      else finishAndExit();
     }
 
     void stepTo(nodeId);
@@ -914,15 +922,16 @@ export function StoryEventModal({
   };
 
   const handleSkipOrCancel = () => {
-    if (isNoSkip) return;
-    clearCueTimers();
-    const ctx = buildEvalContext();
-    const hasPendingFight = engine.pendingFight?.storyId === story.id;
-    const isSuspended = engine.getSuspendedNodeIds(story.id, ctx.scenario).length > 0;
-    if (!hasPendingFight && !isSuspended) {
-      engine.markCompleted(story.id);
+    if (isNoSkip || itemSelectNode || !curTurn) return;
+    if (!atLastLine) {
+      clearTurnCueTimers();
+      setTurnIdx(turns.length - 1);
+      setTurnPlaySeq((s) => s + 1);
+    } else if (isTyping) {
+      setTypedLen(fullMessage.length);
+    } else if (!choices?.length) {
+      advanceLine();
     }
-    onClose();
   };
 
   useEffect(() => {
@@ -991,7 +1000,7 @@ export function StoryEventModal({
             className="vn-skip-btn"
             onClick={handleSkipOrCancel}
           >
-            Bỏ qua (Esc) ✕
+            Tua thoại (Esc)
           </button>
         )}
       </div>

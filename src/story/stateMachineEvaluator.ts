@@ -708,6 +708,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return true;
     }
     case 'WorldMapAreaCondition': {
+      if (ctx.onWorldMap === false) return false;
       const reqWm = c.worldMapId ? String(c.worldMapId) : '';
       if (reqWm && reqWm !== '0') {
         if (!ctx.currentWorldMapId || ctx.currentWorldMapId !== reqWm) return false;
