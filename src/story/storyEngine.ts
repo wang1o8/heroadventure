@@ -1,5 +1,6 @@
 import { prepareForestOpening } from './forestOpening';
 import backgroundStories from './backgroundStories.json';
+import sideNames from './sideNames.json';
 import regionTitles from './regionTitles.json';
 import conditionData from './courtConditions.json';
 import { courtTitles } from './courtTitles';
@@ -156,6 +157,12 @@ export interface StoryCategoryDef {
   title: string;
   desc: string;
 }
+
+const DLC_MASKS: Record<string, number> = {
+  dlc_jiuliu_sect: 4, dlc_ji_fuling: 4,
+  dlc_penglai_island: 16, dlc_sword_tournament: 16,
+  dlc5_qingfeng_legacy: 32,
+};
 
 export interface StoryChapterNode {
   id: string;
@@ -389,6 +396,7 @@ export class StoryEngine {
   private readonly storyToGroup = new Map<string, string>();
   private readonly courtOrder = new Map<string, number>();
 
+  private readonly dlcMasks = new Map<string, number>();
   private readonly partnerStories = new Set<string>();
   private readonly chapterTitles = new Map<string, string>();
 
@@ -437,10 +445,19 @@ export class StoryEngine {
         this.courtOrder.clear();
         this.chapterTitles.clear();
         this.partnerStories.clear();
+        this.dlcMasks.clear();
         for (const ch of this.chaptersData.chapters ?? []) {
           this.chaptersById.set(ch.id, ch);
           for (const [index, sid] of ch.stories.entries()) {
             if (ch.category === 'partners_pets') this.partnerStories.add(sid);
+            if (ch.category === 'dlc_routes') {
+              const mask = DLC_MASKS[ch.id];
+              if (mask) this.dlcMasks.set(sid, mask);
+            }
+            if (ch.category === 'side_dynamic' || ch.category === 'dlc_routes') {
+              const label = ch.stories.length === 1 ? ch.title : ch.title + ' · ' + (index + 1);
+              this.chapterTitles.set(sid, label);
+            }
             if (ch.category === 'regions_cities' || ch.category === 'sects_factions' || ch.category === 'partners_pets') {
               this.chapterTitles.set(sid, (regionTitles as Record<string,string>)[sid] ?? ch.title + ' · Chuyện thứ ' + (index + 1));
             }
@@ -521,6 +538,16 @@ export class StoryEngine {
       const res = await fetch(`./data/story/dialogs/b${String(b).padStart(2, '0')}.json`);
       if (!res.ok) return null;
       shard = (await res.json()) as Record<string, ScenarioData>;
+      // The Sở Tương branch points at an empty copy of the shared confrontation.
+      if (shard['XS20200-2_5']?.s.length === 0 && shard['XS20300-2_5']) {
+        shard['XS20200-2_5'] = shard['XS20300-2_5'];
+      }
+      for (const scene of Object.values(shard)) {
+        for (const step of scene.s) {
+          const uid = step.n?.match(/^Nhân vật #(\d+)$/)?.[1];
+          if (uid) step.n = (sideNames as Record<string,string>)[uid] ?? step.n;
+        }
+      }
       this.dialogCache.set(b, shard);
     }
     if (shard[key]) return shard[key];
@@ -572,11 +599,15 @@ export class StoryEngine {
       for (const graph of Object.values(shard)) {
         // Legacy shards stored ChangePartnerNode.state itself in "join".
         // Unity uses 0 for adding a partner and 1 for removing one.
-        if (this.partnerStories.has(graph.id)) {
+        const mask = this.dlcMasks.get(graph.id);
+        if (mask && !graph.openConds?.some(c => c.c === 'HaveDlcCondition' && c.dlc === mask)) {
+          graph.openConds = [{ c: 'HaveDlcCondition', dlc: mask }, ...(graph.openConds ?? [])];
+        }
+        if (mask || this.partnerStories.has(graph.id)) {
           for (const node of Object.values(graph.nodes)) {
             if (node.t === 'party' && node.join !== undefined) node.join = !node.join;
             // The source bundle contains just the graph header, no dialogue or actor steps.
-            if (node.t === 'scen' && node.k === 'R10015-2_0') node.t = 'pass';
+            if (node.t === 'scen' && ['R10015-2_0','M2346-3_2_2','M2348-1_4_3b','heibian-hide'].includes(node.k ?? '')) node.t = 'pass';
           }
         }
         if (courtTitles[graph.id]) graph.title = courtTitles[graph.id];
@@ -774,6 +805,8 @@ export class StoryEngine {
   }
 
   resolveResumableNodeId(graph: MasterStoryGraph, ctx: StoryEvaluationContext): string | null {
+    const mask = this.dlcMasks.get(graph.id);
+    if (mask && !evaluateConditions([{ c: 'HaveDlcCondition', dlc: mask }], ctx)) return null;
     const waiting = this.getSuspendedNodeIds(graph.id, ctx.scenario);
     if (waiting.length === 0) return null;
     for (const nid of waiting) {

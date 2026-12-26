@@ -6,7 +6,7 @@ root = Path(__file__).resolve().parents[1]
 from export_all_stories import load_master_graph_nodes, compile_condition, get_port_targets
 
 chapters = json.loads((root/'public/data/story/story_chapters.json').read_text('utf8'))['chapters']
-ids = {sid for ch in chapters if ch['category'] in ('main_court','regions_cities','sects_factions','partners_pets') for sid in ch['stories']}
+ids = {sid for ch in chapters if ch['category'] in ('main_court','regions_cities','sects_factions','partners_pets','side_dynamic','dlc_routes') for sid in ch['stories']}
 objects, stories = load_master_graph_nodes()
 raw = {}
 for graph in stories:

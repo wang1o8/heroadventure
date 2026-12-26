@@ -13,7 +13,7 @@ async function initCourt() {
   return engine;
 }
 
-it.each([['main_court',159,1627],['regions_cities',420,3551],['sects_factions',331,2643],['partners_pets',462,4167]] as const)('loads %s scenes, titles and choices', async (category,total,count) => {
+it.each([['main_court',159,1627],['regions_cities',420,3551],['sects_factions',331,2643],['partners_pets',462,4167],['side_dynamic',239,1335],['dlc_routes',294,3218]] as const)('loads %s scenes, titles and choices', async (category,total,count) => {
   const engine = await initCourt();
   const ids = engine.getChaptersByCategory(category).flatMap(ch => ch.stories);
   expect(new Set(ids).size).toBe(total);
@@ -239,4 +239,48 @@ it('restores NPC silver and items from a save without duplicating the base inven
   }
   vm.setTagNum('npc:'+uid+':item:13044',0);
   expect(calendar.getNpcProfile(uid)!.npcInventory.some(e=>e.itemId==='13044')).toBe(false);
+});
+
+it('opens the festival only on days 5–7 of month 5 with the correct speaker', async () => {
+  const engine = await initCourt();
+  const graph = (await engine.getStoryGraph('Day-11'))!;
+  const eligible = (day: number, talkingNpcUid = 20025) => engine.isGraphConditionMet(graph, {
+    flags: new Set<string>(), day, talkingNpcUid, completedStories: engine.completedStories,
+  });
+  expect([124,125,126,127,128].map(day => eligible(day))).toEqual([false,true,true,true,false]);
+  expect(eligible(125, 20026)).toBe(false);
+});
+
+it('requires the correct treasure map and dig site together', async () => {
+  const engine = await initCourt();
+  const graph = (await engine.getStoryGraph('Pick-1'))!;
+  const eligible = (item: string, a: number, currentMapId = '1500') => engine.isGraphConditionMet(graph, {
+    flags: new Set<string>(), currentMapId, heroPos: { a, b: 33 },
+    getItemCount: id => Number(id === item), completedStories: engine.completedStories,
+  });
+  expect(eligible('17601', 18)).toBe(true);
+  expect(eligible('17602', 18)).toBe(false);
+  expect(eligible('17601', 10)).toBe(false);
+  expect(eligible('17601', 18, '5006')).toBe(false);
+});
+
+it('checks every DLC gate and the voyage prerequisite for Penglai', async () => {
+  const engine = await initCourt();
+  for (const chapter of engine.getChaptersByCategory('dlc_routes')) {
+    const mask = 1 << Number(chapter.title.split(' ')[1]);
+    for (const id of chapter.stories) {
+      const graph = (await engine.getStoryGraph(id))!;
+      expect(graph.openConds?.some(c => c.c === 'HaveDlcCondition' && c.dlc === mask && !c.neg), id).toBe(true);
+    }
+  }
+  const graph = (await engine.getStoryGraph('PLD-1'))!;
+  const eligible = (enabled: boolean, currentWorldMapId = '1003') => engine.isGraphConditionMet(graph, {
+    flags: new Set<string>(), onWorldMap: true, currentWorldMapId,
+    completedStories: engine.completedStories, isDlcMaskEnabled: mask => enabled && mask === 16,
+  });
+  expect(eligible(true)).toBe(false);
+  engine.completedStories.add('M5012-1');
+  expect(eligible(false)).toBe(false);
+  expect(eligible(true, '1000')).toBe(false);
+  expect(eligible(true)).toBe(true);
 });
