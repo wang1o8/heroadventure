@@ -199,7 +199,9 @@ export class ScenarioVM {
       if (e) this.endings.add(e);
     }
     for (const t of data.activeTimers ?? []) {
-      if (t && t.storyId && t.timeoutNodeId) {
+      // An empty node is a valid timeout: the scheduler marks the story expired.
+      if (t?.storyId && typeof t.timeoutNodeId === 'string' &&
+          Number.isFinite(t.deadlineDay) && Number.isFinite(t.deadlineQuarter)) {
         this.activeTimers.set(t.storyId, { ...t });
       }
     }
