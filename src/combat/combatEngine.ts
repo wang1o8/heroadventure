@@ -923,13 +923,16 @@ export class CombatEngine {
   getReachableCells(unit: CombatUnit): Array<[number, number]> {
     if (this.hasMoved || this.phase !== 'battle') return [];
     const cells: Array<[number, number]> = [];
-    for (let x = 0; x < GRID_COLS; x++) {
-      for (let y = 0; y < GRID_ROWS; y++) {
-        if (x === unit.gx && y === unit.gy) continue;
-        if (this.isCellBlocked(x, y)) continue;
-        if (manhattan(unit.gx, unit.gy, x, y) <= unit.moveRange) {
-          cells.push([x, y]);
-        }
+    const queue = [[unit.gx, unit.gy, 0]];
+    const seen = new Set([unit.gy * GRID_COLS + unit.gx]);
+    for (const [x, y, steps] of queue) {
+      if (steps + 1 > unit.moveRange) continue;
+      for (const [nx, ny] of [[x-1,y], [x+1,y], [x,y-1], [x,y+1]]) {
+        const key = ny * GRID_COLS + nx;
+        if (seen.has(key) || this.isCellBlocked(nx, ny)) continue;
+        seen.add(key);
+        queue.push([nx, ny, steps + 1]);
+        cells.push([nx, ny]);
       }
     }
     return cells;
@@ -1024,7 +1027,7 @@ export class CombatEngine {
   moveUnit(unit: CombatUnit, gx: number, gy: number): boolean {
     if (this.hasMoved || this.outcome !== 'ongoing' || this.phase !== 'battle') return false;
     if (this.isCellBlocked(gx, gy)) return false;
-    if (manhattan(unit.gx, unit.gy, gx, gy) > unit.moveRange) return false;
+    if (!this.getReachableCells(unit).some(([x, y]) => x === gx && y === gy)) return false;
     unit.facing = dirFromDelta(gx - unit.gx, gy - unit.gy, unit.facing);
     unit.gx = gx;
     unit.gy = gy;
@@ -2108,13 +2111,17 @@ export class CombatEngine {
     const attackSkills = usableSkills
       .filter((s) => s.type === 'attack')
       .sort((a, b) => b.power - a.power);
-    const chosenSkill = attackSkills[0];
+    // Prefer an attack that can actually connect this turn, even when a
+    // stronger short-range move is ready but blocked by terrain.
+    const candidates = this.getReachableCells(enemy);
+    const positions = [[enemy.gx, enemy.gy], ...candidates];
+    let chosenSkill = attackSkills.find(s => positions.some(([x,y]) =>
+      manhattan(x, y, target.gx, target.gy) <= Math.max(1, s.range))) ?? attackSkills[0];
     const desiredRange = chosenSkill ? Math.max(1, chosenSkill.range) : Math.max(1, enemy.attackRange);
 
     let moved = false;
     const dist = manhattan(enemy.gx, enemy.gy, target.gx, target.gy);
     if (dist > desiredRange && !this.hasMoved) {
-      const candidates = this.getReachableCells(enemy);
       let best: [number, number] | null = null;
       let bestScore = -Infinity;
       for (const [cx, cy] of candidates) {
@@ -2132,6 +2139,7 @@ export class CombatEngine {
     }
 
     const newDist = manhattan(enemy.gx, enemy.gy, target.gx, target.gy);
+    chosenSkill = attackSkills.find(s => newDist <= Math.max(1, s.range)) ?? chosenSkill;
     if (chosenSkill && newDist <= Math.max(1, chosenSkill.range)) {
       const res = this.useSkill(enemy, chosenSkill, target.gx, target.gy);
       return { moved, events: res.events, hitCells: res.hitCells, vfxRole: chosenSkill.vfx };

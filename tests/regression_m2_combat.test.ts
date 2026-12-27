@@ -441,6 +441,10 @@ describe('M2 Combat & Martial Arts Regression Suite (VT-03 & VT-04)', () => {
     const boss = eng.units.find((u) => u.id === 'boss_ai')!;
     expect(eng.activeUnit?.id).toBe('boss_ai');
     // Distance is 3 (1,2 -> 4,2), boss attackRange is 1, but enemySkill has range 3!
+    eng.setTerrainBlockedCells(new Set(['3,2']));
+    expect(eng.getReachableCells(boss)).not.toContainEqual([2, 2]);
+    expect(eng.moveUnit(boss, 2, 2)).toBe(false);
+    boss.skills!.unshift({ ...enemySkill, id: 'blocked_melee', range: 1, power: enemySkill.power + 1 });
     const aiRes1 = eng.runEnemyAI(boss);
     expect(aiRes1.events.length).toBeGreaterThan(0);
     expect(boss.cooldowns['enemy_ranged_fire']).toBe(1);
