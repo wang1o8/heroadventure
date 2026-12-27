@@ -26,7 +26,7 @@ import type {
   VfxRole,
 } from '../combat/types';
 import { AudioManager } from '../core/audio';
-import { getClipMeta } from '../world/animator';
+import { getClipMeta, kungfuAction } from '../world/animator';
 import type { CombatGridAnchor, CombatMapOverlay } from '../world/combatMapOverlay';
 
 function escaped(text: string): string {
@@ -1191,7 +1191,7 @@ export class CombatUI {
     try {
       this.audio.play(skill.sfx, 0.6);
 
-      await this.playUnitAnim(actor, skill.anim);
+      await this.playUnitAnim(actor, skill.anim, skill.sourceKungfuId);
       if (gen !== this.sessionGen || !this.isOpen) return;
 
       const { events, hitCells } = this.engine.useSkill(actor, skill, tx, ty);
@@ -1383,10 +1383,10 @@ export class CombatUI {
           break;
         }
         if (!this.engine.hasActed) {
-          const { events, hitCells, vfxRole } = this.engine.runEnemyAI(enemy);
+          const { events, hitCells, vfxRole, skill } = this.engine.runEnemyAI(enemy);
           if (events.length > 0) {
-            this.audio.play('skill101.wav', 0.5);
-            await this.playUnitAnim(enemy, 'attack');
+            this.audio.play(skill?.sfx || 'skill101.wav', 0.5);
+            await this.playUnitAnim(enemy, skill?.anim ?? 'attack', skill?.sourceKungfuId);
             if (gen !== this.sessionGen || !this.isOpen) break;
             this.render();
             if (this.mapOverlay) {
@@ -1499,9 +1499,10 @@ export class CombatUI {
     }
   }
 
-  private playUnitAnim(unit: CombatUnit, kind: 'attack' | 'skill' | 'hit' | 'die'): Promise<void> {
+  private playUnitAnim(unit: CombatUnit, kind: 'attack' | 'skill' | 'hit' | 'die', kungfuId?: string): Promise<void> {
+    const action = kungfuAction(kungfuId);
     if (this.mapOverlay) {
-      return this.mapOverlay.playUnitAnim(unit.id, kind);
+      return this.mapOverlay.playUnitAnim(unit.id, kind, action);
     }
     return new Promise((resolve) => {
       if (!this.gridEl) {
@@ -1510,7 +1511,7 @@ export class CombatUI {
       }
       const m = unit.sprite.match(/\/([ZB]?)(\d+(?:-\d+)?)(?:_|\.png)/i);
       const charId = m?.[2] ?? '100';
-      const clip = getClipMeta(charId, 'Z', kind) ?? getClipMeta(charId, 'Z', 'attack');
+      const clip = (action && getClipMeta(charId, 'Z', action)) ?? getClipMeta(charId, 'Z', kind) ?? getClipMeta(charId, 'Z', 'attack');
       const img = this.gridEl.querySelector(`[data-unit="${unit.id}"] img`) as HTMLImageElement | null;
       if (!img || !clip || clip.f.length === 0) {
         resolve();

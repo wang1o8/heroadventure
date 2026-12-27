@@ -446,6 +446,7 @@ describe('M2 Combat & Martial Arts Regression Suite (VT-03 & VT-04)', () => {
     expect(eng.moveUnit(boss, 2, 2)).toBe(false);
     boss.skills!.unshift({ ...enemySkill, id: 'blocked_melee', range: 1, power: enemySkill.power + 1 });
     const aiRes1 = eng.runEnemyAI(boss);
+    expect(aiRes1.skill?.id).toBe(enemySkill.id);
     expect(aiRes1.events.length).toBeGreaterThan(0);
     expect(boss.cooldowns['enemy_ranged_fire']).toBe(1);
 

@@ -929,10 +929,12 @@ export class CombatEngine {
       if (steps + 1 > unit.moveRange) continue;
       for (const [nx, ny] of [[x-1,y], [x+1,y], [x,y-1], [x,y+1]]) {
         const key = ny * GRID_COLS + nx;
-        if (seen.has(key) || this.isCellBlocked(nx, ny)) continue;
+        // Lightness movement may cross fighters for backstabs, but cannot
+        // land on them or cross solid scenery.
+        if (seen.has(key) || this.isTerrainBlocked(nx, ny) || this.getObstacleAt(nx, ny)?.blocksMove) continue;
         seen.add(key);
         queue.push([nx, ny, steps + 1]);
-        cells.push([nx, ny]);
+        if (!this.getUnitAt(nx, ny)) cells.push([nx, ny]);
       }
     }
     return cells;
@@ -2086,6 +2088,7 @@ export class CombatEngine {
     events: DamageEvent[];
     hitCells: Array<[number, number]>;
     vfxRole: SkillDef['vfx'];
+    skill?: SkillDef;
   } {
     if (this.hasActed || !enemy.alive || this.phase !== 'battle') {
       return { moved: false, events: [], hitCells: [], vfxRole: 'slash' };
@@ -2105,7 +2108,7 @@ export class CombatEngine {
     const healSkill = usableSkills.find((s) => s.type === 'heal' && enemy.hp < enemy.maxHp * 0.45);
     if (healSkill) {
       const res = this.useSkill(enemy, healSkill, enemy.gx, enemy.gy);
-      return { moved: false, events: res.events, hitCells: res.hitCells, vfxRole: healSkill.vfx };
+      return { moved: false, events: res.events, hitCells: res.hitCells, vfxRole: healSkill.vfx, skill: healSkill };
     }
 
     const attackSkills = usableSkills
@@ -2142,7 +2145,7 @@ export class CombatEngine {
     chosenSkill = attackSkills.find(s => newDist <= Math.max(1, s.range)) ?? chosenSkill;
     if (chosenSkill && newDist <= Math.max(1, chosenSkill.range)) {
       const res = this.useSkill(enemy, chosenSkill, target.gx, target.gy);
-      return { moved, events: res.events, hitCells: res.hitCells, vfxRole: chosenSkill.vfx };
+      return { moved, events: res.events, hitCells: res.hitCells, vfxRole: chosenSkill.vfx, skill: chosenSkill };
     }
 
     if (newDist <= enemy.attackRange) {
@@ -2173,7 +2176,7 @@ export class CombatEngine {
               : undefined,
       };
       const res = this.useSkill(enemy, enemySkill, target.gx, target.gy);
-      return { moved, events: res.events, hitCells: res.hitCells, vfxRole: enemySkill.vfx };
+      return { moved, events: res.events, hitCells: res.hitCells, vfxRole: enemySkill.vfx, skill: enemySkill };
     }
     return { moved, events: [], hitCells: [], vfxRole: 'slash' };
   }

@@ -1,6 +1,14 @@
 import { Texture } from 'pixi.js';
+import kungfuAnimations from '../combat/kungfuAnimations.json';
+
+// KungfuData.AnimClipName, joined by Uid to the displayed kungfu catalog.
+export function kungfuAction(id?: string): AnimAction | undefined {
+  const clip = id && (kungfuAnimations as Record<string, string>)[id];
+  return clip ? `unity:${clip}` : undefined;
+}
 
 export type AnimAction =
+  | `unity:${string}`
   | 'stand1'
   | 'stand2'
   | 'walk'
@@ -38,6 +46,14 @@ export interface AnimationClipMeta {
 export type AnimationClipsMap = Record<string, AnimationClipMeta>;
 
 let sharedManifest: CharactersManifest | null = null;
+type AnimatorOverrides = Record<string, Record<string, string>>;
+let overrides: AnimatorOverrides = {};
+const overrideKeys: Partial<Record<AnimAction, string>> = {
+  attack: 'Attack1', skill: 'SAttack1', stand1: 'Idle', walk: 'Walk',
+  hit: 'Hit', parry: 'Parry', die: 'Dead', work1: 'Work1', sit: 'Zuo',
+  rest1: 'Meditation1', rest2: 'Rest', qianxing: 'Stealth',
+  sitspe1: 'SitLivinga', sitspe2: 'SitLivingb', sitspe3: 'SitLivingc',
+};
 let sharedClips: AnimationClipsMap | null = null;
 const textureCache = new Map<string, Promise<Texture | null>>();
 
@@ -45,7 +61,8 @@ export function setCharactersManifest(m: CharactersManifest): void {
   sharedManifest = m;
 }
 
-export function setAnimationClips(clips: AnimationClipsMap): void {
+export function setAnimationClips(clips: AnimationClipsMap, mappings: AnimatorOverrides = {}): void {
+  overrides = mappings;
   sharedClips = clips;
 }
 
@@ -53,6 +70,11 @@ export function getClipMeta(charId: string, dir: 'Z' | 'B', action: AnimAction):
   if (sharedClips) {
     const exact = sharedClips[`${dir}${charId}_${action}`];
     if (exact && exact.f.length > 0) return exact;
+    const key = action.startsWith('unity:') ? action.slice(6) : overrideKeys[action];
+    if (key) {
+      const mapped = overrides[charId]?.[dir + key];
+      if (mapped && sharedClips[mapped]?.f.length) return sharedClips[mapped];
+    }
     const fallbackZ = sharedClips[`Z${charId}_${action}`];
     if (fallbackZ && fallbackZ.f.length > 0) return fallbackZ;
   }

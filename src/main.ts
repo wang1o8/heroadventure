@@ -3120,7 +3120,7 @@ async function bootstrap(): Promise<void> {
       i18nRes, introRes, animRes, clipsRes, portIdxRes, openingRes, calendarRes, bookRes,
       kfFullRes, acFullRes, trFullRes, facFullRes, recFullRes, petFullRes, btyFullRes, endFullRes, thumbRes, wmCityRes, bgmRes,
       owRegRes, areaMmRes, colMmRes, titleBanRes, dlcManRes, createRoleRes,
-      achFullRes, npcServRes, vidManRes,
+      achFullRes, npcServRes, vidManRes, animatorOverrides,
     ] = await Promise.all([
       fetch('./data/offsets.json'),
       fetch('./data/maps_index.json'),
@@ -3158,6 +3158,7 @@ async function bootstrap(): Promise<void> {
       fetch('./data/achievements_full.json'),
       fetch('./data/npc_services.json'),
       fetch('./data/video_manifest.json'),
+      fetch('./data/animator_overrides.json').then(r => r.ok ? r.json() : {}).catch(() => ({})),
     ]);
     await storyEngine.init();
 
@@ -3204,7 +3205,7 @@ async function bootstrap(): Promise<void> {
     audio.preload(['dianji1.wav', 'PageTurning.wav', 'guanbi1.wav', 'chuandaizhuangbei.wav', 'xiaohaoshiwu.wav', 'Forge1.wav', 'door.wav', 'Win.wav', 'Lose.wav']);
 
     setCharactersManifest(animManifest);
-    setAnimationClips(animClips);
+    setAnimationClips(animClips, animatorOverrides);
     setPortraitIndex(portByName);
     kungfu.init(catalogs.kungfu, catalogs.acupoints);
     heroProfile.setPetCatalog(catalogs.pets);

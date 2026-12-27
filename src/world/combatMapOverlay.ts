@@ -704,12 +704,17 @@ export class CombatMapOverlay {
     return visual;
   }
 
-  async playUnitAnim(unitId: string, kind: 'attack' | 'skill' | 'hit' | 'die'): Promise<void> {
+  async playUnitAnim(unitId: string, kind: 'attack' | 'skill' | 'hit' | 'die', mapped?: AnimAction): Promise<void> {
     if (!this.inCombat) return;
     const visual = this.unitVisuals.get(unitId);
     if (!visual || visual.sprite.destroyed || typeof window === 'undefined') return;
 
-    const action: AnimAction = kind;
+    let action: AnimAction = kind;
+    if (mapped && getClipMeta(visual.charId, visual.animator.dir, mapped)) {
+      await visual.animator.preload([mapped], [visual.animator.dir]);
+      if (!this.inCombat || visual.sprite.destroyed || this.unitVisuals.get(unitId) !== visual) return;
+      action = mapped;
+    }
     const meta =
       getClipMeta(visual.charId, visual.animator.dir, action) ??
       getClipMeta(visual.charId, 'Z', action) ??
