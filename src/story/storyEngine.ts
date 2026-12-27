@@ -865,7 +865,7 @@ export class StoryEngine {
     if (!req) return null;
 
     const evalCtx: StoryEvaluationContext | undefined = ctx
-      ? { ...ctx, lastBattleResult: ctx.lastBattleResult ?? this.lastBattleResult }
+      ? { ...ctx, lastBattleResult: this.lastBattleResult }
       : undefined;
 
     const pickFromNexts = (list: string[] | undefined, fallback: string | null): string | null => {
@@ -886,7 +886,8 @@ export class StoryEngine {
     let nextNodeId: string | null;
     if (outcome === 'win' || outcome === 'victory') {
       if (options?.hidden && (req.winHidden || req.winHiddenNexts?.length)) {
-        nextNodeId = pickFromNexts(req.winHiddenNexts, req.winHidden ?? req.winNodeId);
+        nextNodeId = pickFromNexts(req.winHiddenNexts, req.winHidden ?? null)
+          ?? pickFromNexts(req.winNexts, req.winNodeId);
       } else if (typeof options?.condIndex === 'number' && req.condWins?.[options.condIndex]) {
         nextNodeId = req.condWins[options.condIndex] ?? req.winNodeId;
       } else if (options?.dlcBranch === 1 && req.win1) {
@@ -900,7 +901,8 @@ export class StoryEngine {
       nextNodeId = pickFromNexts(req.escapeNexts, req.escapeNodeId ?? req.loseNodeId);
     } else {
       if (options?.hidden && (req.loseHidden || req.loseHiddenNexts?.length)) {
-        nextNodeId = pickFromNexts(req.loseHiddenNexts, req.loseHidden ?? req.loseNodeId);
+        nextNodeId = pickFromNexts(req.loseHiddenNexts, req.loseHidden ?? null)
+          ?? pickFromNexts(req.loseNexts, req.loseNodeId);
       } else if (typeof options?.condIndex === 'number' && req.condLoses?.[options.condIndex]) {
         nextNodeId = req.condLoses[options.condIndex] ?? req.loseNodeId;
       } else {

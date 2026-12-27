@@ -1275,7 +1275,7 @@ describe('Milestone C1 Regressions: VT20-BLK-01/02/03, GAP-06a, GAP-02', () => {
         l_def: { t: 'pass', nx: null },
         e_def: { t: 'pass', nx: null },
         w1: { t: 'pass', conds: [{ c: 'CheckStringCondition', tag: 'f_w1' }], nx: null },
-        w2: { t: 'pass', conds: [{ c: 'CheckStringCondition', tag: 'f_w2' }], nx: null },
+        w2: { t: 'pass', conds: [{ c: 'CheckStringCondition', tag: 'f_w2' }, { c: 'CommonBattleResultCondition', res: 0 }, { c: 'HaveDlcCondition', dlc: 16 }], nx: null },
         l1: { t: 'pass', conds: [{ c: 'CheckStringCondition', tag: 'f_l1' }], nx: null },
         l2: { t: 'pass', conds: [{ c: 'CheckStringCondition', tag: 'f_l2' }], nx: null },
         e1: { t: 'pass', conds: [{ c: 'CheckStringCondition', tag: 'f_e1' }], nx: null },
@@ -1290,6 +1290,10 @@ describe('Milestone C1 Regressions: VT20-BLK-01/02/03, GAP-06a, GAP-02', () => {
       GAP06a_Test: customGraph,
     });
     const customReq = executeActionNode(customGraph.nodes.f1, 'GAP06a_Test', 'T', baseCtx, {}).fightRequest!;
+    engine.setPendingFight(customReq);
+    expect(engine.resumeAfterFight('win', { hidden: true }, {
+      ...baseCtx, lastBattleResult: 1, flags: new Set(['f_w2']), isDlcMaskEnabled: mask => mask === 16,
+    })?.nextNodeId).toBe('w2');
     expect(customReq.escapeNexts).toEqual(['e1', 'e2']);
     expect(customReq.winHiddenNexts).toEqual(['wh1', 'wh2']);
     expect(customReq.loseHiddenNexts).toEqual(['lh1', 'lh2']);
