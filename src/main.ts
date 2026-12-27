@@ -72,6 +72,7 @@ import { CombatUI } from './ui/combatUI';
 import { DialogueUI } from './ui/dialogueUI';
 import { RelationsUI } from './ui/relationsUI';
 import { WorldMapUI } from './ui/worldMapUI';
+import { loadCompetitions, storyTournament } from './systems/tradingSystem';
 import { setAnimationClips, setCharactersManifest, type AnimationClipsMap, type CharactersManifest } from './world/animator';
 import { FlockManager, MeditationManager, SitManager, WeatherManager, loadFlockConfigs } from './world/atmosphereSystem';
 import { CombatMapOverlay, computeCombatAnchor } from './world/combatMapOverlay';
@@ -150,6 +151,7 @@ let pendingBattleOutcomeCb: ((
   result?: CombatResult,
   meta?: { condIndex?: number; hidden?: boolean },
 ) => void) | null = null;
+let storyCompetitions: Awaited<ReturnType<typeof loadCompetitions>> = [];
 let lastBattleVictoryResult: CombatResult | null = null;
 let lastBattleEnemyNames: string[] = [];
 let handbookAchievements: Achievement[] = [];
@@ -551,7 +553,7 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks & Required<Pick<
     onFightRequest: () => {},
     onFight: (battleName, req) => {
       const bid = req?.battleId || battleName;
-      launchBattle(bid, undefined, (outcome, _res, meta) => {
+      launchStoryBattle(bid, req?.mode, (outcome, _res, meta) => {
         const resumed = storyEngine.resumeAfterFight(outcome, meta, buildStoryEvalContext());
         if (resumed) {
           if (resumed.nextNodeId) {
@@ -924,6 +926,32 @@ function enterMapCombatVisuals(extraNpcIds: Iterable<string> = []): void {
     }
   }
   npcManager.setCombatHiddenNpcs(hiddenIds);
+}
+
+function launchStoryBattle(bid: string, mode: string | undefined, complete: NonNullable<typeof pendingBattleOutcomeCb>): void {
+  const req = storyEngine.pendingFight;
+  const tournament = mode === 'competition' && req && (req.winHidden || req.loseHidden)
+    ? storyTournament(storyCompetitions, bid, name => getCombatCatalogsCache().npcsByKey.has(name))
+    : null;
+  const session = tournament?.session;
+  if (!session || !tournament) return launchBattle(bid, undefined, complete);
+
+  function nextRound(): void {
+    if (!session || !tournament || storyEngine.pendingFight !== req || !session.currentOpponent) return;
+    const opponent = session.currentOpponent;
+    const hidden = session.isHiddenBossRound;
+    launchBattle(bid, {
+      enemyNames: [opponent], storyEnemies: [opponent],
+      titleOverride: hidden ? session.config.hiddenEnemy : bid + ' · ' + session.currentRound + '/' + session.totalRounds,
+    }, (outcome, result, meta) => {
+      if (outcome === 'win' && !tournament.resolveRoundResult(true).finished) {
+        window.setTimeout(nextRound, 0);
+        return;
+      }
+      complete(outcome, result, { ...meta, hidden });
+    });
+  }
+  nextRound();
 }
 
 function launchBattle(
@@ -3161,6 +3189,7 @@ async function bootstrap(): Promise<void> {
       fetch('./data/animator_overrides.json').then(r => r.ok ? r.json() : {}).catch(() => ({})),
     ]);
     await storyEngine.init();
+    storyCompetitions = await loadCompetitions().catch(() => []);
 
     offsets = (await offRes.json()) as OffsetMap;
     mapsIndex = (await idxRes.json()) as MapIndexEntry[];
@@ -4207,7 +4236,7 @@ async function bootstrap(): Promise<void> {
         },
         onFight: (battleName, req) => {
           const bid = req?.battleId || battleName;
-          launchBattle(bid, undefined, (outcome, _res, meta) => {
+          launchStoryBattle(bid, req?.mode, (outcome, _res, meta) => {
             const resumed = storyEngine.resumeAfterFight(outcome, meta, buildStoryEvalContext());
             if (resumed) {
               if (resumed.nextNodeId) {

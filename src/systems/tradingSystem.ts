@@ -223,6 +223,18 @@ export async function loadCompetitions(): Promise<CompetitionConfigEntry[]> {
   return cachedCompetitions;
 }
 
+// Only expand a story fight when the entire configured roster is usable.
+// Partial brackets must not turn missing actors into generic bandits.
+export function storyTournament(configs: CompetitionConfigEntry[], id: string, known: (name: string) => boolean) {
+  const cfg = configs.find(c => c.id === id);
+  if (!cfg?.hiddenEnemy || !cfg.maxRound || cfg.enemies.length < cfg.maxRound) return null;
+  const roster = [...cfg.enemies.slice(0, cfg.maxRound), cfg.hiddenEnemy];
+  if (!roster.every(name => !!name && name !== 'Không' && known(name))) return null;
+  const manager = new CompetitionManager([cfg]);
+  manager.startTournament(id);
+  return manager;
+}
+
 export class CompetitionManager {
   private configs: CompetitionConfigEntry[] = [];
   session: CompetitionSession | null = null;
