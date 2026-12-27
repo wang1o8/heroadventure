@@ -306,7 +306,7 @@ export const KungfuSkillAdapter = {
     const debuffIds = new Set<BuffId>([
       'poison', 'bleed', 'burn', 'freeze', 'internal_injury', 'stun', 'silence', 'blind', 'armor_break', 'spd_down',
     ]);
-    const positiveIds = new Set<BuffId>(['atk_up', 'def_up', 'spd_up', 'crit_up', 'counter', 'reflect_immune', 'reflect', 'anti_crit']);
+    const positiveIds = new Set<BuffId>(['damage_guard', 'damage_share', 'splash', 'atk_up', 'def_up', 'spd_up', 'crit_up', 'counter', 'reflect_immune', 'reflect', 'anti_crit']);
     const castDebuff = castBuffAgg?.appliesBuffs.find((b) => debuffIds.has(b.id));
     const castBuff = castBuffAgg?.appliesBuffs.find((b) => positiveIds.has(b.id));
 
@@ -481,13 +481,13 @@ export const KungfuSkillAdapter = {
         vfx: isShield ? 'shield' : 'gold',
         anim: 'skill',
         teamTarget: true,
-        shieldAmount: (isShield ? 90 + lv * 15 : sp.auraBuff ? 45 + lv * 8 : sp.petBuff ? 35 + lv * 6 : 0) + (castBuffAgg?.shieldAmount ?? 0),
+        shieldAmount: (isShield ? 0 : sp.auraBuff ? 45 + lv * 8 : sp.petBuff ? 35 + lv * 6 : 0) + (castBuffAgg?.shieldAmount ?? 0),
         atbDelta: isAtbBoost ? 220 : (castBuffAgg?.atbDelta || undefined),
         applyBuff: castBuff ?? (
           isAtbBoost
             ? { id: 'spd_up', name: kf.name, turns: dur, value: sp.atbSpeedPct! }
             : isShield
-              ? { id: 'def_up', name: kf.name, turns: dur, value: 0.3 }
+              ? { id: 'damage_guard', name: kf.name, turns: dur, value: sp.shieldHits! }
               : { id: 'atk_up', name: kf.name, turns: dur, value: 0.25 }
         ),
         auraIds: kf.auraIds && kf.auraIds.length > 0 ? [...kf.auraIds] : undefined,
@@ -864,6 +864,11 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
     } else if (kl === 'key_514d_75ab_4f24_5bb3_53cd_5f39' && val > 0) {
       // 免疫伤害反弹 (BuffData 571)
       out.appliesBuffs.push({ id: 'reflect_immune', name: raw.name, turns: Math.max(1, raw.lifeTime || 1), value: 1 });
+    } else if (kl === 'key_4f24_5bb3_6e85_5c04' || kl === 'key_4f24_5bb3_5206_644a' ||
+               kl === 'key_83e9_63d0_91d1_8eab_514d_4f24_6b21_6570') {
+      // BuffData: 伤害溅射, 伤害分摊, 菩提金身免伤次数. Do not also count the 免伤 marker.
+      const id = kl.endsWith('5c04') ? 'splash' : kl.endsWith('644a') ? 'damage_share' : 'damage_guard';
+      if (val > 0) out.appliesBuffs.push({ id, name: raw.name, turns: Math.max(1, raw.lifeTime || 1), value: val });
     } else if (kl === 'reflect') {
       out.reflectPct += Math.abs(val !== 0 ? normalizeBuffPct(val) : 0.1);
     } else if (kl === 'dual_strike') {
@@ -944,7 +949,7 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
 
   // Populate shieldAmount when shield keys/tags appear
   const hasShieldTag = (raw.clearTags ?? []).some((t) => /shield|hộ|giáp|khiên/i.test(t));
-  if (out.shieldAmount === 0 && (hasShieldTag || /hộ thuẫn|khiên|kim thân|hộ giáp/i.test(nameAndDesc))) {
+  if (!out.appliesBuffs.some(b => b.id === 'damage_guard') && out.shieldAmount === 0 && (hasShieldTag || /hộ thuẫn|khiên|kim thân|hộ giáp/i.test(nameAndDesc))) {
     out.shieldAmount = 35 + Math.max(0, raw.rarity ?? 0) * 15;
   }
 
@@ -976,6 +981,7 @@ export function resolvePassiveKungfuBonuses(
   catalog: readonly (KungfuDef | KungfuRawEntry)[],
   learntIds: Iterable<string>,
   equippedInternalId?: string | null,
+  unlocked?: ReadonlySet<string>,
 ): PassiveKungfuBonuses {
   const byId = new Map<string, KungfuDef | KungfuRawEntry>();
   for (const kf of catalog) {
@@ -1008,8 +1014,12 @@ export function resolvePassiveKungfuBonuses(
     }
   }
 
+  if (unlocked?.has('gang11')) uids.push(4273);
+  if (unlocked?.has('rou14')) uids.push(4307);
   const eff = resolveBuffEffectsByUids(uids);
   return {
+    splashPct: eff.appliesBuffs.find(b => b.id === 'splash')?.value,
+    damageSharePct: eff.appliesBuffs.find(b => b.id === 'damage_share')?.value,
     atkFlat: eff.atkFlat,
     defFlat: eff.defFlat,
     critBonus: eff.critPct,

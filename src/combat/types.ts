@@ -13,6 +13,9 @@ export type BuffId =
   | 'spd_down'
   | 'blind'
   | 'crit_up'
+  | 'damage_guard'
+  | 'damage_share'
+  | 'splash'
   | 'counter'
   | 'reflect_immune'
   | 'reflect'
@@ -127,6 +130,8 @@ export interface PassiveKungfuBonuses {
   critMultBonus: number;
   dualStrikeChance: number;
   antiCrit: number;
+  damageSharePct?: number;
+  splashPct?: number;
   counterBonus?: number;
   reflectImmune?: boolean;
   reflectPct: number;
@@ -164,6 +169,8 @@ export interface EnemyDef {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  damageSharePct?: number;
+  splashPct?: number;
   counterBonus?: number;
   reflectImmune?: boolean;
   reflectPct?: number;
@@ -432,6 +439,8 @@ export interface RosterMemberSpec {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  damageSharePct?: number;
+  splashPct?: number;
   counterBonus?: number;
   reflectImmune?: boolean;
   reflectPct?: number;
@@ -512,6 +521,8 @@ export interface CombatUnit {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  damageSharePct?: number;
+  splashPct?: number;
   counterBonus?: number;
   reflectImmune?: boolean;
   reflectPct?: number;
@@ -532,6 +543,8 @@ export interface DamageEvent {
   isDodge?: boolean;
   isBlock?: boolean;
   isBackstab?: boolean;
+  sourceUnitId?: string;
+  isFollowUp?: boolean;
   isCounter?: boolean;
   isStun?: boolean;
   isObstacleHit?: boolean;
