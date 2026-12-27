@@ -941,7 +941,7 @@ function launchStoryBattle(bid: string, mode: string | undefined, complete: NonN
     const opponent = session.currentOpponent;
     const hidden = session.isHiddenBossRound;
     launchBattle(bid, {
-      enemyNames: [opponent], storyEnemies: [opponent],
+      enemyNames: [opponent], storyEnemies: [opponent], battleMusic: session.config.bgm,
       titleOverride: hidden ? session.config.hiddenEnemy : bid + ' · ' + session.currentRound + '/' + session.totalRounds,
     }, (outcome, result, meta) => {
       // Escaping forfeits placement. Resolve both normal and hidden losses,
@@ -968,6 +968,7 @@ function launchBattle(
     ambush?: boolean;
     skipFormation?: boolean;
     enemyNames?: string[];
+    battleMusic?: string;
     storyEnemies?: string[];
     titleOverride?: string;
     pagodaOverride?: {
@@ -1017,6 +1018,7 @@ function launchBattle(
     void combatUI.openBattleField(battleId, undefined, {
       storyTitle: courtBattle ? storyEngine.getStoryTitle(courtBattle.storyId) : undefined,
       titleOverride: options?.titleOverride,
+      battleMusic: options?.battleMusic,
       storyEnemies: enemies,
       duel: courtBattle?.mode === 'duel',
       noRetreat: courtBattle?.noRetreat,
@@ -2850,7 +2852,7 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     worldDiscovery.recordVisit(mapId, regionId);
     syncDiscovery();
     lifeSkills.recordActivity('ls_explore', 15);
-    audio.playBgmForMap(mapId);
+    audio.playBgmForMap(mapId, timeSystem.hour, getFameLevel(heroProfile.fame));
     player.save(mapId, sa, sb);
     notifyReact();
     void runPendingHeadlessChecks(false);
@@ -3316,7 +3318,7 @@ async function bootstrap(): Promise<void> {
 
     storyDirector.setCallbacks({
       onBgm: (path, cmd, autoDefault) => {
-        if (autoDefault && currentMap) audio.playBgmForMap(currentMap.id);
+        if (autoDefault && currentMap) audio.playBgmForMap(currentMap.id, timeSystem.hour, getFameLevel(heroProfile.fame));
         else if (path && cmd !== 0) audio.playBgmTrack(path);
       },
       onSfx: (path) => {

@@ -113,6 +113,7 @@ export class CombatUI {
   private btnAuto: HTMLButtonElement | null = null;
   private btnFlee: HTMLButtonElement | null = null;
   private animFrameTimer = 0;
+  private restoreMusic?: () => void;
 
   private actionTab: CombatActionTab = 'skills';
   private selectedItemId: string | null = null;
@@ -477,6 +478,7 @@ export class CombatUI {
       ambush?: boolean;
       skipFormation?: boolean;
       playerLevel?: number;
+      battleMusic?: string;
       storyTitle?: string;
       titleOverride?: string;
       storyEnemies?: string[];
@@ -594,6 +596,7 @@ export class CombatUI {
 
     const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
     this.engine.setTerrainBlockedCells(anchor.blockedCells);
+    this.restoreMusic = this.audio.beginBattleMusic(options.battleMusic ?? setup.bgm);
     this.engine.startBattleSetup(setup, {
       ambush: options.ambush,
       enterFormation: options.skipFormation ? false : undefined,
@@ -628,6 +631,8 @@ export class CombatUI {
     this.sessionGen++;
     window.clearInterval(this.animFrameTimer);
     this.mapOverlay?.exitCombat();
+    this.restoreMusic?.();
+    this.restoreMusic = undefined;
     this.overlay.hidden = true;
     this.busy = false;
     if (reason === 'flee' || reason === 'manual' || reason === 'defeat') {
@@ -693,6 +698,7 @@ export class CombatUI {
     const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
     this.engine.setTerrainBlockedCells(anchor.blockedCells);
     this.engine.swornAllyIds = this.resourcesProvider?.getSwornIds?.() ?? [];
+    this.restoreMusic = this.audio.beginBattleMusic();
     this.engine.start(enc, this.getHeroStats(), allies, ambush);
 
     // Attach hero auras, passive kungfu bonuses & active pet if provider exists

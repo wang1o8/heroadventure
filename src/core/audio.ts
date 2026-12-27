@@ -2,6 +2,23 @@
  * Full Web Audio Manager: per-map BGM (.mp3) + real UI/combat/crafting/story SFX (.wav)
  * with independent BGM/SFX volume controls and autoplay unlock.
  */
+import bgmSlots from './bgmSlots.json';
+
+const tracks = new Set(bgmSlots.tracks);
+const slots: Record<string, string[][]> = bgmSlots.slots;
+
+// TimeSlot0 and 1 are identical in the supplied BgmConfig. Slot 2 uses
+// alternate ambience. Preserve the web game's night boundary.
+export function mapMusic(mapId: string, hour: number, fame: number): string | undefined {
+  const row = slots['Map_' + mapId];
+  const choices = row?.[hour >= 9 || hour <= 2 ? 2 : 0];
+  if (!choices) return;
+  for (let i = 2; i < choices.length; i += 2) {
+    if (choices[i+1] === '名声6级' && fame >= 6 && tracks.has(choices[i])) return choices[i];
+  }
+  return tracks.has(choices[0]) ? choices[0] : undefined;
+}
+
 export interface BgmMapConfig {
   tracks: string[];
   default: string | null;
@@ -141,15 +158,31 @@ export class AudioManager {
     this.play(map[kind], 0.85);
   }
 
-  playBgmForMap(mapId: string): void {
+  playBgmForMap(mapId: string, hour = 5, fame = 0): void {
     if (!this.bgmConfig) return;
-    const track = this.bgmConfig.maps[mapId] ?? this.bgmConfig.default;
+    const track = mapMusic(mapId, hour, fame) ?? this.bgmConfig.maps[mapId] ?? this.bgmConfig.default;
     if (track) this.playBgmTrack(track);
+  }
+
+  beginBattleMusic(track?: string): () => void {
+    const previous = this.currentBgmTrack;
+    const battle = track && tracks.has(track) ? track : slots.Battle_0[0][0];
+    this.playBgmTrack(battle);
+    return () => {
+      if (this.currentBgmTrack !== battle) return;
+      if (previous) this.playBgmTrack(previous);
+      else {
+        this.bgmAudio?.pause();
+        this.bgmAudio = null;
+        this.currentBgmTrack = null;
+      }
+    };
   }
 
   playBgmTrack(trackId: string): void {
     if (!trackId) return;
     const cleanTrack = trackId.replace(/\\/g, '/').split('/').pop()?.replace(/\.(mp3|wav|ogg)$/i, '') ?? trackId;
+    if (!tracks.has(cleanTrack)) return;
     if (this.currentBgmTrack === cleanTrack && this.bgmAudio) {
       if (!this.muted && this.bgmAudio.paused) {
         void this.bgmAudio.play().catch(() => {});
