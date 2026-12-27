@@ -788,6 +788,8 @@ export class CombatUI {
       critMultBonus?: number;
       dualStrikeChance?: number;
       antiCrit?: number;
+      counterBonus?: number;
+      reflectImmune?: boolean;
       reflectPct?: number;
       mpCostPct?: number;
     },
@@ -803,6 +805,8 @@ export class CombatUI {
     target.critMultBonus = addFinite(target.critMultBonus, bonuses.critMultBonus);
     target.dualStrikeChance = addFinite(target.dualStrikeChance, bonuses.dualStrikeChance);
     target.antiCrit = addFinite(target.antiCrit, bonuses.antiCrit);
+    target.counterBonus = addFinite(target.counterBonus, bonuses.counterBonus);
+    if (bonuses.reflectImmune) target.reflectImmune = true;
     target.reflectPct = addFinite(target.reflectPct, bonuses.reflectPct);
     target.mpCostPct = addFinite(target.mpCostPct, bonuses.mpCostPct);
   }

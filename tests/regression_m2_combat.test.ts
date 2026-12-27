@@ -1278,6 +1278,9 @@ describe('M2 Combat & Martial Arts Regression Suite (VT-03 & VT-04)', () => {
     expect(effCrit.critMultBonus).toBeCloseTo(0.5, 4);
     expect(effCrit.antiCrit).toBe(-1);
 
+    expect(resolveBuffEffectsByUid(571).appliesBuffs).toContainEqual(expect.objectContaining({ id: 'reflect_immune' }));
+    expect(resolveBuffEffectsByUid(792).appliesBuffs).toContainEqual(expect.objectContaining({ id: 'counter', value: 0.15 }));
+    expect(resolveBuffEffectsByUid(3581).counterBonus).toBe(0);
     const effReflect = resolveBuffEffectsByUid(703); // reflect: 0.1
     expect(effReflect.reflectPct).toBeCloseTo(0.1, 4);
     expect(effReflect.appliesBuffs.some((b) => b.id === 'reflect')).toBe(true);

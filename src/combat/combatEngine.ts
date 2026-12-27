@@ -54,6 +54,8 @@ type PassiveUnitSource = {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  counterBonus?: number;
+  reflectImmune?: boolean;
   reflectPct?: number;
   atkFlat?: number;
   defFlat?: number;
@@ -75,6 +77,8 @@ function extractUnitPassives(src?: PassiveUnitSource): Partial<CombatUnit> {
   if (typeof src.antiCrit === 'number' && Number.isFinite(src.antiCrit)) {
     out.antiCrit = src.antiCrit;
   }
+  if (src.reflectImmune) out.reflectImmune = true;
+  if (Number.isFinite(src.counterBonus)) out.counterBonus = src.counterBonus;
   if (typeof src.reflectPct === 'number' && Number.isFinite(src.reflectPct)) {
     out.reflectPct = Math.max(0, src.reflectPct);
   }
@@ -1388,7 +1392,8 @@ export class CombatEngine {
         !evt.isBackstab &&
         !target.buffs.some((b) => b.id === 'stun') &&
         manhattan(actor.gx, actor.gy, target.gx, target.gy) === 1 &&
-        this.nextRandom() < target.counterChance
+        this.nextRandom() < target.counterChance + (target.counterBonus ?? 0)
+          + (target.buffs.find(b => b.id === 'counter')?.value ?? 0)
       ) {
         target.facing = dirFromDelta(actor.gx - target.gx, actor.gy - target.gy, target.facing);
         const counterEvt = this.resolveCounter(target, actor);
@@ -1900,7 +1905,8 @@ export class CombatEngine {
       0,
       finiteNum(target.reflectPct, 0) + (target.buffs.find((b) => b.id === 'reflect')?.value ?? 0),
     );
-    if (reflectPct > 0 && dmg > 0 && actor.alive) {
+    if (reflectPct > 0 && dmg > 0 && actor.alive &&
+        !actor.reflectImmune && !actor.buffs.some(b => b.id === 'reflect_immune')) {
       const reflectDmg = Math.max(1, Math.round(dmg * Math.min(0.8, reflectPct)));
       let remRef = reflectDmg;
       if (actor.shield > 0) {

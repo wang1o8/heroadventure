@@ -306,7 +306,7 @@ export const KungfuSkillAdapter = {
     const debuffIds = new Set<BuffId>([
       'poison', 'bleed', 'burn', 'freeze', 'internal_injury', 'stun', 'silence', 'blind', 'armor_break', 'spd_down',
     ]);
-    const positiveIds = new Set<BuffId>(['atk_up', 'def_up', 'spd_up', 'crit_up', 'reflect', 'anti_crit']);
+    const positiveIds = new Set<BuffId>(['atk_up', 'def_up', 'spd_up', 'crit_up', 'counter', 'reflect_immune', 'reflect', 'anti_crit']);
     const castDebuff = castBuffAgg?.appliesBuffs.find((b) => debuffIds.has(b.id));
     const castBuff = castBuffAgg?.appliesBuffs.find((b) => positiveIds.has(b.id));
 
@@ -861,6 +861,9 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
       out.critMultBonus += val !== 0 ? normalizeBuffPct(val) : fb;
     } else if (kl === 'anti_crit') {
       out.antiCrit += val !== 0 ? val : (raw.positive === false ? -1 : 1);
+    } else if (kl === 'key_514d_75ab_4f24_5bb3_53cd_5f39' && val > 0) {
+      // 免疫伤害反弹 (BuffData 571)
+      out.appliesBuffs.push({ id: 'reflect_immune', name: raw.name, turns: Math.max(1, raw.lifeTime || 1), value: 1 });
     } else if (kl === 'reflect') {
       out.reflectPct += Math.abs(val !== 0 ? normalizeBuffPct(val) : 0.1);
     } else if (kl === 'dual_strike') {
@@ -869,7 +872,7 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
     } else if (kl === 'parry') {
       out.blockBonus += resolveSignedContPct(val, 0.12);
     } else if (kl === 'counter') {
-      out.counterBonus += resolveSignedContPct(val, 0.15);
+      if (val !== 0) out.counterBonus += normalizeBuffPct(val);
     } else if (kl === 'eva' || kl === 'dodge%' || kl === 'dodge' || kl === 'khinh công%' || kl === 'khinh công' || k === 'dodgePct') {
       const delta = resolveSignedContPct(val, 0.1);
       out.dodgePct += delta;
@@ -956,6 +959,9 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
   } else if (out.spdPct < 0) {
     out.appliesBuffs.push({ id: 'spd_down', name: raw.name || 'Giảm Tốc', turns: Math.max(2, raw.lifeTime || 2), value: Math.abs(out.spdPct) });
   }
+  if (out.counterBonus !== 0) {
+    out.appliesBuffs.push({ id: 'counter', name: raw.name, turns: Math.max(1, raw.lifeTime || 1), value: out.counterBonus });
+  }
   if (out.reflectPct > 0) {
     out.appliesBuffs.push({ id: 'reflect', name: raw.name || 'Phản Chấn', turns: Math.max(1, raw.lifeTime || 2), value: out.reflectPct });
   }
@@ -1010,6 +1016,8 @@ export function resolvePassiveKungfuBonuses(
     critMultBonus: eff.critMultBonus,
     dualStrikeChance: eff.dualStrikeChance,
     antiCrit: eff.antiCrit,
+    counterBonus: eff.counterBonus,
+    reflectImmune: eff.appliesBuffs.some(b => b.id === 'reflect_immune'),
     reflectPct: eff.reflectPct,
     mpCostPct: eff.mpCostPct,
   };

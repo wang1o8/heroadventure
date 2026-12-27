@@ -13,6 +13,8 @@ export type BuffId =
   | 'spd_down'
   | 'blind'
   | 'crit_up'
+  | 'counter'
+  | 'reflect_immune'
   | 'reflect'
   | 'anti_crit';
 
@@ -125,6 +127,8 @@ export interface PassiveKungfuBonuses {
   critMultBonus: number;
   dualStrikeChance: number;
   antiCrit: number;
+  counterBonus?: number;
+  reflectImmune?: boolean;
   reflectPct: number;
   mpCostPct: number;
 }
@@ -160,6 +164,8 @@ export interface EnemyDef {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  counterBonus?: number;
+  reflectImmune?: boolean;
   reflectPct?: number;
   atkFlat?: number;
   defFlat?: number;
@@ -426,6 +432,8 @@ export interface RosterMemberSpec {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  counterBonus?: number;
+  reflectImmune?: boolean;
   reflectPct?: number;
   atkFlat?: number;
   defFlat?: number;
@@ -504,6 +512,8 @@ export interface CombatUnit {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  counterBonus?: number;
+  reflectImmune?: boolean;
   reflectPct?: number;
   atkFlat?: number;
   defFlat?: number;
