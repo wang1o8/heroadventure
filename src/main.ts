@@ -944,7 +944,15 @@ function launchStoryBattle(bid: string, mode: string | undefined, complete: NonN
       enemyNames: [opponent], storyEnemies: [opponent],
       titleOverride: hidden ? session.config.hiddenEnemy : bid + ' · ' + session.currentRound + '/' + session.totalRounds,
     }, (outcome, result, meta) => {
-      if (outcome === 'win' && !tournament.resolveRoundResult(true).finished) {
+      // Escaping forfeits placement. Resolve both normal and hidden losses,
+      // and pay the configuration awards only at the terminal round.
+      const placement = outcome === 'escape' ? null : tournament.resolveRoundResult(outcome === 'win', {
+        grantItem: (id, qty) => player.addItem(id, qty),
+        grantSilver: amount => player.addSilver(amount),
+        grantRep: amount => { heroProfile.fame += amount; },
+        onNews: message => addDynamicNews(message),
+      });
+      if (placement && !placement.finished) {
         window.setTimeout(nextRound, 0);
         return;
       }
@@ -3553,6 +3561,7 @@ async function bootstrap(): Promise<void> {
           kungfu.catalog,
           Object.keys(kungfu.levels),
           kungfu.equippedInternal,
+          kungfu.unlockedAcupoints,
         ),
     });
 
@@ -4468,7 +4477,7 @@ async function bootstrap(): Promise<void> {
       onCompetitionBattle: (payload) => {
         launchBattle(
           `comp_${payload.competitionId}_r${payload.round}`,
-          { enemyNames: [payload.opponentName] },
+          { enemyNames: [payload.opponentName], storyEnemies: [payload.opponentName] },
           (outcome) => {
             payload.onBattleComplete(outcome === 'win');
             openReactPanel('competition', { competitionId: payload.competitionId });

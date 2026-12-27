@@ -223,14 +223,24 @@ export async function loadCompetitions(): Promise<CompetitionConfigEntry[]> {
   return cachedCompetitions;
 }
 
+// CompetitionConfig.Enemies -> CharacterPoolData.UName -> Uid (Odin).
+// Localized keys collide, notably five different animals translated as "Không".
+const storyRosterUids: Record<number, number[]> = {
+  105: [15001, 15002, 15003, 15006, 15007],
+  107: [20106, 20206, 20214, 20210, 20248],
+  113: [10040, 10044, 10046, 80011, 80012],
+};
+
 // Only expand a story fight when the entire configured roster is usable.
 // Partial brackets must not turn missing actors into generic bandits.
 export function storyTournament(configs: CompetitionConfigEntry[], id: string, known: (name: string) => boolean) {
   const cfg = configs.find(c => c.id === id);
   if (!cfg?.hiddenEnemy || !cfg.maxRound || cfg.enemies.length < cfg.maxRound) return null;
-  const roster = [...cfg.enemies.slice(0, cfg.maxRound), cfg.hiddenEnemy];
+  const enemies = storyRosterUids[cfg.uid]?.map(String) ?? cfg.enemies;
+  if (enemies.length < cfg.maxRound) return null;
+  const roster = [...enemies.slice(0, cfg.maxRound), cfg.hiddenEnemy];
   if (!roster.every(name => !!name && name !== 'Không' && known(name))) return null;
-  const manager = new CompetitionManager([cfg]);
+  const manager = new CompetitionManager([{ ...cfg, enemies }]);
   manager.startTournament(id);
   return manager;
 }
