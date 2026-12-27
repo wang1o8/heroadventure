@@ -1,4 +1,6 @@
+import { approachDistances, chooseAttack, tacticFor, Tactic } from './tacticalAI';
 import {
+  getCombatCatalogsCache,
   getEligibleSwornCombos,
   parseItemCombatAction,
 } from './combatCatalogAdapter';
@@ -54,6 +56,8 @@ type PassiveUnitSource = {
   critBonus?: number;
   critMultBonus?: number;
   antiCrit?: number;
+  damageSharePct?: number;
+  splashPct?: number;
   counterBonus?: number;
   reflectImmune?: boolean;
   reflectPct?: number;
@@ -77,6 +81,8 @@ function extractUnitPassives(src?: PassiveUnitSource): Partial<CombatUnit> {
   if (typeof src.antiCrit === 'number' && Number.isFinite(src.antiCrit)) {
     out.antiCrit = src.antiCrit;
   }
+  if (Number.isFinite(src.damageSharePct)) out.damageSharePct = src.damageSharePct;
+  if (Number.isFinite(src.splashPct)) out.splashPct = src.splashPct;
   if (src.reflectImmune) out.reflectImmune = true;
   if (Number.isFinite(src.counterBonus)) out.counterBonus = src.counterBonus;
   if (typeof src.reflectPct === 'number' && Number.isFinite(src.reflectPct)) {
@@ -982,7 +988,9 @@ export class CombatEngine {
       for (let i = 0; i < len; i++) {
         const tx = cx + sx * i;
         const ty = cy + sy * i;
-        if (inBounds(tx, ty)) out.push([tx, ty]);
+        if (!inBounds(tx, ty)) break;
+        out.push([tx, ty]);
+        if (this.getObstacleAt(tx, ty)?.blocksLine) break;
       }
       return out;
     }
@@ -1360,9 +1368,12 @@ export class CombatEngine {
       spArtsRate: skill.spArtsRate,
     };
 
+    let landed = false;
     for (const target of hitUnits) {
+      if (!actor.alive) break;
       const evt = this.resolveHit(actor, target, power, critBonus, skill.name, skill.vfx, damageType, events, skillMeta);
       events.push(evt);
+      if (!evt.isDodge && evt.amount > 0) landed = true;
       if (target.alive && !evt.isDodge && skill.applyDebuff) {
         this.applyBuff(target, skill.applyDebuff);
         this.pushLog(`  ↳ ${target.name} trúng 【${skill.applyDebuff.name}】 (${skill.applyDebuff.turns} lượt).`);
@@ -1387,6 +1398,7 @@ export class CombatEngine {
         if (!followEvt.isDodge) {
           followEvt.text = `⚡ Liên kích -${followEvt.amount}${followEvt.isCrit ? '!' : ''}`;
         }
+        followEvt.isFollowUp = true;
         events.push(followEvt);
       }
 
@@ -1396,7 +1408,7 @@ export class CombatEngine {
         !evt.isDodge &&
         !evt.isBackstab &&
         !target.buffs.some((b) => b.id === 'stun') &&
-        manhattan(actor.gx, actor.gy, target.gx, target.gy) === 1 &&
+        manhattan(actor.gx, actor.gy, target.gx, target.gy) <= Math.max(1, target.attackRange) &&
         this.nextRandom() < target.counterChance + (target.counterBonus ?? 0)
           + (target.buffs.find(b => b.id === 'counter')?.value ?? 0)
       ) {
@@ -1406,6 +1418,16 @@ export class CombatEngine {
       }
     }
 
+    const splash = Math.max(actor.splashPct ?? 0, actor.buffs.find(b => b.id === 'splash')?.value ?? 0);
+    if (actor.alive && landed && splash > 0) {
+      const amount = Math.round(this.getEffectiveUnitStats(actor).atk * splash);
+      for (const u of this.units) {
+        if (amount > 0 && u.alive && u.team !== actor.team && !hitUnits.includes(u) &&
+            hitCells.some(([x, y]) => manhattan(x, y, u.gx, u.gy) === 1)) {
+          events.push(this.secondaryDamage(u, amount, 'Lan'));
+        }
+      }
+    }
     this.checkOutcome();
     return { events, hitCells };
   }
@@ -1849,6 +1871,8 @@ export class CombatEngine {
       };
     }
 
+    const guard = this.consumeGuard(target);
+    if (guard) return guard;
     const blindPenalty = actor.buffs.some((b) => b.id === 'blind') ? 0.15 : 0;
     const armorBreak = target.buffs.find((b) => b.id === 'armor_break')?.value ?? 0;
 
@@ -1890,6 +1914,23 @@ export class CombatEngine {
       remaining -= absorbed;
     }
 
+    const share = Math.max(target.damageSharePct ?? 0, target.buffs.find(b => b.id === 'damage_share')?.value ?? 0);
+    if (share > 0 && remaining > 0) {
+      const nearby = this.units.filter(u => u.alive && u.team !== target.team &&
+        manhattan(target.gx, target.gy, u.gx, u.gy) === 1);
+      if (nearby.length) {
+        const transferred = Math.min(remaining, Math.round(remaining * share));
+        remaining -= transferred;
+        dmg -= transferred;
+        nearby.forEach((u, i) => {
+          const part = Math.floor(transferred / nearby.length) + Number(i < transferred % nearby.length);
+          if (part > 0) {
+            const event = this.secondaryDamage(u, part, 'Phân thán');
+            extraEvents?.push(event);
+          }
+        });
+      }
+    }
     target.hp = Math.max(0, target.hp - remaining);
     if (target.hp === 0) target.alive = false;
 
@@ -1947,7 +1988,29 @@ export class CombatEngine {
     };
   }
 
+  private consumeGuard(unit: CombatUnit): DamageEvent | undefined {
+    const guard = unit.buffs.find(b => b.id === 'damage_guard' && b.value >= 1);
+    if (!guard) return;
+    if (--guard.value < 1) unit.buffs = unit.buffs.filter(b => b !== guard);
+    return { unitId: unit.id, gx: unit.gx, gy: unit.gy, amount: 0, isCrit: false,
+      isHeal: false, isShield: true, text: guard.name, vfxRole: 'shield' };
+  }
+
+  // Secondary damage cannot recursively trigger transfers, counters or reflection.
+  private secondaryDamage(unit: CombatUnit, amount: number, label: string): DamageEvent {
+    const guard = this.consumeGuard(unit);
+    if (guard) return guard;
+    const absorbed = Math.min(unit.shield, amount);
+    unit.shield -= absorbed;
+    unit.hp = Math.max(0, unit.hp - (amount - absorbed));
+    unit.alive = unit.hp > 0;
+    return { unitId: unit.id, gx: unit.gx, gy: unit.gy, amount, isCrit: false,
+      isHeal: false, vfxRole: 'slash', text: label + ' -' + amount };
+  }
+
   private resolveCounter(defender: CombatUnit, attacker: CombatUnit): DamageEvent {
+    const guard = this.consumeGuard(attacker);
+    if (guard) return { ...guard, isCounter: true, sourceUnitId: defender.id };
     const effDef = this.getEffectiveUnitStats(defender);
     const effAtk = this.getEffectiveUnitStats(attacker);
     const dmg = Math.max(6, Math.round((effDef.atk * 0.65 - effAtk.def * 0.45) * (0.92 + this.nextRandom() * 0.16)));
@@ -1967,6 +2030,7 @@ export class CombatEngine {
       amount: dmg,
       isCrit: false,
       isHeal: false,
+      sourceUnitId: defender.id,
       isCounter: true,
       vfxRole: 'slash',
       text: `⚡ Phản kích -${dmg}`,
@@ -1975,7 +2039,7 @@ export class CombatEngine {
 
   applyBuff(unit: CombatUnit, def: BuffDef): void {
     const turns = Math.max(1, Math.round(finiteNum(def.turns, 1)));
-    const value = def.id === 'anti_crit' ? finiteNum(def.value, 0) : Math.max(0, finiteNum(def.value, 0));
+    const value = def.id === 'anti_crit' || def.id === 'counter' ? finiteNum(def.value, 0) : Math.max(0, finiteNum(def.value, 0));
     const rem = unit.id === this.activeUnitId ? turns + 1 : turns;
     const existing = unit.buffs.find((b) => b.id === def.id);
     if (existing) {
@@ -2093,56 +2157,46 @@ export class CombatEngine {
     if (this.hasActed || !enemy.alive || this.phase !== 'battle') {
       return { moved: false, events: [], hitCells: [], vfxRole: 'slash' };
     }
-    const targets = this.units.filter((u) => u.team === 'player' && u.alive);
-    if (targets.length === 0) return { moved: false, events: [], hitCells: [], vfxRole: 'slash' };
+    const targets = this.units.filter(u => u.team !== enemy.team && u.alive);
+    const allies = this.units.filter(u => u.team === enemy.team && u !== enemy && u.alive);
+    const npc = getCombatCatalogsCache().npcsByKey.get(enemy.rawName ?? enemy.name);
+    const tactic = tacticFor(enemy, npc?.uid);
+    if (!targets.length || tactic === Tactic.Player) return { moved: false, events: [], hitCells: [], vfxRole: 'slash' };
     targets.sort((a, b) => manhattan(enemy.gx, enemy.gy, a.gx, a.gy) - manhattan(enemy.gx, enemy.gy, b.gx, b.gy));
-    const target = targets[0];
-
     const silenced = enemy.buffs.some((b) => b.id === 'silence');
     const usableSkills = (enemy.skills ?? []).filter(
       (s) =>
-        enemy.mp >= s.mpCost &&
+        enemy.mp >= Math.round(s.mpCost * Math.max(0.1, 1 + (enemy.mpCostPct ?? 0))) &&
         (enemy.cooldowns[s.id] ?? 0) <= 0 &&
         (!silenced || (s.mpCost === 0 && s.cooldown === 0 && !s.sourceKungfuId)),
     );
-    const healSkill = usableSkills.find((s) => s.type === 'heal' && enemy.hp < enemy.maxHp * 0.45);
+    const healSkill = usableSkills.find((s) => s.type === 'heal' &&
+      (enemy.hp < enemy.maxHp * 0.45 || ((s.teamTarget || s.aoe > 0) && allies.some(a => a.hp < a.maxHp * 0.45))));
     if (healSkill) {
       const res = this.useSkill(enemy, healSkill, enemy.gx, enemy.gy);
       return { moved: false, events: res.events, hitCells: res.hitCells, vfxRole: healSkill.vfx, skill: healSkill };
     }
 
-    const attackSkills = usableSkills
-      .filter((s) => s.type === 'attack')
-      .sort((a, b) => b.power - a.power);
-    // Prefer an attack that can actually connect this turn, even when a
-    // stronger short-range move is ready but blocked by terrain.
-    const candidates = this.getReachableCells(enemy);
-    const positions = [[enemy.gx, enemy.gy], ...candidates];
-    let chosenSkill = attackSkills.find(s => positions.some(([x,y]) =>
-      manhattan(x, y, target.gx, target.gy) <= Math.max(1, s.range))) ?? attackSkills[0];
-    const desiredRange = chosenSkill ? Math.max(1, chosenSkill.range) : Math.max(1, enemy.attackRange);
-
-    let moved = false;
-    const dist = manhattan(enemy.gx, enemy.gy, target.gx, target.gy);
-    if (dist > desiredRange && !this.hasMoved) {
-      let best: [number, number] | null = null;
-      let bestScore = -Infinity;
-      for (const [cx, cy] of candidates) {
-        const d = manhattan(cx, cy, target.gx, target.gy);
-        const flankBonus = d <= desiredRange && isBehindFacing(cx, cy, target) ? 3.5 : 0;
-        const score = -d + flankBonus;
-        if (score > bestScore) {
-          bestScore = score;
-          best = [cx, cy];
-        }
-      }
-      if (best) {
-        moved = this.moveUnit(enemy, best[0], best[1]);
-      }
+    const positions: Array<[number, number]> = [[enemy.gx, enemy.gy], ...this.getReachableCells(enemy)];
+    const attack = chooseAttack(enemy, tactic, targets, allies, positions,
+      usableSkills.filter(s => s.type === 'attack'), isBehindFacing,
+      ([gx,gy], t, skill) => this.getAffectedCells({ ...enemy, gx, gy }, t.gx, t.gy, skill));
+    let destination = attack?.from;
+    if (tactic === Tactic.Coward) {
+      const safety = ([x,y]: [number, number]) => Math.min(...targets.map(t => manhattan(x,y,t.gx,t.gy)));
+      const safest = positions.reduce((a,b) => safety(b) > safety(a) ? b : a);
+      if (!destination || safety(safest) > safety(destination)) destination = safest;
     }
-
+    if (!destination) {
+      const fields = targets.map(t => approachDistances(t, (x,y) =>
+        this.isTerrainBlocked(x,y) || !!this.getObstacleAt(x,y)?.blocksMove));
+      const cost = (cell: [number, number]) => Math.min(...fields.map(f => f(cell)));
+      destination = positions.reduce((a,b) => cost(b) < cost(a) ? b : a);
+    }
+    const moved = destination !== positions[0] && this.moveUnit(enemy, ...destination);
+    if (!attack || destination !== attack.from) return { moved, events: [], hitCells: [], vfxRole: 'slash' };
+    const { target, skill: chosenSkill } = attack;
     const newDist = manhattan(enemy.gx, enemy.gy, target.gx, target.gy);
-    chosenSkill = attackSkills.find(s => newDist <= Math.max(1, s.range)) ?? chosenSkill;
     if (chosenSkill && newDist <= Math.max(1, chosenSkill.range)) {
       const res = this.useSkill(enemy, chosenSkill, target.gx, target.gy);
       return { moved, events: res.events, hitCells: res.hitCells, vfxRole: chosenSkill.vfx, skill: chosenSkill };

@@ -255,6 +255,7 @@ export class CombatMapOverlay {
   private inCombat = false;
   private unitVisuals = new Map<string, UnitVisual>();
   private obstacleVisuals = new Map<string, ObstacleVisual>();
+  private animationWaiters = new Map<number, () => void>();
   private activeTimers = new Set<number>();
   private activeRafs = new Set<number>();
   private idleRaf = 0;
@@ -732,6 +733,7 @@ export class CombatMapOverlay {
       const interval = window.setInterval(() => {
         if (!this.inCombat || visual.sprite.destroyed) {
           window.clearInterval(interval);
+          this.animationWaiters.delete(interval);
           this.activeTimers.delete(interval);
           visual.playingAnim = false;
           resolve();
@@ -742,6 +744,7 @@ export class CombatMapOverlay {
         elapsed += stepMs;
         if (elapsed >= durationMs) {
           window.clearInterval(interval);
+          this.animationWaiters.delete(interval);
           this.activeTimers.delete(interval);
           visual.playingAnim = false;
           if (kind !== 'die') {
@@ -752,6 +755,7 @@ export class CombatMapOverlay {
           resolve();
         }
       }, stepMs);
+      this.animationWaiters.set(interval, resolve);
       this.activeTimers.add(interval);
     });
   }
@@ -994,6 +998,8 @@ export class CombatMapOverlay {
       }
     }
     this.activeTimers.clear();
+    for (const finish of this.animationWaiters.values()) finish();
+    this.animationWaiters.clear();
 
     for (const c of this.tileContainer.removeChildren()) c.destroy();
     this.tileContainer.removeFromParent();

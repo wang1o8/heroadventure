@@ -788,6 +788,8 @@ export class CombatUI {
       critMultBonus?: number;
       dualStrikeChance?: number;
       antiCrit?: number;
+      damageSharePct?: number;
+      splashPct?: number;
       counterBonus?: number;
       reflectImmune?: boolean;
       reflectPct?: number;
@@ -805,6 +807,8 @@ export class CombatUI {
     target.critMultBonus = addFinite(target.critMultBonus, bonuses.critMultBonus);
     target.dualStrikeChance = addFinite(target.dualStrikeChance, bonuses.dualStrikeChance);
     target.antiCrit = addFinite(target.antiCrit, bonuses.antiCrit);
+    target.damageSharePct = addFinite(target.damageSharePct, bonuses.damageSharePct);
+    target.splashPct = addFinite(target.splashPct, bonuses.splashPct);
     target.counterBonus = addFinite(target.counterBonus, bonuses.counterBonus);
     if (bonuses.reflectImmune) target.reflectImmune = true;
     target.reflectPct = addFinite(target.reflectPct, bonuses.reflectPct);
@@ -1185,6 +1189,38 @@ export class CombatUI {
     }
   }
 
+  private async presentImpacts(actor: CombatUnit, skill: SkillDef | undefined, role: VfxRole,
+    cells: Array<[number, number]>, events: DamageEvent[]): Promise<void> {
+    const gen = this.sessionGen;
+    const active = () => gen === this.sessionGen && this.isOpen;
+    const impact = async (source: CombatUnit, hits: DamageEvent[], tiles: Array<[number, number]>, fx: VfxRole) => {
+      if (this.mapOverlay) void this.mapOverlay.playAttackEffect(source.id, tiles, fx, hits);
+      else {
+        for (const [x, y] of tiles.slice(0, 6)) this.spawnVfx(x, y, fx);
+        this.showFloatingEvents(hits);
+      }
+      const struck = new Set(hits.filter(e => !e.isHeal && !e.isShield && !e.isDodge &&
+        !e.isObstacleHit && e.amount > 0).map(e => e.unitId));
+      if (struck.size) this.shakeArena();
+      const reactions = this.engine.units.filter(u => struck.has(u.id) && u.alive);
+      // The DOM renderer shares one frame timer. Pixi has one animator per unit.
+      await Promise.all((this.mapOverlay ? reactions : reactions.slice(0, 1)).map(u => this.playUnitAnim(u, 'hit')));
+    };
+    await impact(actor, events.filter(e => !e.isFollowUp && !e.isCounter), cells, role);
+    for (const ev of events) {
+      if (!active()) return;
+      if (!ev.isFollowUp && !ev.isCounter) continue;
+      const source = ev.isCounter ? this.engine.units.find(u => u.id === ev.sourceUnitId) : actor;
+      if (source) {
+        this.audio.play(ev.isCounter ? 'skill101.wav' : skill?.sfx || 'skill101.wav', 0.5);
+        await this.playUnitAnim(source, ev.isCounter ? 'attack' : skill?.anim ?? 'attack',
+          ev.isCounter ? undefined : skill?.sourceKungfuId);
+      }
+      if (!active()) return;
+      await impact(source ?? actor, [ev], [[ev.gx, ev.gy]], ev.vfxRole ?? role);
+    }
+  }
+
   private async performSkill(actor: CombatUnit, skill: SkillDef, tx: number, ty: number): Promise<void> {
     const gen = this.sessionGen;
     this.busy = true;
@@ -1198,28 +1234,7 @@ export class CombatUI {
       this.render();
 
       const cellsToFx = hitCells.length > 0 ? hitCells : [[tx, ty] as [number, number]];
-      if (this.mapOverlay) {
-        void this.mapOverlay.playAttackEffect(actor.id, cellsToFx, skill.vfx, events);
-        for (const ev of events) {
-          if (ev.isCounter && ev.vfxRole) {
-            void this.mapOverlay.playAttackEffect(actor.id, [[ev.gx, ev.gy]], ev.vfxRole, []);
-          }
-        }
-      } else {
-        for (const [fxX, fxY] of cellsToFx.slice(0, 6)) {
-          this.spawnVfx(fxX, fxY, skill.vfx);
-        }
-        for (const ev of events) {
-          if (ev.isCounter && ev.vfxRole) {
-            this.spawnVfx(ev.gx, ev.gy, ev.vfxRole);
-          }
-        }
-        this.showFloatingEvents(events);
-      }
-      if (events.some((e) => !e.isHeal && !e.isShield && !e.isDodge && e.amount > 0)) {
-        this.shakeArena();
-      }
-
+      await this.presentImpacts(actor, skill, skill.vfx, cellsToFx, events);
       await this.delay(520);
     } finally {
       if (gen === this.sessionGen) {
@@ -1389,23 +1404,8 @@ export class CombatUI {
             await this.playUnitAnim(enemy, skill?.anim ?? 'attack', skill?.sourceKungfuId);
             if (gen !== this.sessionGen || !this.isOpen) break;
             this.render();
-            if (this.mapOverlay) {
-              void this.mapOverlay.playAttackEffect(enemy.id, hitCells.slice(0, 4), vfxRole, events);
-              for (const ev of events) {
-                if (ev.isCounter && ev.vfxRole) {
-                  void this.mapOverlay.playAttackEffect(enemy.id, [[ev.gx, ev.gy]], ev.vfxRole, []);
-                }
-              }
-            } else {
-              for (const [fxX, fxY] of hitCells.slice(0, 4)) {
-                this.spawnVfx(fxX, fxY, vfxRole);
-              }
-              for (const ev of events) {
-                if (ev.isCounter && ev.vfxRole) this.spawnVfx(ev.gx, ev.gy, ev.vfxRole);
-              }
-              this.showFloatingEvents(events);
-            }
-            if (events.some((e) => !e.isDodge && e.amount > 0)) this.shakeArena();
+            await this.presentImpacts(enemy, skill, vfxRole, hitCells.slice(0, 4), events);
+            if (gen !== this.sessionGen || !this.isOpen) break;
           } else {
             this.render();
             if (events.length > 0) this.showFloatingEvents(events);
