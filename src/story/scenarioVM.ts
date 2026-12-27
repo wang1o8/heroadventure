@@ -48,6 +48,14 @@ export class ScenarioVM {
     if (flag) this.flags.add(flag);
   }
 
+  // Fame-35_56 introduces Công Tôn Hối and restores the real name.
+  // No calendar slot exists for this actor. Other name changes can be disguises.
+  recordNameReveal(uid: number, mode: number): boolean {
+    if (uid !== 10140 || mode !== 0) return false;
+    this.setFlag(`met_${uid}`);
+    return true;
+  }
+
   hasFlag(flag: string): boolean {
     return Boolean(flag) && this.flags.has(flag);
   }

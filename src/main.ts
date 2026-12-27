@@ -334,7 +334,7 @@ function buildStoryEvalContext(): StoryEvaluationContext {
     },
     getNpcMet: (npcUid) => {
       const n = findNpcByUid(npcUid);
-      return n ? relations.hasMet(n.id) : false;
+      return scenario.hasFlag(`met_${npcUid}`) || Boolean(n && relations.hasMet(n.id));
     },
     getNpcAtFief: (npcUid) => {
       const n = findNpcByUid(npcUid);
@@ -3373,7 +3373,11 @@ async function bootstrap(): Promise<void> {
       onHeadName: () => {
         notifyReact();
       },
-      onRevertName: (uid) => {
+      onRevertName: (uid, mode) => {
+        if (scenario.recordNameReveal(uid, mode)) {
+          const npc = findNpcByUid(uid);
+          if (npc) relations.markMet(npc.id);
+        }
         delete worldMutations.renamedNpcs[String(uid)];
         syncResidents(true);
       },
