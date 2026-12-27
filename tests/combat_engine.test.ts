@@ -65,7 +65,7 @@ describe('combatCatalogAdapter & Real M1 Combat Datasets', () => {
       expect(typeof sk.id).toBe('string');
       expect(sk.id.length).toBeGreaterThan(0);
       expect(sk.name.length).toBeGreaterThan(0);
-      expect(['attack', 'buff', 'heal']).toContain(sk.type);
+      expect(['attack', 'buff', 'heal', 'summon']).toContain(sk.type);
       expect(Number.isFinite(sk.mpCost)).toBe(true);
       expect(Number.isFinite(sk.cooldown)).toBe(true);
       expect(Number.isFinite(sk.range)).toBe(true);

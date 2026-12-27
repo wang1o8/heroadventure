@@ -33,7 +33,7 @@ export function SleepModal({
   const moodGain = Math.min(maxMood - mood, hours * 6);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Sleep" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card r-compact-modal" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>

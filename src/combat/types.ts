@@ -3,6 +3,7 @@ export type BuffId =
   | 'bleed'
   | 'poison'
   | 'stun'
+  | 'silence'
   | 'burn'
   | 'freeze'
   | 'internal_injury'
@@ -11,7 +12,9 @@ export type BuffId =
   | 'spd_up'
   | 'spd_down'
   | 'blind'
-  | 'crit_up';
+  | 'crit_up'
+  | 'reflect'
+  | 'anti_crit';
 
 export interface BuffDef {
   id: BuffId;
@@ -57,10 +60,31 @@ export interface VfxManifest {
   sequences: Record<string, VfxSequence>;
 }
 
+export interface JuezhaoSpecial {
+  kind: 'summon' | 'heal' | 'buff' | 'aura' | 'repel' | 'damage';
+  summonCount?: number;
+  summonName?: string;
+  summonHp?: number;
+  summonAtk?: number;
+  summonDef?: number;
+  summonSpd?: number;
+  healLostPct?: number;
+  healMaxPct?: number;
+  healMpPct?: number;
+  atbSpeedPct?: number;
+  shieldHits?: number;
+  auraBuff?: boolean;
+  drawBackDist?: number;
+  atbDelta?: number;
+  petBuff?: boolean;
+  duration?: number;
+  specialScale?: boolean;
+}
+
 export interface SkillDef {
   id: string;
   name: string;
-  type: 'attack' | 'buff' | 'heal';
+  type: 'attack' | 'buff' | 'heal' | 'summon';
   desc: string;
   mpCost: number;
   cooldown: number;
@@ -76,9 +100,44 @@ export interface SkillDef {
   applyBuff?: BuffDef;
   shieldAmount?: number;
   healAmount?: number;
+  healLostPct?: number;
+  healMaxPct?: number;
+  healMpPct?: number;
   auraIds?: string[];
   sourceKungfuId?: string;
-  damageType?: 'physical' | 'internal';
+  damageType?: 'physical' | 'internal' | 'mixed';
+  couldDualStrike?: boolean;
+  couldTriggerMegaBlow?: boolean;
+  spArtsRate?: number;
+  juezhaoSpecial?: JuezhaoSpecial;
+  summonCount?: number;
+  summonName?: string;
+  summonStats?: { maxHp: number; atk: number; def: number; spd: number };
+  atbDelta?: number;
+  teamTarget?: boolean;
+  castBuffUids?: number[];
+}
+
+export interface PassiveKungfuBonuses {
+  atkFlat: number;
+  defFlat: number;
+  critBonus: number;
+  critMultBonus: number;
+  dualStrikeChance: number;
+  antiCrit: number;
+  reflectPct: number;
+  mpCostPct: number;
+}
+
+export interface CombatResourcesProvider {
+  getBagItems?: () => BattleItemDef[];
+  onConsumeItem?: (itemId: string, qty: number) => void;
+  getActivePet?: () => SummonSpec | null;
+  getSummonSpecs?: () => SummonSpec[];
+  getSwornIds?: () => string[];
+  getHiddenWeaponMastery?: () => number;
+  getHeroAuras?: () => BattleAuraInstance[];
+  getHeroPassiveBonuses?: () => Partial<PassiveKungfuBonuses>;
 }
 
 export interface EnemyDef {
@@ -97,6 +156,14 @@ export interface EnemyDef {
   gy: number;
   auras?: BattleAuraInstance[];
   skills?: SkillDef[];
+  dualStrikeChance?: number;
+  critBonus?: number;
+  critMultBonus?: number;
+  antiCrit?: number;
+  reflectPct?: number;
+  atkFlat?: number;
+  defFlat?: number;
+  mpCostPct?: number;
 }
 
 export interface CombatObstacle {
@@ -114,6 +181,8 @@ export interface CombatObstacle {
   destroyed?: boolean;
 }
 
+export type LootEntry = string | { id: string; count?: number };
+
 export interface EncounterDef {
   id: string;
   name: string;
@@ -125,12 +194,16 @@ export interface EncounterDef {
   obstacles?: CombatObstacle[];
   victoryConds?: string[];
   loseConds?: string[];
+  hiddenVictoryConds?: number[];
+  hiddenLoseConds?: number[];
   loots?: string[];
-  randomLoots?: string[];
+  randomLoots?: LootEntry[];
   randomLootChance?: number;
   kfExpBonus?: number;
   mapId?: string;
 }
+
+export type BattleEncounterInfo = EncounterDef;
 
 export type FacingDir = 'E' | 'W' | 'N' | 'S';
 export type CombatPhase = 'formation' | 'battle' | 'ended';
@@ -187,8 +260,8 @@ export interface SwornComboMove {
   comboId: string;
   name: string;
   desc: string;
-  actorIds: [string, string];
-  actorNames: [string, string];
+  actorIds: string[];
+  actorNames: string[];
   power: number;
   mpCost: number;
   range: number;
@@ -200,7 +273,7 @@ export interface SwornComboMove {
 
 export interface RawBuffData {
   uid: number;
-  id: string;
+  id?: string;
   name: string;
   positive: boolean;
   rarity: number;
@@ -216,6 +289,7 @@ export interface BuffCatalog {
   total: number;
   byName: Record<string, RawBuffData>;
   uidToName: Record<string, string>;
+  byUid?: Record<string, RawBuffData>;
 }
 
 export interface KungfuRawEntry {
@@ -247,6 +321,14 @@ export interface KungfuRawEntry {
   auraIds?: string[];
   reqProps?: Array<{ k: string; v: number[] }>;
   damageType?: string;
+  couldDualStrike?: boolean;
+  couldTriggerMegaBlow?: boolean;
+  spArtsRate?: number;
+  castBuffUids?: number[];
+  activeInternalBuffUids?: number[];
+  learntBuffUids?: number[];
+  juezhaoSpecial?: JuezhaoSpecial;
+  propsOffset?: Array<{ k: string; v: number[] | number }>;
 }
 
 export interface BattleItemDef {
@@ -309,12 +391,14 @@ export interface BattleFieldData {
   enemies: string[];
   victoryConds: string[];
   loseConds: string[];
+  hiddenVictoryConds?: number[];
+  hiddenLoseConds?: number[];
   expBonus: number;
   kfExpBonus: number;
   couldRetreat: boolean;
   bgm: string;
   loots: string[];
-  randomLoots: string[];
+  randomLoots: LootEntry[];
   randomLootChance: number;
 }
 
@@ -338,6 +422,14 @@ export interface RosterMemberSpec {
   isPet?: boolean;
   isForced?: boolean;
   actorKey?: string;
+  dualStrikeChance?: number;
+  critBonus?: number;
+  critMultBonus?: number;
+  antiCrit?: number;
+  reflectPct?: number;
+  atkFlat?: number;
+  defFlat?: number;
+  mpCostPct?: number;
 }
 
 export interface BattleSetup {
@@ -354,15 +446,22 @@ export interface BattleSetup {
   allyPositions: Array<[number, number]>;
   alliesControlable: boolean;
   obstacles: CombatObstacle[];
-  victoryConds: string[];
-  loseConds: string[];
+  victoryConds?: string[];
+  loseConds?: string[];
+  hiddenVictoryConds?: number[];
+  hiddenLoseConds?: number[];
   expBonus: number;
   kfExpBonus: number;
   loots: string[];
-  randomLoots: string[];
+  randomLoots: LootEntry[];
   randomLootChance: number;
   bgm?: string;
+  titleOverride?: string;
   activePet?: SummonSpec | null;
+  /** Optional deterministic RNG seed for reproducible battles */
+  seed?: number;
+  /** Optional custom PRNG function returning [0, 1); defaults to Math.random */
+  rng?: () => number;
 }
 
 export interface CombatUnit {
@@ -401,6 +500,15 @@ export interface CombatUnit {
   auras?: BattleAuraInstance[];
   auraModifiers?: AuraModifiers;
   skills?: SkillDef[];
+  dualStrikeChance?: number;
+  critBonus?: number;
+  critMultBonus?: number;
+  antiCrit?: number;
+  reflectPct?: number;
+  atkFlat?: number;
+  defFlat?: number;
+  hpPct?: number;
+  mpCostPct?: number;
 }
 
 export interface DamageEvent {
@@ -430,5 +538,7 @@ export interface CombatResult {
   encounterName: string;
   kfExpBonus?: number;
   loots?: string[];
+  condIndex?: number;
+  hidden?: boolean;
   brokenObstacleDrops?: Array<{ itemId?: string; silver?: number }>;
 }

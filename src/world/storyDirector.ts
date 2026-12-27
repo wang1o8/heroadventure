@@ -723,7 +723,7 @@ export class StoryDirector {
         break;
 
       case 'end':
-        this.callbacks.onEndingUi?.(step.pics ?? [], step.texts ?? [], Boolean(step.clear));
+        // Rendered sequentially as CG narration turns inside StoryEventModal; never abort graph here.
         break;
 
       case 'bars':

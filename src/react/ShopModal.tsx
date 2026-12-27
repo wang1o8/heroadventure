@@ -1,3 +1,4 @@
+import { confirmAction } from '../ui/confirmAction';
 import { useMemo, useState } from 'react';
 import type { RecipeCategoryDef, RecipeItemDef } from '../core/gameCatalogs';
 import { RARITY_NAMES } from '../core/kungfuSystem';
@@ -78,7 +79,7 @@ export function ShopModal({
   }, [items, needle]);
 
   return (
-    <div className="modal-backdrop panel-shop" onClick={onClose}>
+    <div data-mode={tab} className="modal-backdrop panel-shop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -275,7 +276,7 @@ export function ShopModal({
                         <button
                           className="btn btn-sm btn-accent"
                           disabled={locked || silver < rec.costSilver}
-                          onClick={() => onCraft(rec, craftSkillKey)}
+                          onClick={() => confirmAction(`Dùng nguyên liệu và ${rec.costSilver} bạc để chế tạo ${rec.name}?`, () => onCraft(rec, craftSkillKey))}
                         >
                           {locked ? `Cần Lv.${rec.needLevel}` : 'Chế tạo'}
                         </button>

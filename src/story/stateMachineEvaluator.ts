@@ -219,6 +219,9 @@ export interface StoryNode {
   win?: string | null;
   winNexts?: string[];
   loseNexts?: string[];
+  escapeNexts?: string[];
+  winHiddenNexts?: string[];
+  loseHiddenNexts?: string[];
   win1?: string | null;
   win2?: string | null;
   lose?: string | null;
@@ -237,6 +240,11 @@ export interface StoryFightRequest {
   winNodeId: string | null;
   loseNodeId: string | null;
   escapeNodeId?: string | null;
+  winNexts?: string[];
+  loseNexts?: string[];
+  escapeNexts?: string[];
+  winHiddenNexts?: string[];
+  loseHiddenNexts?: string[];
   condWins?: Array<string | null>;
   condLoses?: Array<string | null>;
   winHidden?: string | null;
@@ -293,6 +301,7 @@ export interface StoryEvaluationContext {
   npcFunction?: number;
   previousPartyUids?: ReadonlySet<number>;
   spouseUids?: ReadonlySet<number>;
+  getNpcSex?: (npcUid: number) => number | undefined;
   isDlcMaskEnabled?: (mask: number) => boolean;
   isWorldMapCityVisible?: (mapId: string) => boolean;
   isBuildingBroken?: (saveId: number) => boolean;
@@ -697,7 +706,7 @@ function evalCharPropCondition(
   return evalActor(c.npcId ?? 0);
 }
 
-function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): boolean {
+function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): boolean | undefined {
   switch (c.c) {
     // --- Map / Area / World (6) ---
     case 'EnterAreaCondition': {
@@ -824,14 +833,23 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
     // --- Relations / Factions (5) ---
     case 'RelationCondition': {
       const target = c.val ?? 0;
+      const checkMet = (uid: number) => (ctx.getNpcMet ? ctx.getNpcMet(uid) : ctx.flags.has(`met_${uid}`));
       if (c.mode === 3) {
         return (ctx.partyUids?.size ?? 0) >= (c.count ?? 0);
       }
       if (c.mode === 2) {
         const uids = [...(ctx.partyUids ?? [])];
+        if (c.noMeet) return uids.length > 0 && uids.every((u) => !checkMet(u));
         return uids.length > 0 && uids.every((u) => (ctx.getNpcRelation ? ctx.getNpcRelation(u) : 0) >= target);
       }
-      const rel = c.npcId && ctx.getNpcRelation ? ctx.getNpcRelation(c.npcId) : 0;
+      let targetUid = c.npcId ?? 0;
+      if (c.mode === 1 && targetUid < 1000) {
+        const party = [...(ctx.partyUids ?? [])];
+        targetUid = party[targetUid] ?? 0;
+      }
+      if (!targetUid) return false;
+      if (c.noMeet) return !checkMet(targetUid);
+      const rel = ctx.getNpcRelation ? ctx.getNpcRelation(targetUid) : 0;
       return rel >= target;
     }
     case 'AffectionCondition': {
@@ -909,7 +927,27 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return compareValue(val, c.cmp ?? 1, c.val ?? 0);
     }
     case 'CheckSexCondition': {
-      return (ctx.gender ?? 0) === (c.val ?? 0);
+      const targetVal = c.val ?? 0;
+      const mode = Number(c.mode ?? 0);
+      const heroSex = ctx.gender ?? 0;
+      const getActorSex = (uid: number): number | undefined =>
+        uid === 0 ? heroSex : ctx.getNpcSex?.(uid);
+      if (mode === 1) {
+        if (c.npcId && c.npcId >= 1000) return getActorSex(c.npcId) === targetVal;
+        const party = [...(ctx.partyUids ?? [])];
+        const slotUid = party[c.npcId ?? 0];
+        return slotUid ? getActorSex(slotUid) === targetVal : false;
+      }
+      if (mode === 2) {
+        const members = [0, ...(ctx.partyUids ?? [])];
+        return members.every((u) => getActorSex(u) === targetVal);
+      }
+      if (mode === 3) {
+        const members = [0, ...(ctx.partyUids ?? [])];
+        return members.some((u) => getActorSex(u) === targetVal);
+      }
+      if (c.npcId && c.npcId > 0) return getActorSex(c.npcId) === targetVal;
+      return heroSex === targetVal;
     }
     case 'HaveItemInBagCondition': {
       if (!c.itemId) return false;
@@ -1028,7 +1066,7 @@ function evalSingleCondition(c: StoryCondition, ctx: StoryEvaluationContext): bo
       return ctx.lastBattleResult === (c.res ?? 0);
     }
     default:
-      return true;
+      return undefined;
   }
 }
 
@@ -1125,6 +1163,7 @@ export function evaluateCondition(cond: StoryCondition, ctx: StoryEvaluationCont
   const raw = cond.c === 'AnyBranch'
     ? Boolean(cond.branches?.some(path => path.length && evaluateConditions(path, ctx)))
     : evalSingleCondition(cond, ctx);
+  if (raw === undefined) return false; // Unknown predicates cannot unlock either branch.
   return cond.neg ? !raw : raw;
 }
 
@@ -1304,6 +1343,7 @@ export interface NodeExecStepResult {
   suspendReason?:
     | 'fight'
     | 'ending'
+    | 'unsupported'
     | 'item_select'
     | 'auction'
     | 'sicbo'
@@ -1357,7 +1397,7 @@ export function executeActionNode(
         Boolean(node.note),
       );
       cb.onTimeLimit?.(storyId, timeoutId, node.limit ?? 1, node.unit ?? 0, node.note);
-      return { nextNodeId: node.go ?? node.nx ?? null };
+      return { nextNodeId: node.go || node.nx || null };
     }
     case 'timelimit_cancel': {
       ctx.scenario?.cancelTimer(storyId);
@@ -1524,11 +1564,13 @@ export function executeActionNode(
       return { nextNodeId: node.nx ?? null };
     }
     case 'buff': {
-      const buffId = node.buffId || (storyId.startsWith('Role1-') && node.tag === 'Thanh Trừ Dây Gai trói thân' ? '35' : '');
-      if (buffId) {
-        const binding = storyId.startsWith('Role1-') && buffId === '35';
-        const add = (node.state ?? 0) === 0 || (!binding && (node.state ?? 1) === 1);
-        cb.onBuffChange?.(buffId, add, Number(node.mode ?? 0), node.uid ?? 0, node.faction);
+      const add = (node.state ?? 0) === 0;
+      const resolvedBuffId =
+        node.buffId ||
+        (storyId.startsWith('Role1-') && node.tag === 'Thanh Trừ Dây Gai trói thân' ? '35' : '') ||
+        (!add && node.tag ? node.tag : '');
+      if (resolvedBuffId) {
+        cb.onBuffChange?.(resolvedBuffId, add, Number(node.mode ?? 0), node.uid ?? 0, node.faction);
       }
       return { nextNodeId: node.nx ?? null };
     }
@@ -1560,6 +1602,14 @@ export function executeActionNode(
       return { nextNodeId: node.nx ?? null };
     }
     case 'party': {
+      if (node.mode === 1 && !node.uid && !node.join) {
+        const slotUid = [...(ctx.partyUids ?? [])][0];
+        if (slotUid) {
+          cb.onParty?.(slotUid, false, 1);
+          return { nextNodeId: node.nx ?? null, notice: 'Đồng đội tạm rời!' };
+        }
+        return { nextNodeId: node.nx ?? null };
+      }
       if (node.uid) {
         if (node.join && !ctx.partyUids?.has(node.uid) &&
             (ctx.partyUids?.size ?? 0) >= (ctx.partyMaxSize ?? 5)) {
@@ -1702,6 +1752,11 @@ export function executeActionNode(
         winNodeId: node.win ?? null,
         loseNodeId: node.lose ?? null,
         escapeNodeId: node.escape ?? null,
+        ...(node.winNexts?.length ? { winNexts: node.winNexts } : {}),
+        ...(node.loseNexts?.length ? { loseNexts: node.loseNexts } : {}),
+        ...(node.escapeNexts?.length ? { escapeNexts: node.escapeNexts } : {}),
+        ...(node.winHiddenNexts?.length ? { winHiddenNexts: node.winHiddenNexts } : {}),
+        ...(node.loseHiddenNexts?.length ? { loseHiddenNexts: node.loseHiddenNexts } : {}),
         ...(node.condWins ? { condWins: node.condWins } : {}),
         ...(node.condLoses ? { condLoses: node.condLoses } : {}),
         ...(node.winHidden ? { winHidden: node.winHidden } : {}),
@@ -1720,6 +1775,7 @@ export function executeActionNode(
       return { nextNodeId: node.nx ?? null, suspendReason: 'ending' };
     }
     default:
-      return { nextNodeId: node.nx ?? null };
+      console.warn('Unsupported story action', storyId, node.t);
+      return { nextNodeId: null, suspendReason: 'unsupported' };
   }
 }

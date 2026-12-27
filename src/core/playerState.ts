@@ -44,7 +44,7 @@ export interface ItemDef {
   useableInRoaming?: boolean;
   favTags?: string[];
   equipBonus?: Record<string, number> | Array<{ k: string; v: number[] | number }>;
-  equipRequire?: Record<string, number>;
+  equipRequire?: Record<string, number> | Array<{ k: string; v: number[] | number }>;
   equipBuff?: string[];
   hidWepKungfu?: string;
   consumeEffect?: string[];
@@ -76,7 +76,7 @@ export interface RawFullItem {
   favTags?: string[];
   slot?: string;
   equipBonus?: Record<string, number> | Array<{ k: string; v: number[] | number }>;
-  equipRequire?: Record<string, number>;
+  equipRequire?: Record<string, number> | Array<{ k: string; v: number[] | number }>;
   equipBuff?: string[];
   hidWepKungfu?: string;
   consumeEffect?: string[];
@@ -103,6 +103,12 @@ export interface InventoryEntry {
   qty: number;
 }
 
+export interface ConsumedCategoryCounts {
+  food: number;
+  poison: number;
+  wine: number;
+}
+
 export interface SavedPlayerPayload {
   name?: string;
   charId?: string;
@@ -118,6 +124,8 @@ export interface SavedPlayerPayload {
   lastMapId?: string;
   lastA?: number;
   lastB?: number;
+  consumedCategoryCounts?: ConsumedCategoryCounts;
+  hiddenWeaponUses?: number;
 }
 
 const SAVE_KEY = 'hero_wuxia_save_v1';
@@ -214,6 +222,8 @@ export class PlayerState {
   lastMapId = '1100';
   lastA = 6;
   lastB = 16;
+  consumedCategoryCounts: ConsumedCategoryCounts = { food: 0, poison: 0, wine: 0 };
+  hiddenWeaponUses = 0;
 
   private itemsById = new Map<string, ItemDef>();
   private itemsByRawName = new Map<string, ItemDef>();
@@ -616,18 +626,65 @@ export class PlayerState {
   }
 
   sellItem(itemId: string): { sold: boolean; gain: number; name: string } {
-    const item = this.itemsById.get(itemId);
+    const item = this.getItem(itemId);
     if (!item) return { sold: false, gain: 0, name: '' };
-    if (!this.removeItem(itemId, 1)) return { sold: false, gain: 0, name: item.name };
+    if (!this.removeItem(item.id, 1)) return { sold: false, gain: 0, name: item.name };
     const gain = Math.max(5, Math.round(item.price * 0.6));
     this.addSilver(gain);
     return { sold: true, gain, name: item.name };
   }
 
+  recordConsumedItem(itemOrId: string | ItemDef | RawFullItem, qty = 1): void {
+    const count = Math.max(1, Math.floor(Number.isFinite(qty) ? qty : 1));
+    const item =
+      typeof itemOrId === 'string'
+        ? (this.getItem(itemOrId) ?? this.getItemByRawName(itemOrId))
+        : itemOrId;
+    if (!item) return;
+
+    const isHidden = Boolean(item.isHiddenWeapon || item.hidWepKungfu);
+    if (isHidden) {
+      this.hiddenWeaponUses += count;
+    }
+
+    const tier =
+      typeof item.rarityTier === 'number'
+        ? item.rarityTier
+        : typeof item.rarity === 'number'
+          ? item.rarity
+          : item.rarity === 'legendary'
+            ? 4
+            : item.rarity === 'epic'
+              ? 3
+              : item.rarity === 'rare'
+                ? 2
+                : 0;
+    if (tier < 2) {
+      if (isHidden) this.save();
+      return;
+    }
+
+    const tags = item.favTags ?? [];
+    const isPoison = Boolean(item.isPoison) || tags.includes('Độc vật') || tags.includes('Độc dược');
+    const isWine = tags.includes('Rượu');
+    const isFood = tags.includes('Lương thực');
+
+    if (isPoison) this.consumedCategoryCounts.poison += count;
+    else if (isWine) this.consumedCategoryCounts.wine += count;
+    else if (isFood) this.consumedCategoryCounts.food += count;
+
+    if (isHidden || isPoison || isWine || isFood) {
+      this.save();
+    }
+  }
+
   useConsumable(itemId: string): boolean {
-    const item = this.itemsById.get(itemId);
+    const item = this.getItem(itemId);
     if (!item || item.type !== 'consumable') return false;
-    if (!this.removeItem(itemId, 1)) return false;
+    if (item.useableInRoaming === false || item.isHiddenWeapon || item.isPoison) return false;
+    if (!this.removeItem(item.id, 1)) return false;
+
+    this.recordConsumedItem(item, 1);
 
     this.baseStats.maxHp += item.bonus.maxHp ?? 0;
     this.baseStats.maxMp += item.bonus.maxMp ?? 0;
@@ -639,15 +696,51 @@ export class PlayerState {
     return true;
   }
 
-  equipItem(itemId: string): boolean {
-    const item = this.itemsById.get(itemId);
+  canEquipItem(itemId: string, heroStats?: Record<string, number>): { ok: boolean; missing: string[] } {
+    const item = this.getItem(itemId);
+    if (!item || item.type !== 'equipment' || !item.slot || item.isPetGear) {
+      return { ok: false, missing: ['Không phải trang bị hợp lệ'] };
+    }
+    if (!heroStats || !item.equipRequire) return { ok: true, missing: [] };
+    const labels: Record<string, string> = {
+      STR: 'Tý Lực',
+      CON: 'Thể Chất',
+      DEX: 'Mẫn Tiệp',
+      INT: 'Ngộ Tính',
+      LUK: 'Phúc Duyên',
+      FIST: 'Quyền chưởng',
+      SWD: 'Ngự kiếm',
+      BLD: 'Sái đao',
+      LW: 'Trường binh',
+      SW: 'Đoản binh',
+      'Nhạc khí': 'Âm luật',
+    };
+    const entries: Array<[string, number]> = Array.isArray(item.equipRequire)
+      ? item.equipRequire
+          .filter((r) => r && typeof r.k === 'string')
+          .map((r) => [r.k, Array.isArray(r.v) ? Number(r.v[0] ?? 0) : Number(r.v ?? 0)])
+      : Object.entries(item.equipRequire);
+    const missing: string[] = [];
+    for (const [key, reqVal] of entries) {
+      if (!Number.isFinite(reqVal) || reqVal <= 0) continue;
+      const actual = heroStats[key] ?? 0;
+      if (actual < reqVal) {
+        missing.push(`${labels[key] ?? key} ${actual} (cần ≥ ${reqVal})`);
+      }
+    }
+    return { ok: missing.length === 0, missing };
+  }
+
+  equipItem(itemId: string, heroStats?: Record<string, number>): boolean {
+    const item = this.getItem(itemId);
     if (!item || item.type !== 'equipment' || !item.slot || item.isPetGear) return false;
-    if (!this.removeItem(itemId, 1)) return false;
+    if (heroStats && !this.canEquipItem(item.id, heroStats).ok) return false;
+    if (!this.removeItem(item.id, 1)) return false;
 
     const prev = this.equipment[item.slot];
     if (prev) this.addItem(prev, 1);
 
-    this.equipment[item.slot] = itemId;
+    this.equipment[item.slot] = item.id;
     this.save();
     return true;
   }
@@ -730,6 +823,8 @@ export class PlayerState {
         lastMapId: this.lastMapId,
         lastA: this.lastA,
         lastB: this.lastB,
+        consumedCategoryCounts: { ...this.consumedCategoryCounts },
+        hiddenWeaponUses: this.hiddenWeaponUses,
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
       this.onSaved?.();
@@ -742,21 +837,62 @@ export class PlayerState {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
-      const p = JSON.parse(raw) as Partial<SavedPlayerPayload>;
-      if (p.name) this.name = p.name;
-      if (p.charId) this.charId = p.charId === '126' ? '100' : p.charId;
-      if (p.traitName) this.traitName = p.traitName;
-      if (typeof p.level === 'number') this.level = p.level;
-      if (typeof p.exp === 'number') this.exp = p.exp;
-      if (typeof p.silver === 'number') this.silver = p.silver;
-      if (p.baseStats) this.baseStats = { ...this.baseStats, ...p.baseStats };
-      if (p.equipment) this.equipment = p.equipment;
-      if (Array.isArray(p.inventory)) this.inventory = p.inventory;
-      if (Array.isArray(p.completedConditions)) this.completedConditions = new Set(p.completedConditions);
-      if (Array.isArray(p.claimedQuests)) this.claimedQuests = new Set(p.claimedQuests);
-      if (p.lastMapId) this.lastMapId = p.lastMapId;
-      if (typeof p.lastA === 'number') this.lastA = p.lastA;
-      if (typeof p.lastB === 'number') this.lastB = p.lastB;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+      const p = parsed as Partial<SavedPlayerPayload>;
+      if (typeof p.name === 'string' && p.name) this.name = p.name;
+      if (typeof p.charId === 'string' && p.charId) this.charId = p.charId === '126' ? '100' : p.charId;
+      if (typeof p.traitName === 'string') this.traitName = p.traitName;
+      if (typeof p.level === 'number' && Number.isFinite(p.level) && p.level >= 1) this.level = Math.floor(p.level);
+      if (typeof p.exp === 'number' && Number.isFinite(p.exp) && p.exp >= 0) this.exp = p.exp;
+      if (typeof p.silver === 'number' && Number.isFinite(p.silver) && p.silver >= 0) this.silver = p.silver;
+      if (p.baseStats && typeof p.baseStats === 'object' && !Array.isArray(p.baseStats)) {
+        const bs = p.baseStats as Partial<Required<StatBonus>>;
+        this.baseStats = {
+          maxHp: typeof bs.maxHp === 'number' && Number.isFinite(bs.maxHp) ? bs.maxHp : this.baseStats.maxHp,
+          maxMp: typeof bs.maxMp === 'number' && Number.isFinite(bs.maxMp) ? bs.maxMp : this.baseStats.maxMp,
+          atk: typeof bs.atk === 'number' && Number.isFinite(bs.atk) ? bs.atk : this.baseStats.atk,
+          def: typeof bs.def === 'number' && Number.isFinite(bs.def) ? bs.def : this.baseStats.def,
+          spd: typeof bs.spd === 'number' && Number.isFinite(bs.spd) ? bs.spd : this.baseStats.spd,
+        };
+      }
+      if (p.equipment && typeof p.equipment === 'object' && !Array.isArray(p.equipment)) {
+        const eq: Partial<Record<EquipSlot, string>> = {};
+        if (typeof p.equipment.weapon === 'string') eq.weapon = p.equipment.weapon;
+        if (typeof p.equipment.armor === 'string') eq.armor = p.equipment.armor;
+        if (typeof p.equipment.accessory === 'string') eq.accessory = p.equipment.accessory;
+        this.equipment = eq;
+      }
+      if (Array.isArray(p.inventory)) {
+        this.inventory = p.inventory.filter(
+          (e): e is InventoryEntry =>
+            Boolean(e) && typeof e === 'object' && typeof e.itemId === 'string' && typeof e.qty === 'number' && Number.isFinite(e.qty) && e.qty > 0,
+        );
+      }
+      if (Array.isArray(p.completedConditions)) {
+        this.completedConditions = new Set(p.completedConditions.filter((x): x is string => typeof x === 'string'));
+      }
+      if (Array.isArray(p.claimedQuests)) {
+        this.claimedQuests = new Set(p.claimedQuests.filter((x): x is string => typeof x === 'string'));
+      }
+      if (typeof p.lastMapId === 'string' && p.lastMapId) this.lastMapId = p.lastMapId;
+      if (typeof p.lastA === 'number' && Number.isFinite(p.lastA)) this.lastA = p.lastA;
+      if (typeof p.lastB === 'number' && Number.isFinite(p.lastB)) this.lastB = p.lastB;
+      if (p.consumedCategoryCounts && typeof p.consumedCategoryCounts === 'object' && !Array.isArray(p.consumedCategoryCounts)) {
+        const cc = p.consumedCategoryCounts as Partial<ConsumedCategoryCounts>;
+        this.consumedCategoryCounts = {
+          food: typeof cc.food === 'number' && Number.isFinite(cc.food) && cc.food >= 0 ? Math.floor(cc.food) : 0,
+          poison: typeof cc.poison === 'number' && Number.isFinite(cc.poison) && cc.poison >= 0 ? Math.floor(cc.poison) : 0,
+          wine: typeof cc.wine === 'number' && Number.isFinite(cc.wine) && cc.wine >= 0 ? Math.floor(cc.wine) : 0,
+        };
+      } else {
+        this.consumedCategoryCounts = { food: 0, poison: 0, wine: 0 };
+      }
+      if (typeof p.hiddenWeaponUses === 'number' && Number.isFinite(p.hiddenWeaponUses) && p.hiddenWeaponUses >= 0) {
+        this.hiddenWeaponUses = Math.floor(p.hiddenWeaponUses);
+      } else {
+        this.hiddenWeaponUses = 0;
+      }
       return true;
     } catch {
       return false;
@@ -786,5 +922,7 @@ export class PlayerState {
     this.lastMapId = '1100';
     this.lastA = 6;
     this.lastB = 16;
+    this.consumedCategoryCounts = { food: 0, poison: 0, wine: 0 };
+    this.hiddenWeaponUses = 0;
   }
 }

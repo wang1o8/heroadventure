@@ -86,6 +86,10 @@ export class DialogueUI {
     document.getElementById('dlg-close')?.addEventListener('click', () => this.close());
   }
 
+  quickAction(npc: NpcDef, action: 'pickpocket' | 'acupoint' | 'poison' | 'ambush'): void {
+    if (!this.isOpen && !this.relations.isHostile(npc.id, npc.factionId, npc.initialFavor)) this.callbacks.onAction(npc, action);
+  }
+
   get isOpen(): boolean {
     return !this.backdrop.hidden;
   }
@@ -95,7 +99,7 @@ export class DialogueUI {
     this.relations.markMet(npc.id);
     this.portrait.src = getPortraitUrl(npc.portraitId);
     this.nameEl.textContent = npc.name;
-    const hostile = this.relations.isHostile(npc.id);
+    const hostile = this.relations.isHostile(npc.id, npc.factionId, npc.initialFavor);
     const roleTag = hostile
       ? '⚔ Thù Địch'
       : this.callbacks.isCarriageDriver?.(npc)
@@ -166,8 +170,14 @@ export class DialogueUI {
       this.choicesEl.parentElement?.appendChild(bar);
     }
     bar.replaceChildren();
+    const orbit = document.createElement('div');
+    orbit.className = 'npc-orbit';
+    this.backdrop.querySelector('.npc-orbit')?.remove();
+    this.backdrop.querySelector('.dlg-portrait-wrap')?.append(orbit);
+    const radial = ['trade','gift','invite','consult','spar','barter','bonds'];
+    const labels = ['Giao dịch','Tặng quà','Mời / Rời','Thỉnh giáo','Luận bàn','Trao đổi','Kết giao'];
 
-    const hostile = this.relations.isHostile(npc.id);
+    const hostile = this.relations.isHostile(npc.id, npc.factionId, npc.initialFavor);
     const stealth = Boolean(this.callbacks.isStealthActive?.());
     const storyCount = this.callbacks.getNpcStoryCount?.(npc) ?? 0;
     const isMerch = this.callbacks.isMerchant?.(npc) ?? false;
@@ -182,7 +192,18 @@ export class DialogueUI {
         this.callbacks.onAction(npc, id);
         if (!closes) this.updateFavorBar(npc);
       });
-      bar!.appendChild(b);
+      const index = radial.indexOf(id);
+      if (index >= 0 && !stealth && !hostile) {
+        b.title = label;
+        b.textContent = labels[index];
+        orbit.appendChild(b);
+        Array.from(orbit.children).forEach((child,i) => {
+          const angle = Math.PI * 2 * i / orbit.childElementCount;
+          const style = (child as HTMLElement).style;
+          style.left = (50 + 39 * Math.sin(angle)) + '%';
+          style.top = (50 - 39 * Math.cos(angle)) + '%';
+        });
+      } else bar!.appendChild(b);
     };
 
     if (hostile) {
@@ -256,7 +277,7 @@ export class DialogueUI {
   }
 
   private updateFavorBar(npc: NpcDef): void {
-    const favor = this.relations.getFavor(npc.id);
+    const favor = this.relations.getFavor(npc.id, npc.initialFavor);
     const rank = this.relations.getRank(favor);
     const pct = Math.round(((favor + 100) / 200) * 100);
     this.favorFill.style.width = `${pct}%`;
@@ -305,7 +326,7 @@ export class DialogueUI {
     this.choicesEl.replaceChildren();
     if (!this.activeNpc) return;
     const npc = this.activeNpc;
-    const favor = this.relations.getFavor(npc.id);
+    const favor = this.relations.getFavor(npc.id, npc.initialFavor);
 
     for (const c of choices) {
       const btn = document.createElement('button');

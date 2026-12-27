@@ -25,14 +25,16 @@ export class TimeSystem {
   private readonly secondsPerShichen = 25;
 
   tick(dt: number): void {
+    if (!Number.isFinite(dt) || dt <= 0) return;
     this.hour += dt / this.secondsPerShichen;
-    if (this.hour >= 12) {
+    while (this.hour >= 12) {
       this.hour -= 12;
       this.day++;
     }
   }
 
   advanceShichen(count = 1): void {
+    if (!Number.isFinite(count) || count <= 0) return;
     this.hour += count;
     while (this.hour >= 12) {
       this.hour -= 12;

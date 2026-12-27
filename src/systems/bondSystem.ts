@@ -165,17 +165,24 @@ export class UIBonds {
     return this.bonds.length < before;
   }
 
-  exportState(): Array<{ npcId: string; bondType: number; day: number }> {
-    return this.bonds.map((b) => ({ npcId: b.npcId, bondType: b.bondType, day: b.day }));
+  exportState(): Array<{ npcId: string; npcName: string; bondType: number; day: number; locationMapId?: string }> {
+    return this.bonds.map((b) => ({
+      npcId: b.npcId,
+      npcName: b.npcName,
+      bondType: b.bondType,
+      day: b.day,
+      ...(b.locationMapId ? { locationMapId: b.locationMapId } : {}),
+    }));
   }
 
-  importState(rows?: Array<{ npcId: string; bondType: number; day: number; npcName?: string }>): void {
+  importState(rows?: Array<{ npcId: string; bondType: number; day: number; npcName?: string; locationMapId?: string }>): void {
     if (!rows) return;
     this.bonds = rows.map((r) => ({
       npcId: r.npcId,
       npcName: r.npcName ?? r.npcId,
       bondType: r.bondType as BondType,
       day: r.day,
+      locationMapId: r.locationMapId,
     }));
   }
 }

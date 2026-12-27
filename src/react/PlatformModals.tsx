@@ -245,13 +245,24 @@ export function TutorialModal({
 
   const filtered = useMemo(() => mgr.search(query, group), [mgr, entries, query, group]);
   const active = filtered.find((e) => e.id === selectedId) ?? filtered[0] ?? null;
+  const pageTitle = (entry: TutorialEntry) => {
+    const pages = entries.filter(e => e.title === entry.title);
+    return pages.length > 1 ? `${entry.title} · ${pages.findIndex(e => e.id === entry.id) + 1}/${pages.length}` : entry.title;
+  };
+  const [,refreshRead] = useState(0);
+  useEffect(() => {
+    if (active && !mgr.readIds.has(active.id)) {
+      mgr.markRead(active.id);
+      refreshRead(n => n+1);
+    }
+  }, [mgr,active]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2>📖 Cẩm Nang Giang Hồ (UITutorial — {entries.length} Hướng Dẫn)</h2>
+            <h2>Cẩm Nang Giang Hồ</h2>
             <p className="modal-sub">Đã đọc {mgr.readIds.size}/{entries.length} mục hướng dẫn minh họa</p>
           </div>
           <button type="button" className="btn btn-icon" onClick={onClose} aria-label="Đóng">×</button>
@@ -272,8 +283,8 @@ export function TutorialModal({
           />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 14 }}>
-          <div className="r-box" style={{ maxHeight: 420, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'min(280px,32%) minmax(0,1fr)', gap: 14 }}>
+          <div className="r-box" style={{ maxHeight: '67dvh', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
             {filtered.map((item) => (
               <button
                 key={item.id}
@@ -286,7 +297,7 @@ export function TutorialModal({
                 }}
               >
                 {mgr.readIds.has(item.id) ? '✓ ' : '• '}
-                {item.title}
+                {pageTitle(item)}
               </button>
             ))}
           </div>
@@ -294,11 +305,11 @@ export function TutorialModal({
           <div className="r-box">
             {active ? (
               <div>
-                <h3>{active.title}</h3>
+                <h3>{pageTitle(active)}</h3>
                 <img
                   src={active.image}
                   alt={active.title}
-                  style={{ width: '100%', maxHeight: 280, objectFit: 'contain', background: 'rgba(24, 18, 12, 0.25)', borderRadius: 6, marginBottom: 10 }}
+                  style={{ width: '100%', maxHeight: '60dvh', objectFit: 'contain', background: 'rgba(24, 18, 12, 0.25)', borderRadius: 6, marginBottom: 10 }}
                 />
                 <p style={{ lineHeight: 1.6 }}>{active.desc}</p>
               </div>

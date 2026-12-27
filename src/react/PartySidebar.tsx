@@ -64,10 +64,10 @@ export function PartySidebar({ members, selectedId, onSelect, petName, petPortra
 
         {emptyCount > 0 && (
           <div className="orig-role-empty-slots">
-            {Array.from({ length: Math.min(2, emptyCount) }).map((_, i) => (
+            {Array.from({ length: emptyCount }).map((_, i) => (
               <div key={i} className="orig-role-empty">
                 <img src="./assets/ui/menu/Tip3.png" alt="" />
-                <span>Ô đồng đội trống ({members.length - 1}/5)</span>
+                <span>Ô đồng đội trống ({Math.max(0, members.length - 1)}/5)</span>
               </div>
             ))}
           </div>

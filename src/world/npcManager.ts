@@ -334,6 +334,32 @@ export class NpcManager {
     );
   }
 
+  exportMotionSave(): MotionSave {
+    return this.snapshot();
+  }
+
+  importMotionSave(data: MotionSave, collision?: CollisionGrid): void {
+    if (!data || typeof data !== 'object') return;
+    for (const n of this.spawned) {
+      const saved = data[n.resident.route.key];
+      if (!saved || !n.resident.route.points[saved.index]) continue;
+      if (collision && !collision.isWalkable(saved.a, saved.b)) continue;
+      n.motion = {
+        a: Number(saved.a) || n.a,
+        b: Number(saved.b) || n.b,
+        wait: Number(saved.wait) || 0,
+        index: Number(saved.index) || 0,
+        path: Array.isArray(saved.path) ? saved.path.map((p) => ({ a: p.a, b: p.b })) : [],
+        leaving: Boolean(saved.leaving),
+      };
+      n.a = n.motion.a;
+      n.b = n.motion.b;
+      [n.x, n.y] = gridToWorld(n.a, n.b);
+      n.container.position.set(n.x, n.y);
+      n.container.zIndex = n.y * 100 + 2;
+    }
+  }
+
   getNpcPerceptionStates(): NpcPerceptionState[] {
     return this.spawned.map((n) => ({
       npcId: n.def.id,
@@ -798,6 +824,9 @@ export class NpcManager {
         n.alertText.visible = false;
         n.perceptionBar.visible = false;
         n.animator.setState('Z', 'hit');
+        if (n.stunRemain === 0 && opts?.relations) {
+          this.refreshRelationColors(opts.relations);
+        }
       } else {
         const distTiles = Math.hypot(heroA - n.a, heroB - n.b);
         const d = distTiles * distTiles;

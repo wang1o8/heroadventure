@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getPortraitUrl } from '../core/portraitResolver';
-import { deleteSaveSlot, listSaveSlots, migrateSaveSlot, putSaveSlot, type FullSaveSlot } from '../core/saveDB';
+import { deleteSaveSlot, listSaveSlots, parseAndValidateSaveJson, putSaveSlot, type FullSaveSlot } from '../core/saveDB';
 
 interface SaveModalProps {
   initialTab?: 'save' | 'load' | 'settings';
@@ -73,9 +73,9 @@ export function SaveModal({
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const parsed = migrateSaveSlot(JSON.parse(String(reader.result)) as FullSaveSlot);
-        if (!parsed.player || !parsed.mapId) throw new Error('Sai định dạng file lưu');
-        parsed.slotId = Math.max(1, Math.min(6, parsed.slotId || 1));
+        const parsed = parseAndValidateSaveJson(String(reader.result));
+        const rawSlot = Number(parsed.slotId);
+        parsed.slotId = Number.isFinite(rawSlot) ? Math.max(1, Math.min(6, Math.floor(rawSlot))) : 1;
         await putSaveSlot(parsed);
         refresh();
         setStatusMsg(`Đã nhập thành công vào Ô #${parsed.slotId}!`);
@@ -88,7 +88,7 @@ export function SaveModal({
   };
 
   return (
-    <div className="modal-backdrop panel-save" onClick={onClose}>
+    <div data-mode={tab} className="modal-backdrop panel-save" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -169,9 +169,13 @@ export function SaveModal({
                         <button
                           className="btn btn-sm btn-accent"
                           onClick={async () => {
-                            await onSaveSlot(id);
-                            refresh();
-                            setStatusMsg(`Đã lưu tiến trình vào Ô #${id}!`);
+                            try {
+                              await onSaveSlot(id);
+                              refresh();
+                              setStatusMsg(`Đã lưu tiến trình vào Ô #${id}!`);
+                            } catch (err) {
+                              setStatusMsg(`Lỗi lưu Ô #${id}: ${String(err)}`);
+                            }
                           }}
                         >
                           Lưu

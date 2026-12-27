@@ -49,6 +49,111 @@ interface DialogueTurn {
   talk: DialogStep;
   cues: DialogStep[];
   postCues?: DialogStep[];
+  cgPic?: string;
+}
+
+const STORY_GRAPH_ENDING_FALLBACKS: Record<string, Record<string, string> & { default?: string }> = {
+  'Role1-1': { n39: 'end003', n41: 'end013' },
+  'M2351-2': { n19: 'end020', n21: 'end050', default: 'end050' },
+  'M5052-1': {
+    n74: 'end003',
+    n99: 'end003',
+    n305: 'end003',
+    n375: 'end047',
+    n387: 'end047',
+    n80: 'end027',
+    n107: 'end027',
+    n294: 'end027',
+    n313: 'end027',
+    default: 'end027',
+  },
+  'M1000-1-4': {
+    n24: 'end003',
+    n100: 'end003',
+    n185: 'end003',
+    n200: 'end048',
+    n39: 'end005',
+    n162: 'end005',
+    default: 'end005',
+  },
+  'M1000-1-5': { n22: 'end003', n25: 'end004', default: 'end004' },
+  'TMR-4': { n34: 'end048', default: 'end048' },
+  'TMR-5': { n33: 'end047', default: 'end047' },
+  'Role3-29': { n18: 'end033', default: 'end033' },
+  'R10099-9': { n57: 'end036', n73: 'end020', default: 'end036' },
+  'R10099-9-1': { n19: 'end036', n41: 'end020', default: 'end036' },
+};
+
+export function resolveStoryGraphEndingFallback(storyId: string, nodeId?: string | null): string | null {
+  const entry = STORY_GRAPH_ENDING_FALLBACKS[storyId];
+  if (!entry) return null;
+  if (nodeId && entry[nodeId]) return entry[nodeId];
+  return entry.default ?? null;
+}
+
+export function buildTurnsFromScenarioSteps(
+  rawSteps: ReadonlyArray<DialogStep>,
+  court = false,
+): { turns: DialogueTurn[]; trailingCues: DialogStep[] } {
+  const builtTurns: DialogueTurn[] = [];
+  let pendingCues: DialogStep[] = [];
+
+  for (const st of rawSteps) {
+    if (st.t === 'talk') {
+      const variants = String(st.m ?? '').split('|').filter(Boolean);
+      const talk =
+        court && variants.length > 1
+          ? { ...st, m: variants[builtTurns.length % variants.length] }
+          : st;
+      builtTurns.push({ talk, cues: pendingCues });
+      pendingCues = [];
+    } else if (st.t === 'end') {
+      const pics = Array.isArray(st.pics) ? st.pics.filter(Boolean) : [];
+      const texts = Array.isArray(st.texts)
+        ? st.texts.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        : [];
+      if (texts.length > 0) {
+        for (let i = 0; i < texts.length; i++) {
+          const pic = pics[i] ?? pics[0];
+          builtTurns.push({
+            talk: {
+              t: 'talk',
+              uid: 0,
+              n: 'Kết Cục',
+              p: '',
+              noImg: 1,
+              st: 1,
+              m: texts[i],
+            },
+            cues: i === 0 ? pendingCues : [],
+            ...(pic ? { cgPic: pic } : {}),
+          });
+          if (i === 0) pendingCues = [];
+        }
+      } else if (pics.length > 0) {
+        builtTurns.push({
+          talk: {
+            t: 'talk',
+            uid: 0,
+            n: 'Kết Cục',
+            p: '',
+            noImg: 1,
+            st: 1,
+            m: '…',
+          },
+          cues: pendingCues,
+          cgPic: pics[0],
+        });
+        pendingCues = [];
+      } else {
+        pendingCues.push(st);
+      }
+    } else {
+      pendingCues.push(st);
+    }
+  }
+
+  return { turns: builtTurns, trailingCues: pendingCues };
 }
 
 interface EvaluatedChoice {
@@ -311,6 +416,14 @@ export function StoryEventModal({
   const [typedLen, setTypedLen] = useState(0);
   const cueTimersRef = useRef<number[]>([]);
   const orphanCueTimersRef = useRef<number[]>([]);
+  const storyUiActiveRef = useRef(false);
+  const lastEndingScenRef = useRef<string | null>(null);
+
+  const notifyStoryUiActive = () => {
+    if (storyUiActiveRef.current) return;
+    storyUiActiveRef.current = true;
+    window.dispatchEvent(new CustomEvent('wuxia-story-ui-active'));
+  };
 
   const clearTurnCueTimers = () => {
     for (const id of cueTimersRef.current) {
@@ -437,7 +550,7 @@ export function StoryEventModal({
         if (cancelled) return;
         const ctxNow = buildEvalContext();
         engine.clearSuspended(story.id, ctxNow.scenario);
-        engine.markCompleted(story.id);
+        engine.markCompleted(story.id, ctxNow.day ?? 1);
         onClose();
       };
 
@@ -456,26 +569,16 @@ export function StoryEventModal({
           return;
         }
         if (node.t === 'scen') {
+          if (node.k && /^end\d{3}$/i.test(node.k)) {
+            lastEndingScenRef.current = node.k.toLowerCase();
+          }
           setLoading(true);
           const scen = node.k ? await engine.getScenario(node.k) : null;
           if (cancelled) return;
           setLoading(false);
 
           const rawSteps = scen?.s ?? [];
-          const builtTurns: DialogueTurn[] = [];
-          let pendingCues: DialogStep[] = [];
-
-          for (const st of rawSteps) {
-            if (st.t === 'talk') {
-              const variants = String(st.m ?? '').split('|').filter(Boolean);
-              const talk = court && variants && variants.length > 1
-                ? { ...st, m: variants[builtTurns.length % variants.length] } : st;
-              builtTurns.push({ talk, cues: pendingCues });
-              pendingCues = [];
-            } else {
-              pendingCues.push(st);
-            }
-          }
+          const { turns: builtTurns, trailingCues: pendingCues } = buildTurnsFromScenarioSteps(rawSteps, court);
 
           if (pendingCues.length > 0 && builtTurns.length === 0) {
             if (court) {
@@ -680,17 +783,18 @@ export function StoryEventModal({
             callbacks.onNews?.(nt, k, m);
           },
           onStoryClose: (targetId) => {
-            engine.markClosed(targetId);
-            engine.clearSuspended(targetId, ctx.scenario);
+            engine.markClosed(targetId || story.id);
+            engine.clearSuspended(targetId || story.id, ctx.scenario);
             callbacks.onStoryClose?.(targetId);
           },
           onStoryFail: (sid) => {
-            engine.clearSuspended(sid, ctx.scenario);
+            engine.markFailed(sid || story.id);
+            engine.clearSuspended(sid || story.id, ctx.scenario);
             callbacks.onStoryFail?.(sid);
           },
           onStoryTimeout: (sid) => {
-            engine.markTimedOut(sid);
-            engine.clearSuspended(sid, ctx.scenario);
+            engine.markTimedOut(sid || story.id);
+            engine.clearSuspended(sid || story.id, ctx.scenario);
             callbacks.onStoryTimeout?.(sid);
           },
           onTimeLimit: (sid, toNode, limit, unit, note) => {
@@ -705,6 +809,11 @@ export function StoryEventModal({
 
         if (res.notice) pushNotice(formatStoryText(res.notice, callbacks));
 
+        if (res.suspendReason === 'unsupported') {
+          engine.suspendStory(story.id, [curId], ctx.scenario);
+          onClose();
+          return;
+        }
         if (res.suspendReason === 'item_select') {
           const items = node.items ?? [];
           if (items.length > 0) {
@@ -721,6 +830,7 @@ export function StoryEventModal({
         }
 
         if (res.suspendReason === 'fight' && res.fightRequest) {
+          notifyStoryUiActive();
           engine.clearSuspended(story.id, ctx.scenario);
           engine.setPendingFight(res.fightRequest);
           clearCueTimers();
@@ -731,13 +841,21 @@ export function StoryEventModal({
         }
 
         if (res.suspendReason === 'ending') {
-          callbacks.onEnding(node.id || story.id);
+          notifyStoryUiActive();
+          const resolvedId =
+            (node.k && /^end\d{3}$/i.test(node.k) ? node.k.toLowerCase() : null) ??
+            lastEndingScenRef.current ??
+            resolveStoryGraphEndingFallback(story.id, curId) ??
+            node.id ??
+            story.id;
+          callbacks.onEnding(resolvedId);
           finishAndExit();
           clearCueTimers();
           return;
         }
 
         if (res.suspendReason === 'auction' && callbacks.onAuction) {
+          notifyStoryUiActive();
           callbacks.onAuction(node.name || 'Châu Bảo Lâu', (outcome) => {
             if (cancelled) return;
             const target =
@@ -758,6 +876,7 @@ export function StoryEventModal({
         }
 
         if (res.suspendReason === 'sicbo' && callbacks.onSicBo) {
+          notifyStoryUiActive();
           callbacks.onSicBo(node.name || 'Sòng Tài Xỉu', (winner) => {
             if (cancelled) return;
             setNodeId(winner === 'player' ? (node.player ?? null) : (node.banker ?? null));
@@ -766,6 +885,7 @@ export function StoryEventModal({
         }
 
         if (res.suspendReason === 'riddles' && callbacks.onSolveRiddles) {
+          notifyStoryUiActive();
           setTurns([]);
           setChoices(null);
           callbacks.onSolveRiddles(node.group || 'default', node.count ?? 3, (won) => {
@@ -784,6 +904,7 @@ export function StoryEventModal({
         }
 
         if (res.suspendReason === 'bonds' && callbacks.onShowBonds) {
+          notifyStoryUiActive();
           callbacks.onShowBonds(node.uid ?? 0, (ok) => {
             if (cancelled) return;
             setNodeId(ok ? (node.win ?? null) : (node.lose ?? null));
@@ -792,6 +913,7 @@ export function StoryEventModal({
         }
 
         if (res.suspendReason === 'restore_rel' && callbacks.onRestoreRelation) {
+          notifyStoryUiActive();
           callbacks.onRestoreRelation((paid) => {
             if (cancelled) return;
             setNodeId(paid ? (node.cost ?? null) : (node.cancel ?? null));
@@ -990,7 +1112,7 @@ export function StoryEventModal({
       setNodeId(next);
     } else {
       engine.clearSuspended(story.id, ctx.scenario);
-      engine.markCompleted(story.id);
+      engine.markCompleted(story.id, ctx.day ?? 1);
       onClose();
     }
   };
@@ -1066,6 +1188,19 @@ export function StoryEventModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [playingDuel, curTurn, isTyping, atLastLine, evaluatedChoices, turnIdx, fullMessage, nodeId, itemSelectNode, isNoSkip]);
 
+  const hasVisibleUi = turns.length > 0 || Boolean(choices && choices.length > 0) || itemSelectNode !== null;
+
+  useEffect(() => {
+    storyUiActiveRef.current = false;
+    lastEndingScenRef.current = null;
+  }, [story.id]);
+
+  useEffect(() => {
+    if (hasVisibleUi) {
+      notifyStoryUiActive();
+    }
+  }, [hasVisibleUi]);
+
   const showType = curLine?.st ?? 0;
   const isNarration = showType === 4 || (showType === 1 && !curLine?.uid && !curLine?.p);
   const isMonologue = showType === 2;
@@ -1074,6 +1209,10 @@ export function StoryEventModal({
     curLine?.p || (isHeroSpeaking ? (callbacks.playerPortraitId ?? '100') : '100'),
   );
   const shownText = fullMessage.slice(0, typedLen);
+
+  if (!hasVisibleUi) {
+    return null;
+  }
 
   return (
     <div className="vn-story-stage">
@@ -1164,6 +1303,23 @@ export function StoryEventModal({
       {!itemSelectNode && isNarration && !(atLastLine && evaluatedChoices.length) ? (
         <div className="vn-narration-wrap" onClick={advanceLine}>
           <div className="vn-narration-card">
+            {curTurn?.cgPic && (
+              <img
+                src={`./assets/endings/${curTurn.cgPic}.jpg`}
+                alt={speakerName}
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                style={{
+                  width: '100%',
+                  maxHeight: 280,
+                  objectFit: 'cover',
+                  borderRadius: 6,
+                  marginBottom: 14,
+                  border: '1px solid rgba(212, 166, 82, 0.5)',
+                }}
+              />
+            )}
             <p className="vn-narration-text">{shownText}</p>
             <span className="vn-continue-caret">{isTyping ? '…' : '▼ Nhấn tiếp tục'}</span>
           </div>

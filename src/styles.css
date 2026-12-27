@@ -439,7 +439,7 @@ kbd {
   place-items: center;
   background: rgba(8, 11, 10, 0.72);
   backdrop-filter: blur(4px);
-  z-index: 60;
+  z-index: 250;
   padding: 20px;
 }
 

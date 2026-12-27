@@ -137,7 +137,7 @@ export function BondSwornModal({
   const incenseId = swornMgr.getRequiredIncenseId();
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="BondSworn" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -277,7 +277,7 @@ export function BondSwornModal({
 
         {tab === 'restore' && (
           <div className="r-box">
-            <h3>UIRestoreRelation — Điều Giải Thù Oán</h3>
+            <h3>Điều Giải Thù Oán</h3>
             {hostileTargets.length === 0 ? (
               <p className="r-muted">Hiện không có NPC hay môn phái nào thù địch với bạn.</p>
             ) : (

@@ -34,15 +34,31 @@ export function AuctionModal({
   onClose,
 }: AuctionModalProps) {
   const [mgr] = useState(() => externalManager ?? new AuctionManager());
-  const [venues, setVenues] = useState<AuctionVenueConfig[]>(() => mgr.getVenues());
+  const [venues, setVenues] = useState<AuctionVenueConfig[]>(() =>
+    mapId ? mgr.getVenuesForMap(mapId) : mgr.getVenues(),
+  );
   const [selectedVenueId, setSelectedVenueId] = useState<string>(venueId ? String(venueId) : '');
-  const [session, setSession] = useState<AuctionSessionState | null>(() => mgr.getSession());
+  const [session, setSession] = useState<AuctionSessionState | null>(() => {
+    const cur = mgr.getSession();
+    if (cur?.finished) {
+      mgr.resetSession();
+      return null;
+    }
+    return cur;
+  });
   const [status, setStatus] = useState<string>('');
   const [customBid, setCustomBid] = useState<number>(0);
   const [, setTick] = useState(0);
 
   useEffect(() => {
-    if (venues.length > 0) return;
+    const existing = mgr.getVenues();
+    if (existing.length > 0) {
+      const scoped = mapId ? mgr.getVenuesForMap(mapId) : existing;
+      setVenues(scoped);
+      if (venueId) setSelectedVenueId(String(venueId));
+      else if (scoped[0]) setSelectedVenueId((prev) => (scoped.some((v) => v.id === prev) ? prev : scoped[0].id));
+      return;
+    }
     let alive = true;
     void loadAuctionConfigs()
       .then((list) => {
@@ -50,7 +66,8 @@ export function AuctionModal({
         mgr.setVenues(list);
         const scoped = mapId ? mgr.getVenuesForMap(mapId) : list;
         setVenues(scoped);
-        if (!selectedVenueId && scoped[0]) setSelectedVenueId(scoped[0].id);
+        if (venueId) setSelectedVenueId(String(venueId));
+        else if (scoped[0]) setSelectedVenueId(scoped[0].id);
       })
       .catch((err) => {
         if (alive) setStatus(String(err));
@@ -58,7 +75,7 @@ export function AuctionModal({
     return () => {
       alive = false;
     };
-  }, [mgr, mapId, venues.length, selectedVenueId]);
+  }, [mgr, mapId, venueId]);
 
   const currentLot = mgr.getCurrentLot();
 
@@ -123,7 +140,7 @@ export function AuctionModal({
   const selectedVenue = venues.find((v) => v.id === selectedVenueId) ?? venues[0];
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Auction" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -170,7 +187,7 @@ export function AuctionModal({
 
             {selectedVenue && (
               <div className="r-box">
-                <h3>UIAuctionEntrance — {selectedVenue.name}</h3>
+                <h3>{selectedVenue.name}</h3>
                 <p className="r-muted" style={{ marginBottom: 10 }}>
                   Phí thiệp mời vào cửa: <strong>{selectedVenue.ticketPrice} Bạc</strong>. Tỉ lệ xuất hiện kỳ trân trấn lâu:{' '}
                   <strong>{Math.round(selectedVenue.treasureProb * 100)}%</strong>.
@@ -207,7 +224,8 @@ export function AuctionModal({
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                     <div>
-                      <strong style={{ fontSize: 18, color: '#f7dfa3' }}>{currentLot.name}</strong>
+                      <img className="auction-prize" src={resolveItem(currentLot.itemId)?.image || './assets/ui/menu/gudong.png'} alt={currentLot.name}/>
+                  <strong style={{ fontSize: 18, color: '#f7dfa3' }}>{currentLot.name}</strong>
                       {currentLot.isTreasure && <span className="r-tag" style={{ marginLeft: 8 }}>✨ Kỳ Trân Trấn Lâu</span>}
                     </div>
                     <span className={`r-tag rar-badge-${currentLot.rarityTier}`}>

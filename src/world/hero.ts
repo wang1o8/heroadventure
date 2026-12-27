@@ -17,6 +17,8 @@ export class HeroController {
   running = false;
   ghost = false;
   stealth = false;
+  sitting = false;
+  meditating = false;
 
   /** Active mounted pet speed bonus percentage (e.g. +27 means 1.27x speed) */
   mountSpeedBonus = 0;
@@ -27,6 +29,7 @@ export class HeroController {
   nearestGateway: GatewayData | null = null;
   steppedGateway: GatewayData | null = null;
   private spawnGateGuard = 0;
+  private insideGate = false;
 
   readonly container = new Container();
   private readonly shadow = new Graphics();
@@ -91,14 +94,21 @@ export class HeroController {
 
   async loadSprites(charId = '100'): Promise<void> {
     await this.animator.setCharacter(charId);
+    void this.animator.preload(['sit', 'rest1', 'sitspe1', 'qianxing'], ['Z', 'B']);
     const tex = this.animator.sample(0);
     if (tex) this.sprite.texture = tex;
   }
 
   async setAppearance(charId: string): Promise<void> {
     await this.animator.setCharacter(charId);
+    void this.animator.preload(['sit', 'rest1', 'sitspe1', 'qianxing'], ['Z', 'B']);
     const tex = this.animator.sample(0);
     if (tex) this.sprite.texture = tex;
+  }
+
+  setRestState(sitting: boolean, meditating: boolean): void {
+    this.sitting = sitting;
+    this.meditating = meditating;
   }
 
   place(a: number, b: number, protectGateSec = 0): void {
@@ -109,6 +119,7 @@ export class HeroController {
     this.y = wy;
     this.container.position.set(wx, wy);
     this.container.zIndex = wy * 100 + 2;
+    this.insideGate = false;
     if (protectGateSec > 0) this.spawnGateGuard = protectGateSec;
   }
 
@@ -232,7 +243,17 @@ export class HeroController {
       this.mount.scale.x = this.side;
     }
     this.sprite.y = this.marker.y = frame ? -Math.round(this.mount.height * 0.55) : 0;
-    this.animator.setState(this.dir, frame ? 'sit' : gait);
+    let action: AnimAction = gait;
+    if (frame) {
+      action = 'sit';
+    } else if (this.stealth) {
+      action = moved ? 'qianxing' : 'stand1';
+    } else if (this.meditating) {
+      action = 'sitspe1';
+    } else if (this.sitting) {
+      action = 'rest1';
+    }
+    this.animator.setState(this.dir, action);
     const tex = this.animator.sample(dt, animMult);
     if (tex) this.sprite.texture = tex;
 
@@ -253,6 +274,7 @@ export class HeroController {
       }
     }
     this.nearestGateway = best;
-    this.steppedGateway = stepped;
+    this.steppedGateway = this.insideGate ? null : stepped;
+    this.insideGate = bestDistSq < 0.95;
   }
 }

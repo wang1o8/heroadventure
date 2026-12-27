@@ -119,6 +119,10 @@ export class AuctionManager {
     return this.session;
   }
 
+  resetSession(): void {
+    this.session = null;
+  }
+
   /**
    * UIAuctionEntrance: validates ticket fee & builds 5-7 auction lots (including treasure roll).
    */
@@ -274,9 +278,9 @@ export class AuctionManager {
     const nextMin = lot.highestBidder === null ? lot.reservePrice : lot.currentBid + lot.minIncrement;
     const aiWillBid =
       pool.length > 0 &&
-      !lot.highestBidderIsPlayer && lot.highestBidder !== null
-        ? false
-        : nextMin <= lot.aiMaxWillingness && this.rng() < (lot.highestBidder === null ? 0.65 : 0.55);
+      (lot.highestBidder === null || lot.highestBidderIsPlayer) &&
+      nextMin <= lot.aiMaxWillingness &&
+      this.rng() < (lot.highestBidder === null ? 0.65 : 0.55);
 
     if (aiWillBid && (!lot.highestBidderIsPlayer || nextMin <= lot.aiMaxWillingness)) {
       const bidder = pool[Math.floor(this.rng() * pool.length)] ?? 'Hào Khách Giang Hồ';

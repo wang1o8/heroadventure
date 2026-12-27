@@ -147,64 +147,109 @@ export function FiefModal({
   };
 
   const handleDepositEquip = (item: ItemDef) => {
-    const res = shared.depositEquip(
-      {
-        itemId: item.id,
-        name: item.name,
-        slot: item.slot ?? item.petSlot,
-        rarityTier: item.rarityTier ?? 0,
-        image: item.image,
-        desc: item.desc,
-      },
-      isSharedEnabled,
-    );
-    if (res.ok) {
-      onDepositEquip?.(item);
+    if (!isSharedEnabled) {
+      setStatusMsg('Chế độ Gia Viên dùng chung (fiefShared) đang tắt ở lượt chơi này.');
+      setLocalTick((t) => t + 1);
+      return;
+    }
+    if (shared.equips.length >= MAX_SHARED_EQUIP) {
+      setStatusMsg(`Kho trang bị dùng chung đã đầy (tối đa ${MAX_SHARED_EQUIP} món).`);
+      setLocalTick((t) => t + 1);
+      return;
+    }
+    if (onDepositEquip) {
+      onDepositEquip(item);
       setStatusMsg(`Đã cất 【${item.name}】 vào Kho Dùng Chung (giữ qua nhiều lượt chơi)!`);
     } else {
-      setStatusMsg(res.reason ?? 'Không thể cất trang bị.');
+      const res = shared.depositEquip(
+        {
+          itemId: item.id,
+          name: item.name,
+          slot: item.slot ?? item.petSlot,
+          rarityTier: item.rarityTier ?? 0,
+          image: item.image,
+          desc: item.desc,
+        },
+        isSharedEnabled,
+      );
+      setStatusMsg(
+        res.ok
+          ? `Đã cất 【${item.name}】 vào Kho Dùng Chung (giữ qua nhiều lượt chơi)!`
+          : (res.reason ?? 'Không thể cất trang bị.'),
+      );
     }
     setLocalTick((t) => t + 1);
   };
 
   const handleWithdrawEquip = (idx: number) => {
-    const removed = shared.withdrawEquip(idx);
-    if (removed) {
-      onWithdrawEquip?.(removed);
-      setStatusMsg(`Đã lấy 【${removed.name}】 từ Kho Dùng Chung vào hành nang!`);
-      setLocalTick((t) => t + 1);
+    const entry = shared.equips[idx];
+    if (!entry) return;
+    if (onWithdrawEquip) {
+      onWithdrawEquip(entry);
+      setStatusMsg(`Đã lấy 【${entry.name}】 từ Kho Dùng Chung vào hành nang!`);
+    } else {
+      const removed = shared.withdrawEquip(idx);
+      if (removed) {
+        setStatusMsg(`Đã lấy 【${removed.name}】 từ Kho Dùng Chung vào hành nang!`);
+      }
     }
+    setLocalTick((t) => t + 1);
   };
 
   const handleDepositKungfu = (kf: FiefKungfuCandidate) => {
-    const res = shared.depositKungfu(
-      {
-        kungfuId: kf.id,
-        name: kf.name,
-        category: kf.category,
-        rarity: kf.rarity,
-        level: kf.level,
-        icon: kf.icon,
-        desc: kf.desc,
-      },
-      isSharedEnabled,
-    );
-    if (res.ok) {
-      onDepositKungfu?.(kf);
+    if (!isSharedEnabled) {
+      setStatusMsg('Chế độ Gia Viên dùng chung (fiefShared) đang tắt ở lượt chơi này.');
+      setLocalTick((t) => t + 1);
+      return;
+    }
+    if (shared.kungfus.length >= MAX_SHARED_KUNGFU) {
+      setStatusMsg(`Tàng Kinh Các dùng chung đã đầy (tối đa ${MAX_SHARED_KUNGFU} bí tịch).`);
+      setLocalTick((t) => t + 1);
+      return;
+    }
+    if (shared.kungfus.some((k) => k.kungfuId === kf.id)) {
+      setStatusMsg(`【${kf.name}】 đã có trong kho dùng chung.`);
+      setLocalTick((t) => t + 1);
+      return;
+    }
+    if (onDepositKungfu) {
+      onDepositKungfu(kf);
       setStatusMsg(`Đã lưu truyền bí tịch 【${kf.name}】 vào Tàng Kinh Các dùng chung!`);
     } else {
-      setStatusMsg(res.reason ?? 'Không thể lưu bí tịch.');
+      const res = shared.depositKungfu(
+        {
+          kungfuId: kf.id,
+          name: kf.name,
+          category: kf.category,
+          rarity: kf.rarity,
+          level: kf.level,
+          icon: kf.icon,
+          desc: kf.desc,
+        },
+        isSharedEnabled,
+      );
+      setStatusMsg(
+        res.ok
+          ? `Đã lưu truyền bí tịch 【${kf.name}】 vào Tàng Kinh Các dùng chung!`
+          : (res.reason ?? 'Không thể lưu bí tịch.'),
+      );
     }
     setLocalTick((t) => t + 1);
   };
 
   const handleWithdrawKungfu = (idx: number) => {
-    const removed = shared.withdrawKungfu(idx);
-    if (removed) {
-      onWithdrawKungfu?.(removed);
-      setStatusMsg(`Đã lĩnh hội lại bí tịch 【${removed.name}】 từ Tàng Kinh Các!`);
-      setLocalTick((t) => t + 1);
+    const entry = shared.kungfus[idx];
+    if (!entry) return;
+    if (onWithdrawKungfu) {
+      onWithdrawKungfu(entry);
+      setStatusMsg(`Đã lĩnh hội lại bí tịch 【${entry.name}】 từ Tàng Kinh Các!`);
+    } else {
+      const removed = shared.withdrawKungfu(idx);
+      if (removed) {
+        setStatusMsg(`Đã lĩnh hội lại bí tịch 【${removed.name}】 từ Tàng Kinh Các!`);
+      }
     }
+    setLocalTick((t) => t + 1);
   };
 
   const equipCandidates = inventoryItems.filter(
@@ -359,7 +404,7 @@ export function FiefModal({
         {tab === 'garrison' && fiefUnlocked && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <section className="r-box">
-              <h3>UIFiefDeveMember · Phái Đồng Đội Trấn Thủ</h3>
+              <h3>Phái Đồng Đội Trấn Thủ</h3>
               <div className="rel-tools" style={{ padding: '6px 0' }}>
                 {buildings.map((b) => (
                   <button
@@ -377,7 +422,7 @@ export function FiefModal({
                     <strong>{activeBuilding.name}</strong> (Lv.{dlcSystem.getBuildingLevel(activeBuilding.id)}) —
                     Đang trấn thủ: {shared.getBuildingGarrison(activeBuilding.id).length}/{MAX_GARRISON_PER_BUILDING}
                   </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="garrison-grid">
                     {partyMembers.length === 0 ? (
                       <p className="r-muted">Chưa có đồng đội trong đội. Hãy kết giao và mời đồng đội (Hảo cảm ≥ 25) để phái về trấn thủ Gia Viên.</p>
                     ) : (

@@ -3,6 +3,7 @@ import type {
   OverworldLocationDef,
   OverworldRegionDef,
 } from '../core/gameCatalogs';
+import { RegionWalker } from './regionWalker';
 import { getPortraitUrl } from '../core/portraitResolver';
 import type { WorldDiscovery } from '../core/worldDiscovery';
 import type { MapIndexEntry, RoutesGraph } from '../types';
@@ -44,6 +45,7 @@ export class WorldMapUI {
   private areaMinimaps: AreaMinimapsData = { hdImages: {}, areas: {} };
 
   private currentMapId = '1100';
+  readonly walker = new RegionWalker();
   private activeRegionId = '1000';
   private selectedLocId = '1100';
   private activeAreaMapId = '1100';
@@ -80,6 +82,19 @@ export class WorldMapUI {
 
   get isOpen(): boolean {
     return !this.overlay.hidden;
+  }
+
+  canUseOverworldTravel(mapId = this.currentMapId): boolean {
+    const currentDoors = this.routes[mapId] ?? [];
+    const isOverworldOutdoorPin = this.regions.some((r) =>
+      r.locations.some((l) => l.mapId === mapId),
+    );
+    return (
+      this.exitedViaGate ||
+      /^100[0-7]$/.test(mapId) ||
+      currentDoors.some((d) => /^100[0-7]$/.test(d[2])) ||
+      (isOverworldOutdoorPin && currentDoors.length === 0)
+    );
   }
 
   setData(
@@ -195,6 +210,7 @@ export class WorldMapUI {
   }
 
   close(): void {
+    this.walker.stop();
     this.overlay.hidden = true;
   }
 
@@ -205,6 +221,8 @@ export class WorldMapUI {
   }
 
   private renderAll(): void {
+    this.walker.stop();
+    this.overlay.dataset.active = this.mode === 'region' ? this.activeRegionId : this.mode;
     this.modeTabsEl.querySelectorAll<HTMLButtonElement>('button[data-mode]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === this.mode);
     });
@@ -236,7 +254,7 @@ export class WorldMapUI {
     const selectedLoc: OverworldLocationDef | undefined =
       locs.find((l) => l.mapId === this.selectedLocId) ?? locs[0];
 
-    const heroPortrait = getPortraitUrl(this.callbacks.getHeroPortrait());
+
 
     this.stageEl.innerHTML = `
       <div class="ow-region-bar" id="ow-region-bar">
@@ -256,7 +274,7 @@ export class WorldMapUI {
         <img class="ow-bg-img" src="${region.bg}" alt="${region.name}" />
         <div class="ow-region-caption">
           <strong>${region.name} · Đã mở ${locs.length}/${allRegionLocs.length} địa điểm</strong>
-          <span>${region.desc} (Địa điểm mở dần theo cốt truyện & khám phá; điểm nhiệm vụ ngắn hạn tự đóng sau khi xong)</span>
+          <span>Nhấp để đi · WASD / ↑↓←→ · Shift chạy · E tiến vào</span>
         </div>
         <div class="ow-pins-layer" id="ow-pins-layer"></div>
       </div>
@@ -279,7 +297,8 @@ export class WorldMapUI {
       });
     });
 
-    const layer = this.stageEl.querySelector('#ow-pins-layer')!;
+    const layer = this.stageEl.querySelector<HTMLElement>('#ow-pins-layer')!;
+    const canUseOverworldTravel = this.canUseOverworldTravel();
     for (const loc of locs) {
       const isSelected = selectedLoc?.mapId === loc.mapId;
       const isCurrent = loc.mapId === this.currentMapId;
@@ -289,10 +308,6 @@ export class WorldMapUI {
       node.style.left = `${loc.xPct}%`;
       node.style.top = `${loc.yPct}%`;
 
-      const canUseOverworldTravel =
-        this.exitedViaGate ||
-        /^100[0-7]$/.test(this.currentMapId) ||
-        (this.routes[this.currentMapId] ?? []).some((d) => /^100[0-7]$/.test(d[2]));
       const travelCost = !isCurrent && loc.playable
         ? (this.callbacks.getTravelCost?.(this.currentMapId, loc.mapId) ?? { hours: 1, stamina: 6 })
         : { hours: 0, stamina: 0 };
@@ -314,27 +329,20 @@ export class WorldMapUI {
           <span class="ow-crimson-banner">${loc.name}</span>
           ${tempLabel ? `<em class="ow-temp-badge">Nhiệm vụ</em>` : ''}
         </button>
-        ${
-          isSelected
-            ? `<div class="ow-stand-tag">
-                <div class="ow-hero-pin"><img src="${heroPortrait}" alt="" /></div>
-                <button type="button" class="ow-enter-btn" ${loc.playable ? '' : 'disabled'}>
-                  ${enterLabel}
-                </button>
-              </div>`
-            : ''
-        }
+        <div class="ow-stand-tag">
+          <button type="button" class="ow-enter-btn" ${loc.playable ? '' : 'disabled'}>${enterLabel}</button>
+        </div>
       `;
 
       node.querySelector('.ow-loc-hit')?.addEventListener('click', () => {
         this.selectedLocId = loc.mapId;
         this.renderPreview(loc.mapId);
-        this.renderOverworldRegion();
+        this.walker.walkTo(loc);
       });
 
       node.querySelector('.ow-enter-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!loc.playable) return;
+        if (!loc.playable || !node.classList.contains('nearby')) return;
         if (isCurrent) {
           this.close();
           return;
@@ -356,11 +364,25 @@ export class WorldMapUI {
           else this.callbacks.onTravel('600', region.id, travelCost);
           return;
         }
-        this.callbacks.onTravel(loc.mapId, region.id, travelCost);
+        this.callbacks.onTravel(loc.mapId, this.currentMapId, travelCost);
       });
 
+      node.dataset.place = loc.mapId;
+      node.classList.toggle('west-edge',loc.xPct < 15);
+      node.classList.toggle('east-edge',loc.xPct > 85);
+      node.classList.toggle('south-edge',loc.yPct > 85);
       layer.appendChild(node);
     }
+    this.walker.mount(layer, region.id, this.currentMapId, locs, this.callbacks.getHeroPortrait(), id => {
+      layer.querySelectorAll<HTMLElement>('.ow-loc').forEach(node => {
+        node.classList.toggle('nearby',node.dataset.place===id);
+        node.classList.toggle('selected',node.dataset.place===id);
+      });
+      if (id) {
+        this.selectedLocId=id;
+        this.renderPreview(id);
+      }
+    });
   }
 
   /**

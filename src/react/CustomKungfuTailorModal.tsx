@@ -93,7 +93,7 @@ export function CustomKungfuTailorModal({
         <div className="modal-header">
           <div>
             <h2>📜 Sáng Chế Võ Học &amp; Nghề May Mặc</h2>
-            <p className="modal-sub">UIPageCreateKungfu · UITailorPanel (421 Tinh Luyện Từ Điều)</p>
+            <p className="modal-sub">UITailorPanel (421 Tinh Luyện Từ Điều)</p>
           </div>
           <div className="r-panel-head-right">
             <span className="pill">💰 {silver} Bạc</span>
@@ -174,7 +174,7 @@ export function CustomKungfuTailorModal({
           </div>
         ) : (
           <div className="r-box">
-            <h3>UITailorPanel — May Y Phục &amp; Giáp Trụ (Kỹ năng Chế phòng cụ Lv.{armorSkillLevel})</h3>
+            <h3>May Y Phục &amp; Giáp Trụ (Kỹ năng Chế phòng cụ Lv.{armorSkillLevel})</h3>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, maxHeight: 380, overflow: 'auto' }}>
               {recipes.map((r) => (
                 <div key={r.uid} className="r-row-card" style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

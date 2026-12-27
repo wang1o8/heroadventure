@@ -101,7 +101,7 @@ export function PagodaModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Pagoda" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>

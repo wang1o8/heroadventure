@@ -4,7 +4,6 @@ import type { PlayerState } from '../core/playerState';
 import {
   BOUNTY_CITIES,
   BountyHunterManager,
-  MAX_BOARD_TASK_NUM,
   type BountyTaskRecord,
   type BountyTurnInResult,
 } from '../systems/bountySystem';
@@ -80,17 +79,17 @@ export function BountyBoardModal({
   };
 
   return (
-    <div className="modal-backdrop orig-dlc-modal" onClick={onClose}>
+    <div data-guide="BountyBoard" className="modal-backdrop orig-dlc-modal" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
             <h2>Bảng Treo Thưởng Nha Môn · {activeCity.cityName}</h2>
             <p className="modal-sub">
-              Nhận ủy thác tại Nha Môn → Tiêu diệt mục tiêu / Thu thập vật phẩm → Quay lại Nha Môn giao nộp (Tối đa {MAX_BOARD_TASK_NUM} nhiệm vụ)
+              Nhận ủy thác tại Nha Môn → Tiêu diệt mục tiêu / Thu thập vật phẩm → Quay lại Nha Môn giao nộp
             </p>
           </div>
           <div className="r-panel-head-right">
-            <span className="pill">📜 Đang nhận: {activeTasks.length}/{MAX_BOARD_TASK_NUM}</span>
+            <span className="pill">📜 Đang nhận: {activeTasks.length}</span>
             <button className="btn btn-icon" onClick={onClose} aria-label="Đóng">×</button>
           </div>
         </div>
@@ -107,7 +106,7 @@ export function BountyBoardModal({
             {boardTasks.length === 0 ? (
               <p className="r-muted">Đang tải danh sách treo thưởng từ Nha Môn...</p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 400, overflowY: 'auto' }}>
+              <div className="notice-board">
                 {boardTasks.map((t) => {
                   const alreadyActive = bountyManager.isActive(t.id);
                   return (
@@ -123,7 +122,7 @@ export function BountyBoardModal({
                         </small>
                         <button
                           className="btn btn-sm btn-accent"
-                          disabled={alreadyActive || activeTasks.length >= MAX_BOARD_TASK_NUM}
+                          disabled={alreadyActive}
                           onClick={() => handleAccept(t)}
                         >
                           {alreadyActive ? '✓ Đã nhận' : 'Nhận ủy thác'}
@@ -137,7 +136,7 @@ export function BountyBoardModal({
           </section>
 
           <section className="r-box">
-            <h3>Ủy Thác Đang Thực Hiện ({activeTasks.length}/{MAX_BOARD_TASK_NUM})</h3>
+            <h3>Ủy Thác Đang Thực Hiện ({activeTasks.length})</h3>
             {activeTasks.length === 0 ? (
               <p className="r-muted">Chưa nhận ủy thác nào. Chọn nhiệm vụ trên bảng Nha Môn để bắt đầu!</p>
             ) : (
@@ -182,6 +181,7 @@ export function BountyBoardModal({
                           className="btn btn-sm"
                           onClick={() => {
                             bountyManager.abandonTask(act.taskId);
+                        player.save();
                             setNotice(`Đã hủy ủy thác ${def.title}.`);
                             setTick((t) => t + 1);
                           }}

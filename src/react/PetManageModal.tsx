@@ -1,3 +1,4 @@
+import { confirmAction } from '../ui/confirmAction';
 import { useState } from 'react';
 import type { HeroProfileSystem, PetDef, PetRuntimeState } from '../core/heroAttributes';
 import { RARITY_NAMES } from '../core/kungfuSystem';
@@ -44,7 +45,7 @@ export function UIPetsFeedPanel({
 
   return (
     <section className="r-box">
-      <h3>UIPetsFeedPanel · Cho {pet.name} Ăn</h3>
+      <h3>Cho {pet.name} Ăn</h3>
       <p className="r-muted" style={{ marginBottom: 8 }}>
         Độ no: <b>{state.hunger}/100</b> · Trung thành: <b>{state.loyalty}/100</b> · Cấp <b>{state.level}</b> ({state.exp}/{state.level * 100} EXP)
       </p>
@@ -98,7 +99,7 @@ export function UIPetsEquipPanel({
 
   return (
     <section className="r-box">
-      <h3>UIPetsEquipPanel · Trang Bị Thú Cưng</h3>
+      <h3>Trang Bị Thú Cưng</h3>
       <div className="r-row-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', marginBottom: 10 }}>
         <div>
           <small className="r-muted" style={{ display: 'block' }}>Trang bị hiện tại của {pet.name}</small>
@@ -111,17 +112,14 @@ export function UIPetsEquipPanel({
       {gearItems.length === 0 ? (
         <p className="r-muted">Chưa có trang bị thú cưng hoặc phụ kiện tương thích trong hành nang.</p>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
-          {gearItems.map(({ entry, item }) => (
-            <div key={item.id} className="r-row-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px' }}>
-              <div>
-                <strong>{item.name}</strong> <small className="r-muted">×{entry.qty}</small>
-                <small className="r-muted" style={{ display: 'block' }}>{item.desc}</small>
-              </div>
-              <button className="btn btn-sm btn-accent" onClick={() => onEquip(item.id)}>
-                Trang bị
-              </button>
-            </div>
+        <div className="pet-gear-tray">
+          {gearItems.map(({entry,item}) => (
+            <button key={item.id} type="button" className={`orig-item-frame rar-tier-${item.rarityTier ?? 1}`}
+              title={item.name+' · '+item.desc} aria-label={'Trang bị '+item.name}
+              onClick={() => confirmAction(`Trang bị ${item.name} cho ${pet.name}?`, () => onEquip(item.id))}>
+              {item.image ? <img src={item.image} alt={item.name}/> : item.name}
+              <span className="orig-slot-qty">×{entry.qty}</span>
+            </button>
           ))}
         </div>
       )}
@@ -153,7 +151,7 @@ export function UIPetsHealPanel({
 
   return (
     <section className="r-box">
-      <h3>UIPetsHealPanel · Chữa Thương Thú Cưng</h3>
+      <h3>Chữa Thương Thú Cưng</h3>
       <p className="r-muted" style={{ marginBottom: 10 }}>
         Sinh lực {pet.name}: <b>{state.hp} / {state.maxHp}</b>
       </p>
@@ -180,7 +178,7 @@ export function UIPetsHealPanel({
           {medItems.map(({ entry, item }) => (
             <div key={item.id} className="r-row-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px' }}>
               <div>
-                <strong>{item.name}</strong> <small className="r-muted">×{entry.qty}</small>
+                {item.image && <img className="guide-item" src={item.image} alt="" />}<strong>{item.name}</strong> <small className="r-muted">×{entry.qty}</small>
               </div>
               <button
                 className="btn btn-sm"
@@ -226,7 +224,7 @@ export function PetManageModal({
   const isMounted = selectedPet ? heroProfile.mountedPetId === selectedPet.id : false;
 
   return (
-    <div className="modal-backdrop orig-dlc-modal" onClick={onClose}>
+    <div data-guide="PetManage" className="modal-backdrop orig-dlc-modal" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>

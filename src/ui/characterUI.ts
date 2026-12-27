@@ -11,6 +11,7 @@ import {
 import { RARITY_NAMES } from '../core/kungfuSystem';
 import type { BagCategory, EquipSlot } from '../core/playerState';
 import { PlayerState } from '../core/playerState';
+import { confirmAction } from './confirmAction';
 import { getPortraitUrl } from '../core/portraitResolver';
 import type { PartyMemberSummary } from '../react/PartySidebar';
 
@@ -38,6 +39,7 @@ export interface CharacterUICallbacks {
   getTraits: () => TraitDef[];
   onPlaySfx: (kind: 'click' | 'tab' | 'close' | 'equip' | 'consume') => void;
   onToast: (msg: string) => void;
+  appraise: (itemId: string) => void;
   onStatsChanged: () => void;
   onManualSave: () => void;
   onResetAll: () => void;
@@ -152,10 +154,10 @@ export class CharacterUI {
         <div class="orig-role-list">
           ${cards}
           ${petHtml}
-          <div class="orig-role-empty">
+          ${Array.from({length: Math.max(0, 6 - members.length)}, () => `<div class="orig-role-empty">
             <img src="./assets/ui/menu/Tip3.png" alt="">
-            <span>Đồng đội: ${Math.max(0, members.length - 1)} / 5</span>
-          </div>
+            <span>Vị trí trống</span>
+          </div>`).join('')}
         </div>
       </aside>
     `;
@@ -227,7 +229,7 @@ export class CharacterUI {
                       <div class="orig-virtue-row">
                         <div class="orig-virtue-head">
                           <span>${meta.label}</span>
-                          <small>${val >= 80 ? meta.posTrait : val <= -80 ? meta.negTrait : val}</small>
+                          <small title="${val >= 80 ? meta.posTrait : val <= -80 ? meta.negTrait : meta.label}">${val}</small>
                         </div>
                         <div class="favor-bar">
                           <div class="favor-fill" style="width:${pct}%;background:${val >= 0 ? '#6fc799' : '#e05a4f'}"></div>
@@ -339,6 +341,8 @@ export class CharacterUI {
     }
   }
 
+  private gearFilter: EquipSlot | 'all' = 'all';
+
   private renderBag(): void {
     const profile = this.callbacks.profile;
     const filtered = this.player.inventory.filter((entry) => {
@@ -346,7 +350,8 @@ export class CharacterUI {
       const item = this.player.getItem(entry.itemId);
       if (!item) return false;
       const cat = item.category ?? (item.type === 'equipment' ? 'equipment' : item.type === 'consumable' ? 'consumable' : 'other');
-      return cat === this.bagCategory;
+      return cat === this.bagCategory &&
+        (cat !== 'equipment' || this.gearFilter === 'all' || item.slot === this.gearFilter);
     });
 
     if (!this.selectedBagItemId || !filtered.some((e) => e.itemId === this.selectedBagItemId)) {
@@ -372,6 +377,10 @@ export class CharacterUI {
             </button>
           </div>
 
+          ${this.bagCategory === 'equipment' ? `<div class="gear-filters">
+            ${[{slot:'all',label:'Tất cả'}, ...SLOT_META].map(t =>
+              `<button data-gear="${t.slot}" aria-pressed="${this.gearFilter === t.slot}">${t.label}</button>`).join('')}
+          </div>` : ''}
           <div class="orig-pack-split">
             <div class="orig-pack-grid-wrap">
               <div class="orig-pack-grid" id="bag-slot-grid"></div>
@@ -399,6 +408,12 @@ export class CharacterUI {
       });
     });
 
+    this.contentEl.querySelectorAll<HTMLButtonElement>('[data-gear]').forEach(btn => {
+      btn.onclick = () => {
+        this.gearFilter = btn.dataset.gear as EquipSlot | 'all';
+        this.renderBag();
+      };
+    });
     this.contentEl.querySelector('#bag-sort-btn')?.addEventListener('click', () => {
       this.player.sortInventory();
       this.callbacks.onPlaySfx('click');
@@ -423,6 +438,7 @@ export class CharacterUI {
         const slotBtn = document.createElement('button');
         slotBtn.type = 'button';
         slotBtn.className = `orig-pack-slot rar-tier-${tier} ${active ? 'selected' : ''}`;
+        slotBtn.setAttribute('aria-label', `${item.name} × ${entry.qty}`);
         slotBtn.title = `${item.name} (×${entry.qty})`;
         slotBtn.innerHTML = `
           <div class="orig-item-frame rar-tier-${tier}">
@@ -440,6 +456,12 @@ export class CharacterUI {
       }
     }
 
+    for (let i = filtered.length; i < 96; i++) {
+      const empty = document.createElement('span');
+      empty.className = 'empty-pack-slot';
+      empty.setAttribute('aria-hidden', 'true');
+      grid.appendChild(empty);
+    }
     const inspector = this.contentEl.querySelector('#bag-inspector')!;
     if (!selItem || !selEntry) {
       inspector.innerHTML = `
@@ -456,8 +478,23 @@ export class CharacterUI {
         .join(' · ');
       const sellVal = Math.max(5, Math.round(selItem.price * 0.6));
       const manual = this.callbacks.manuals.inspect(selItem.id);
-    const canUse = selItem.type === 'consumable';
-      const canEquip = selItem.type === 'equipment' && !!selItem.slot;
+      const canAppraise = selItem.favTags?.some(t => ['Thư họa','Sách vở','Cổ vật','Trang sức','Thảo dược'].includes(t));
+      const canUse = selItem.type === 'consumable' && selItem.useableInRoaming !== false && !selItem.isHiddenWeapon && !selItem.isPoison;
+      const canEquip = selItem.type === 'equipment' && !!selItem.slot && !selItem.isPetGear;
+      const heroEquipStats: Record<string, number> = {
+        STR: profile.attrs.strength,
+        CON: profile.attrs.constitution,
+        DEX: profile.attrs.agility,
+        INT: profile.attrs.intelligence,
+        LUK: profile.attrs.luck,
+        FIST: profile.weaponMasteries.fist,
+        SWD: profile.weaponMasteries.sword,
+        BLD: profile.weaponMasteries.blade,
+        LW: profile.weaponMasteries.spear,
+        SW: profile.weaponMasteries.short,
+        'Nhạc khí': profile.weaponMasteries.music,
+      };
+      const equipCheck = canEquip ? this.player.canEquipItem(selItem.id, heroEquipStats) : { ok: false, missing: [] };
 
       inspector.innerHTML = `
         <div class="orig-insp-head">
@@ -472,17 +509,25 @@ export class CharacterUI {
         </div>
         <p class="orig-insp-desc">${selItem.desc}</p>
         ${bonusStr ? `<div class="orig-insp-bonus"><strong>Thuộc tính:</strong> <span class="bonus-text">${bonusStr}</span></div>` : ''}
+        ${canEquip && !equipCheck.ok ? `<div class="orig-insp-bonus" style="color:#ff8a80"><strong>Yêu cầu chưa đạt:</strong> ${equipCheck.missing.join(' · ')}</div>` : ''}
         <div class="orig-insp-actions">
+          ${canAppraise ? '<button class="btn" id="insp-appraise">Giám định</button>' : ''}
           ${manual ? `<button class="btn btn-accent" id="insp-learn" ${manual.ready ? '' : 'disabled'}>${manual.label}</button>` : ''}
       ${canUse ? `<button class="btn btn-accent" id="insp-use">Sử dụng</button>` : ''}
-          ${canEquip ? `<button class="btn btn-accent" id="insp-equip">Trang bị</button>` : ''}
+          ${canEquip ? `<button class="btn btn-accent" id="insp-equip" ${equipCheck.ok ? '' : 'disabled'}>Trang bị</button>` : ''}
           <button class="btn" id="insp-sell">Bán nhanh (+${sellVal} Bạc)</button>
         </div>
       `;
 
+      inspector.querySelector('#insp-appraise')?.addEventListener('click', () => {
+        this.close();
+        this.callbacks.appraise(selItem.id);
+      });
       inspector.querySelector('#insp-learn')?.addEventListener('click', () => {
-      this.callbacks.manuals.learn(selItem.id);
-      this.renderBag();
+      confirmAction(`Dùng một bí tịch để ${this.player.name} học ${manual?.skill.name}?`, () => {
+        this.callbacks.manuals.learn(selItem.id);
+        this.renderBag();
+      });
     });
     inspector.querySelector('#insp-use')?.addEventListener('click', () => {
         if (this.player.useConsumable(selItem.id)) {
@@ -493,14 +538,15 @@ export class CharacterUI {
         }
       });
 
-      inspector.querySelector('#insp-equip')?.addEventListener('click', () => {
-        if (this.player.equipItem(selItem.id)) {
+      inspector.querySelector('#insp-equip')?.addEventListener('click', () => confirmAction(
+        `Trang bị ${selItem.name} cho ${this.player.name}?`, () => {
+        if (this.player.equipItem(selItem.id, heroEquipStats)) {
           this.callbacks.onPlaySfx('equip');
           this.callbacks.onToast(`Đã trang bị ${selItem.name}!`);
           this.callbacks.onStatsChanged();
           this.renderBag();
         }
-      });
+      }));
 
       inspector.querySelector('#insp-sell')?.addEventListener('click', () => {
         const res = this.player.sellItem(selItem.id);

@@ -58,7 +58,6 @@ import { resolvePoisonBuff, type BuffDataEntry } from '../src/react/PoisonSelect
 import {
   BOUNTY_CITIES,
   BountyHunterManager,
-  MAX_BOARD_TASK_NUM,
   type BountyTaskRecord,
 } from '../src/systems/bountySystem';
 import type { KungfuDef } from '../src/core/kungfuSystem';
@@ -753,14 +752,15 @@ describe('R5 Scale-Up, Pets, Fief Garrison/Shared, Stealth/Poison & Bounty', () 
       expect(turnInDeliv.ok).toBe(true);
     }
 
-    // Verify MAX_BOARD_TASK_NUM = 3 cap
+    // The HUD limit must not restrict acceptance.
     const extraTasks = mgr.getCatalog().filter((t) => t.id !== killTask.id && t.id !== deliverTask.id).slice(0, 4);
     mgr.reset();
     expect(extraTasks.length).toBeGreaterThanOrEqual(4);
     expect(mgr.acceptTask(extraTasks[0].id).ok).toBe(true);
     expect(mgr.acceptTask(extraTasks[1].id).ok).toBe(true);
     expect(mgr.acceptTask(extraTasks[2].id).ok).toBe(true);
-    expect(MAX_BOARD_TASK_NUM).toBe(3);
+    expect(mgr.acceptTask(extraTasks[3].id).ok).toBe(true);
+    expect(mgr.getActiveTasks()).toHaveLength(4);
     expect(mgr.acceptTask(extraTasks[3].id).ok).toBe(false);
   });
 });

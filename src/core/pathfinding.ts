@@ -90,8 +90,10 @@ export function findPath(
   goalA: number,
   goalB: number,
   ghost = false,
-  maxIterations = 6000,
+  maxIterations?: number,
 ): GridPoint[] {
+  const iterBudget =
+    maxIterations ?? Math.max(8000, Math.min(50000, collision.ground.size * 2));
   const sa = Math.round(startA);
   const sb = Math.round(startB);
   let ga = Math.round(goalA);
@@ -127,7 +129,7 @@ export function findPath(
   let iter = 0;
   let found = false;
 
-  while (open.size > 0 && iter++ < maxIterations) {
+  while (open.size > 0 && iter++ < iterBudget) {
     const cur = open.pop()!;
     if (cur.key === goalKey) {
       found = true;

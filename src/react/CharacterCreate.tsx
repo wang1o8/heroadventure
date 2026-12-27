@@ -16,19 +16,16 @@ import {
 } from '../core/heroAttributes';
 import type { StatBonus } from '../core/playerState';
 import { getPortraitUrl } from '../core/portraitResolver';
+import {
+  loadUnlockedAchievementIds,
+  UNLOCKED_ACH_STORAGE_KEY,
+} from '../systems/achievementTracker';
 import { CustomDiffModal } from './PlatformModals';
 
-export const UNLOCKED_ACH_STORAGE_KEY = 'wuxia_unlocked_achievements_v1';
+export { UNLOCKED_ACH_STORAGE_KEY };
 
 export function loadUnlockedAchievements(): Set<string> {
-  try {
-    const raw = localStorage.getItem(UNLOCKED_ACH_STORAGE_KEY);
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return new Set(Array.isArray(arr) ? arr.map(String) : []);
-  } catch {
-    return new Set();
-  }
+  return loadUnlockedAchievementIds();
 }
 
 export interface CreatedProfile {
@@ -44,6 +41,7 @@ export interface CreatedProfile {
   enemyMult: number;
   customDiffIds?: string[];
   customDiffMult?: number;
+  customDiffScore?: number;
   bonusSilver: number;
   attrs: FiveAttributes;
   weaponFocus: keyof WeaponMasteries;
@@ -417,6 +415,7 @@ export function CharacterCreate({
       enemyMult: Number((activeDiff.enemyMult * customDiffMult).toFixed(2)),
       customDiffIds,
       customDiffMult,
+      customDiffScore: customDiffIds.length > 0 ? Math.round(Math.max(0, customDiffMult - 1) * 200) : 0,
       bonusSilver: extraSilver,
       attrs: finalAttrs,
       weaponFocus,

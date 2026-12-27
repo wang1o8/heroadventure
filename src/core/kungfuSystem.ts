@@ -1,3 +1,4 @@
+import type { JuezhaoSpecial } from '../combat/types';
 import type { WeaponMasteries } from './heroAttributes';
 import type { StatBonus } from './playerState';
 
@@ -14,6 +15,15 @@ export interface KungfuDef {
   icon?: string | null;
   outerType?: string;
   bonusPerLevel: StatBonus;
+  damageType?: string;
+  couldDualStrike?: boolean;
+  couldTriggerMegaBlow?: boolean;
+  spArtsRate?: number;
+  castBuffUids?: number[];
+  activeInternalBuffUids?: number[];
+  learntBuffUids?: number[];
+  juezhaoSpecial?: JuezhaoSpecial;
+  propsOffset?: Array<{ k: string; v: number[] | number }>;
 }
 
 export interface AcupointNodeDef {
@@ -267,17 +277,35 @@ const BRANCH_VI_SHORT: Record<string, string> = {
     let leveledKfName: string | undefined;
     let newTier: number | undefined;
 
-    const targetId = this.activeCultivateId || this.equippedInternal || this.equippedExternals[0];
-    const kf = targetId ? this.catalogById.get(targetId) : undefined;
-    if (kf && (this.levels[kf.id] ?? 0) > 0 && (this.levels[kf.id] ?? 0) < kf.maxLevel) {
+    const candidateIds = [
+      this.activeCultivateId,
+      this.equippedInternal,
+      ...this.equippedExternals,
+      ...Object.keys(this.levels),
+    ];
+    let kf: KungfuDef | undefined;
+    for (const cid of candidateIds) {
+      if (!cid) continue;
+      const cand = this.catalogById.get(cid);
+      if (cand && (this.levels[cand.id] ?? 0) > 0 && (this.levels[cand.id] ?? 0) < cand.maxLevel) {
+        kf = cand;
+        break;
+      }
+    }
+    if (kf) {
       this.kfExp[kf.id] = (this.kfExp[kf.id] ?? 0) + Math.round(total * 0.65);
-      const need = this.getExpToNextTier(kf);
-      if (this.kfExp[kf.id] >= need) {
+      while ((this.levels[kf.id] ?? 0) < kf.maxLevel) {
+        const need = this.getExpToNextTier(kf);
+        if ((this.kfExp[kf.id] ?? 0) < need) break;
         this.kfExp[kf.id] -= need;
         this.levels[kf.id] = (this.levels[kf.id] ?? 1) + 1;
         leveledKfName = kf.name;
         newTier = this.levels[kf.id];
-        if (newTier >= kf.maxLevel) daoPointGained += 1;
+        if (newTier >= kf.maxLevel) {
+          daoPointGained += 1;
+          this.kfExp[kf.id] = 0;
+          break;
+        }
       }
     }
     return { leveledKfName, newTier, daoPointGained };

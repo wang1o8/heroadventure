@@ -15,6 +15,7 @@ export interface GamblingModalProps {
   stealLevel: number;
   agility: number;
   addSilver: (delta: number) => void;
+  onRoundOutcome?: (won: boolean) => void;
   onCheatCaught?: (bankerName: string) => void;
   onClose: () => void;
 }
@@ -25,6 +26,7 @@ export function GamblingModal({
   stealLevel,
   agility,
   addSilver,
+  onRoundOutcome,
   onCheatCaught,
   onClose,
 }: GamblingModalProps) {
@@ -85,6 +87,7 @@ export function GamblingModal({
     if (res.totalPayout > 0) {
       addSilver(res.totalPayout);
     }
+    onRoundOutcome?.(!res.caughtCheating && res.netProfit > 0);
     setLastSicBo(res);
     setStatus(res.summary);
     if (res.caughtCheating) {
@@ -102,12 +105,13 @@ export function GamblingModal({
     if (res.payout > 0) {
       addSilver(res.payout);
     }
+    onRoundOutcome?.(res.outcome === 'win');
     setLastPaiGow(res);
     setStatus(res.message);
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Gambling" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -263,8 +267,8 @@ export function GamblingModal({
                 <div>
                   <div style={{ display: 'flex', gap: 12, fontSize: 28, marginBottom: 10 }}>
                     {lastSicBo.dice.map((d, i) => (
-                      <span key={i} className="pill" style={{ fontSize: 22, padding: '8px 14px' }}>
-                        [{d}]
+                      <span key={i} className="ivory-die" aria-label={String(d)}>
+                        {String.fromCodePoint(0x267f + d)}
                       </span>
                     ))}
                   </div>
@@ -281,7 +285,7 @@ export function GamblingModal({
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             <div className="r-box">
-              <h3>UIPaiGow — Chia Bài Cửu</h3>
+              <h3>Chia Bài Cửu</h3>
               <p className="r-muted" style={{ marginBottom: 12 }}>
                 Bộ bài 32 quân truyền thống (Thiên, Địa, Nhân, Hòa, Chí Tôn Bảo). Đặt cược rồi so điểm với Nhà cái.
               </p>

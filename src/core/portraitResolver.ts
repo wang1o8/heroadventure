@@ -97,20 +97,28 @@ export function resolvePortraitUrl(
     if (dlc3Url) return dlc3Url;
   }
 
-  const list = byName[portraitIdOrPathId];
+  const lookupKey = portraitIdOrPathId.startsWith('C_')
+    ? portraitIdOrPathId.slice(2)
+    : portraitIdOrPathId;
+
+  const list = byName[lookupKey] ?? byName[portraitIdOrPathId];
   if (list && list.length > 0) {
     const pid = list[Math.min(variantIndex, list.length - 1)];
     return `./assets/portraits_exact/${pid}.png`;
   }
-  const base = portraitIdOrPathId.split('-')[0];
+  const base = lookupKey.split('-')[0];
   const baseList = byName[base];
   if (baseList && baseList.length > 0) {
     return `./assets/portraits_exact/${baseList[0]}.png`;
   }
-  if (portraitIdOrPathId === '100') {
-    return DEFAULT_FALLBACK_PORTRAIT;
+  if (/^-?\d{7,}$/.test(lookupKey)) {
+    return `./assets/portraits_exact/${lookupKey}.png`;
   }
-  return `./assets/portraits_exact/${portraitIdOrPathId}.png`;
+  const defaultList = byName['100'];
+  if (defaultList && defaultList.length > 0) {
+    return `./assets/portraits_exact/${defaultList[0]}.png`;
+  }
+  return DEFAULT_FALLBACK_PORTRAIT;
 }
 
 export function getPortraitUrl(portraitIdOrPathId: string, variantIndex = 0): string {

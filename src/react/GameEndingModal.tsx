@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { EndingDef } from '../core/gameCatalogs';
 import type { ScenarioVM } from '../story/scenarioVM';
+import { loadUnlockedAchievements, UNLOCKED_ACH_STORAGE_KEY } from './CharacterCreate';
 
 export const ENDINGS_STORAGE_KEY = 'hero_wuxia_endings_v1';
+
+const ENDING_ACHIEVEMENT_UIDS: Record<string, string> = {
+  end001: '29',
+  end009: '30',
+  end005: '31',
+  end004: '32',
+  end030: '101',
+  end050: '2001',
+};
 
 const FATAL_ENDING_IDS = new Set([
   'end001',
@@ -61,6 +71,14 @@ export function persistUnlockedEnding(endingId: string): string[] {
   const arr = [...existing];
   try {
     localStorage.setItem(ENDINGS_STORAGE_KEY, JSON.stringify(arr));
+    const achUid = ENDING_ACHIEVEMENT_UIDS[endingId.toLowerCase()];
+    if (achUid) {
+      const achSet = loadUnlockedAchievements();
+      if (!achSet.has(achUid)) {
+        achSet.add(achUid);
+        localStorage.setItem(UNLOCKED_ACH_STORAGE_KEY, JSON.stringify([...achSet]));
+      }
+    }
   } catch {
     // ignore storage quota errors
   }
@@ -84,9 +102,10 @@ export function resolveEndingRecord(endingId: string, catalog: EndingDef[]): End
   );
   if (exact) return exact;
 
-  const numMatch = lower.match(/(?:end)?0*(\d{1,3})/);
-  if (numMatch) {
-    const uid = Number(numMatch[1]);
+  const explicitMatch = lower.match(/^(?:end|ending)0*(\d{1,3})(?:\.[a-z]+)?$|^0*(\d{1,3})$/);
+  const matchedDigits = explicitMatch?.[1] ?? explicitMatch?.[2];
+  if (matchedDigits) {
+    const uid = Number(matchedDigits);
     const padded = `end${String(uid).padStart(3, '0')}`;
     const byUid = catalog.find((e) => e.uid === uid || e.id.toLowerCase() === padded);
     if (byUid) return byUid;

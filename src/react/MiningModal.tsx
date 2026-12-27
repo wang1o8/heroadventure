@@ -133,7 +133,7 @@ export function MiningModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Mining" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" style={{ maxWidth: 820 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -171,7 +171,7 @@ export function MiningModal({
                   setTick((t) => t + 1);
                 }}
               >
-                {nodes.slice(0, 48).map((n) => (
+                {nodes.map((n) => (
                   <option key={n.uid} value={n.id}>
                     {n.name} (Cấp {n.level} · Trữ lượng {n.maxNum})
                   </option>

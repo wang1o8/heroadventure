@@ -299,6 +299,11 @@ const FRIENDLY_STORY_TITLES: Record<string, { title: string; hint: string; mapId
     hint: 'Rèn luyện bản thân, nâng cao danh vọng và khám phá các đại thành Trung Nguyên.',
     mapId: '1100',
   },
+  'M1100-27': {
+    title: 'Thuần phục dã thú · Vô Danh Thôn',
+    hint: 'Trò chuyện với Lưu Thập Bát ở Vô Danh Tiểu Thôn để học thuật thuần thú.',
+    mapId: '1100',
+  },
 };
 
 /** Pure-JS RFC 1321 MD5 matching Python hashlib.md5(key.lower().encode('utf-8')) */
@@ -382,6 +387,7 @@ export class StoryEngine {
   completedStories = new Set<string>();
   closedStories = new Set<string>();
   timedOutStories = new Set<string>();
+  failedStories = new Set<string>();
   activeStories = new Map<string, ActiveStoryRecord>();
   watchedVideos = new Set<string>();
   hearsayLogs: Array<{ key: string; text: string; day: number }> = [];
@@ -479,7 +485,10 @@ export class StoryEngine {
     this.completedStories.clear();
     this.closedStories.clear();
     this.timedOutStories.clear();
+    this.failedStories.clear();
     this.activeStories.clear();
+    this.pinnedIds = null;
+    this.encounterDays.clear();
     this.watchedVideos.clear();
     this.hearsayLogs = [];
     this.newsLogs = [];
@@ -516,7 +525,7 @@ export class StoryEngine {
     for (const sid of ch.stories) {
       if (this.completedStories.has(sid)) {
         completed++;
-      } else if (!nextStoryId) {
+      } else if (!nextStoryId && !this.isStoryEnded(sid)) {
         nextStoryId = sid;
       }
     }
@@ -597,20 +606,19 @@ export class StoryEngine {
       // traversal otherwise always targets Luo before the player can select Hua.
       prepareForestOpening(shard);
       for (const graph of Object.values(shard)) {
-        // Legacy shards stored ChangePartnerNode.state itself in "join".
+        // All exported shards stored ChangePartnerNode.state itself in "join".
         // Unity uses 0 for adding a partner and 1 for removing one.
         const mask = this.dlcMasks.get(graph.id);
         if (mask && !graph.openConds?.some(c => c.c === 'HaveDlcCondition' && c.dlc === mask)) {
           graph.openConds = [{ c: 'HaveDlcCondition', dlc: mask }, ...(graph.openConds ?? [])];
         }
-        if (mask || this.partnerStories.has(graph.id)) {
-          for (const node of Object.values(graph.nodes)) {
-            if (node.t === 'party' && node.join !== undefined) node.join = !node.join;
-            // The source bundle contains just the graph header, no dialogue or actor steps.
-            if (node.t === 'scen' && ['R10015-2_0','M2346-3_2_2','M2348-1_4_3b','heibian-hide'].includes(node.k ?? '')) node.t = 'pass';
-          }
+        for (const node of Object.values(graph.nodes)) {
+          if (node.t === 'party' && node.join !== undefined) node.join = !node.join;
+          // Header-only scenarios have 0 steps in the source bundle; pass straight through.
+          if (node.t === 'scen' && ['R10015-2_0','M2346-3_2_2','M2348-1_4_3b','heibian-hide','M20100-1003_0','M20100-1004_0','Battle-1100_0'].includes(node.k ?? '')) node.t = 'pass';
         }
         if (courtTitles[graph.id]) graph.title = courtTitles[graph.id];
+        else if (FRIENDLY_STORY_TITLES[graph.id]) graph.title = FRIENDLY_STORY_TITLES[graph.id].title;
         else if (this.chapterTitles.has(graph.id) && (!graph.title || graph.title === graph.id)) {
           graph.title = this.chapterTitles.get(graph.id)!;
         }
@@ -664,6 +672,10 @@ export class StoryEngine {
   }
 
   markCompleted(storyId: string, day = 1): void {
+    if (!storyId) return;
+    if (this.closedStories.has(storyId) || this.timedOutStories.has(storyId) || this.failedStories.has(storyId)) {
+      return;
+    }
     this.completedStories.add(storyId);
     const rec = this.activeStories.get(storyId);
     if (rec) {
@@ -688,6 +700,19 @@ export class StoryEngine {
 
   markTimedOut(storyId: string): void {
     if (storyId) this.timedOutStories.add(storyId);
+  }
+
+  markFailed(storyId: string): void {
+    if (storyId) this.failedStories.add(storyId);
+  }
+
+  isStoryEnded(storyId: string): boolean {
+    return (
+      this.completedStories.has(storyId) ||
+      this.closedStories.has(storyId) ||
+      this.timedOutStories.has(storyId) ||
+      this.failedStories.has(storyId)
+    );
   }
 
   addHearsay(key: string, text: string, day: number): void {
@@ -818,6 +843,13 @@ export class StoryEngine {
     return null;
   }
 
+  private getCachedStoryGraph(storyId: string): MasterStoryGraph | undefined {
+    for (const shard of this.graphCache.values()) {
+      if (shard[storyId]) return shard[storyId];
+    }
+    return undefined;
+  }
+
   /**
    * Resolves the next StoryNode ID to resume after a StoryFightRequest finishes.
    * Aligns Unity BattleFinishResult semantics: victory/win -> 0, defeat/lose -> 1, flee/escape -> 3.
@@ -825,27 +857,55 @@ export class StoryEngine {
   resumeAfterFight(
     outcome: BattleOutcomeInput,
     options?: { condIndex?: number; hidden?: boolean; dlcBranch?: 0 | 1 | 2 },
+    ctx?: StoryEvaluationContext,
   ): { storyId: string; nextNodeId: string | null } | null {
     this.lastBattleResult = battleOutcomeToResultCode(outcome);
     const req = this.pendingFight;
     this.pendingFight = null;
     if (!req) return null;
 
+    const evalCtx: StoryEvaluationContext | undefined = ctx
+      ? { ...ctx, lastBattleResult: ctx.lastBattleResult ?? this.lastBattleResult }
+      : undefined;
+
+    const pickFromNexts = (list: string[] | undefined, fallback: string | null): string | null => {
+      if (evalCtx && list && list.length > 0) {
+        const g = this.getCachedStoryGraph(req.storyId);
+        if (g) {
+          for (const tid of list) {
+            const targetNode = g.nodes[tid];
+            if (targetNode && this.canNodeRun(targetNode, g, evalCtx)) {
+              return tid;
+            }
+          }
+        }
+      }
+      return fallback;
+    };
+
     let nextNodeId: string | null;
     if (outcome === 'win' || outcome === 'victory') {
-      if (options?.hidden && req.winHidden) nextNodeId = req.winHidden;
-      else if (typeof options?.condIndex === 'number' && req.condWins?.[options.condIndex]) {
+      if (options?.hidden && (req.winHidden || req.winHiddenNexts?.length)) {
+        nextNodeId = pickFromNexts(req.winHiddenNexts, req.winHidden ?? req.winNodeId);
+      } else if (typeof options?.condIndex === 'number' && req.condWins?.[options.condIndex]) {
         nextNodeId = req.condWins[options.condIndex] ?? req.winNodeId;
-      } else if (options?.dlcBranch === 1 && req.win1) nextNodeId = req.win1;
-      else if (options?.dlcBranch === 2 && req.win2) nextNodeId = req.win2;
-      else nextNodeId = req.winNodeId;
+      } else if (options?.dlcBranch === 1 && req.win1) {
+        nextNodeId = req.win1;
+      } else if (options?.dlcBranch === 2 && req.win2) {
+        nextNodeId = req.win2;
+      } else {
+        nextNodeId = pickFromNexts(req.winNexts, req.winNodeId);
+      }
     } else if (outcome === 'escape' || outcome === 'flee') {
-      nextNodeId = req.escapeNodeId ?? req.loseNodeId;
+      nextNodeId = pickFromNexts(req.escapeNexts, req.escapeNodeId ?? req.loseNodeId);
     } else {
-      if (options?.hidden && req.loseHidden) nextNodeId = req.loseHidden;
-      else if (typeof options?.condIndex === 'number' && req.condLoses?.[options.condIndex]) {
+      if (options?.hidden && (req.loseHidden || req.loseHiddenNexts?.length)) {
+        nextNodeId = pickFromNexts(req.loseHiddenNexts, req.loseHidden ?? req.loseNodeId);
+      } else if (typeof options?.condIndex === 'number' && req.condLoses?.[options.condIndex]) {
         nextNodeId = req.condLoses[options.condIndex] ?? req.loseNodeId;
-      } else nextNodeId = req.loseNodeId;
+      } else {
+        nextNodeId = pickFromNexts(req.loseNexts, req.loseNodeId);
+      }
     }
     return { storyId: req.storyId, nextNodeId };
   }
@@ -901,6 +961,8 @@ export class StoryEngine {
       }
       entryId = resumeId;
     } else {
+      // A locked continuation is not a new start. Replaying the prefix can award loot twice.
+      if (this.getSuspendedNodeIds(graph.id, ctx.scenario).length) return false;
       if (!this.isGraphConditionMet(graph, ctx)) return false;
       if (graph.playEntries && graph.playEntries.length > 0) {
         for (const eid of graph.playEntries) {
@@ -926,6 +988,7 @@ export class StoryEngine {
     this.markStarted(graph, ctx.day ?? 1);
     this.clearSuspended(graph.id, ctx.scenario);
 
+    let endedWithoutCompletion = false;
     const wrappedCb: StoryExecutionCallbacks = {
       ...cb,
       onHearsay: (key, msg) => {
@@ -937,17 +1000,21 @@ export class StoryEngine {
         cb.onNews?.(newsType, key, msg);
       },
       onStoryClose: (targetId) => {
-        this.markClosed(targetId);
-        this.clearSuspended(targetId, ctx.scenario);
+        if (!targetId || targetId === graph.id) endedWithoutCompletion = true;
+        this.markClosed(targetId || graph.id);
+        this.clearSuspended(targetId || graph.id, ctx.scenario);
         cb.onStoryClose?.(targetId);
       },
       onStoryFail: (sid) => {
-        this.clearSuspended(sid, ctx.scenario);
+        if (!sid || sid === graph.id) endedWithoutCompletion = true;
+        this.markFailed(sid || graph.id);
+        this.clearSuspended(sid || graph.id, ctx.scenario);
         cb.onStoryFail?.(sid);
       },
       onStoryTimeout: (sid) => {
-        this.markTimedOut(sid);
-        this.clearSuspended(sid, ctx.scenario);
+        if (!sid || sid === graph.id) endedWithoutCompletion = true;
+        this.markTimedOut(sid || graph.id);
+        this.clearSuspended(sid || graph.id, ctx.scenario);
         cb.onStoryTimeout?.(sid);
       },
     };
@@ -1004,6 +1071,10 @@ export class StoryEngine {
 
       const res = executeActionNode(node, graph.id, this.getStoryTitle(graph.id), ctx, wrappedCb);
 
+      if (res.suspendReason === 'unsupported') {
+        this.suspendStory(graph.id, [curId], ctx.scenario);
+        return false;
+      }
       if (res.suspendReason === 'fight' && res.fightRequest) {
         this.setPendingFight(res.fightRequest);
         cb.onFightRequest?.(res.fightRequest);
@@ -1051,12 +1122,17 @@ export class StoryEngine {
       }
     }
 
+    const remaining = queue.filter(id => !visited.has(id));
+    if (remaining.length) {
+      this.suspendStory(graph.id, [...this.getSuspendedNodeIds(graph.id, ctx.scenario), ...remaining], ctx.scenario);
+      return true;
+    }
     if (suspended) {
       return hops > 1;
     }
 
     this.clearSuspended(graph.id, ctx.scenario);
-    if (!graph.repeat) {
+    if (!graph.repeat && !endedWithoutCompletion) {
       this.markCompleted(graph.id, ctx.day ?? 1);
     }
     return true;
@@ -1080,7 +1156,7 @@ export class StoryEngine {
       for (const sid of ctx.scenario.suspendedNodes.keys()) suspendedIds.add(sid);
     }
     for (const sid of suspendedIds) {
-      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+      if (this.isStoryEnded(sid)) {
         continue;
       }
       const g = await this.getStoryGraph(sid);
@@ -1117,14 +1193,14 @@ export class StoryEngine {
     for (const sid of candidates) {
       if (seen.has(sid)) continue;
       seen.add(sid);
-      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+      if (this.isStoryEnded(sid)) {
         continue;
       }
       if (this.getSuspendedNodeIds(sid, ctx.scenario).length > 0) continue;
 
       const g = await this.getStoryGraph(sid);
       if (!g || g.headless) continue;
-      if (ctx.onWorldMap && g.maps.length && !g.maps.includes(ctx.currentMapId ?? '') &&
+      if (ctx.onWorldMap && g.maps.length && !g.maps.includes(ctx.currentWorldMapId || mapId) &&
           ![...(g.openConds ?? []), ...(g.playConds ?? [])].some(c => c.c === 'WorldMapAreaCondition' ||
             c.branches?.some(path => path.some(x => x.c === 'WorldMapAreaCondition')))) continue;
       if (!this.isGraphConditionMet(g, ctx)) continue;
@@ -1167,7 +1243,7 @@ export class StoryEngine {
       for (const sid of ctx.scenario.suspendedNodes.keys()) suspendedIds.add(sid);
     }
     for (const sid of suspendedIds) {
-      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+      if (this.isStoryEnded(sid)) {
         continue;
       }
       const g = await this.getStoryGraph(sid);
@@ -1198,7 +1274,7 @@ export class StoryEngine {
     for (const sid of npcStories) {
       if (seen.has(sid)) continue;
       seen.add(sid);
-      if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+      if (this.isStoryEnded(sid)) {
         continue;
       }
       if (this.getSuspendedNodeIds(sid, ctx.scenario).length > 0) continue;
@@ -1228,7 +1304,7 @@ export class StoryEngine {
     const ordered = CANONICAL_MAP_AUTO_ORDER[mapId];
     if (ordered && ordered.length > 0) {
       for (const sid of ordered) {
-        if (this.completedStories.has(sid) || this.closedStories.has(sid) || this.timedOutStories.has(sid)) {
+        if (this.isStoryEnded(sid)) {
           continue;
         }
         const g = await this.getStoryGraph(sid);
@@ -1256,7 +1332,7 @@ export class StoryEngine {
     const ctx = this.toEvalContext(flagsOrCtx);
     for (const sid of candidateIds) {
       if (!ignoreCompleted && this.completedStories.has(sid)) continue;
-      if (this.closedStories.has(sid) || this.timedOutStories.has(sid)) continue;
+      if (this.closedStories.has(sid) || this.timedOutStories.has(sid) || this.failedStories.has(sid)) continue;
       const g = await this.getStoryGraph(sid);
       if (!g) continue;
       if (this.isGraphConditionMet(g, ctx)) {
@@ -1272,6 +1348,25 @@ export class StoryEngine {
   /**
    * Progressive primary objective for HUD .r-tracker & Ký Sự top banner.
    */
+  // Automatic encounters are keyed by story step so a new objective can still run today.
+  readonly encounterDays = new Map<string,number>();
+
+  private pinnedIds: string[] | null = null;
+  // A null list auto-tracks until the player customizes the HUD.
+  pinnedGoals(goals: StoryTrackerGoal[]): StoryTrackerGoal[] {
+    if (!this.pinnedIds) return goals.filter(g => !g.storyId.startsWith('quest:')).slice(0, 3);
+    const byId = new Map(goals.map(goal => [goal.storyId, goal]));
+    return this.pinnedIds.flatMap(id => byId.get(id) ?? []).slice(0, 3);
+  }
+
+  toggleGoal(id: string, goals: StoryTrackerGoal[]): void {
+    const ids = this.pinnedGoals(goals).map(g => g.storyId);
+    if (ids.includes(id)) this.pinnedIds = ids.filter(key => key !== id);
+    else if (ids.length < 3 && goals.some(g => g.storyId === id)) this.pinnedIds = [...ids,id];
+  }
+
+  automaticGoals(): void { this.pinnedIds = null; }
+
   getPrimaryTracker(flags: ReadonlySet<string>): StoryTrackerGoal {
     if (flags.has('Role1-1 Hai không tướng giúp') && !this.completedStories.has('Role1-4-1')) {
       return { groupName: 'Chính tuyến', storyId: 'Role1-4-1', title: 'Rời rừng', hint: 'Ra bản đồ lớn để tiếp tục hành trình.', mapId: '1000' };
@@ -1312,7 +1407,7 @@ export class StoryEngine {
     }
     for (const rec of [...this.activeStories.values()].sort((a, b) =>
       Number(this.isCourtStory(b.id)) - Number(this.isCourtStory(a.id)))) {
-      if (!rec.completed && !this.closedStories.has(rec.id) && !this.timedOutStories.has(rec.id)) {
+      if (!rec.completed && !this.closedStories.has(rec.id) && !this.timedOutStories.has(rec.id) && !this.failedStories.has(rec.id)) {
         return {
           groupName: rec.groupName,
           storyId: rec.id,
@@ -1375,6 +1470,9 @@ export class StoryEngine {
       completedStories: [...this.completedStories],
       closedStories: [...this.closedStories],
       timedOutStories: [...this.timedOutStories],
+      failedStories: [...this.failedStories],
+      encounterDays: [...this.encounterDays.entries()],
+      pinnedIds: this.pinnedIds?.slice() ?? null,
       activeStories: [...this.activeStories.values()],
       watchedVideos: [...this.watchedVideos],
       hearsayLogs: this.hearsayLogs,
@@ -1389,6 +1487,9 @@ export class StoryEngine {
     completedStories?: string[];
     closedStories?: string[];
     timedOutStories?: string[];
+    failedStories?: string[];
+    encounterDays?: [string,number][];
+    pinnedIds?: string[] | null;
     activeStories?: ActiveStoryRecord[];
     watchedVideos?: string[];
     hearsayLogs?: Array<{ key: string; text: string; day: number }>;
@@ -1399,9 +1500,12 @@ export class StoryEngine {
   }): void {
     this.reset();
     if (!snap) return;
+    for (const [key,day] of snap.encounterDays ?? []) this.encounterDays.set(key,day);
+    if (Array.isArray(snap.pinnedIds)) this.pinnedIds = [...new Set(snap.pinnedIds)].slice(0,3);
     for (const id of snap.completedStories ?? []) this.completedStories.add(id);
     for (const id of snap.closedStories ?? []) this.closedStories.add(id);
     for (const id of snap.timedOutStories ?? []) this.timedOutStories.add(id);
+    for (const id of snap.failedStories ?? []) this.failedStories.add(id);
     for (const rec of snap.activeStories ?? []) {
       const title = rec.title === rec.id ? this.getStoryTitle(rec.id) : courtTitles[rec.id] ?? rec.title;
       this.activeStories.set(rec.id, { ...rec, title, tip: rec.tip?.replace(rec.id, title) });

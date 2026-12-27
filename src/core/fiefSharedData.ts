@@ -360,21 +360,28 @@ export class FiefSharedData {
       const garrisonIds = this.garrison[bKey] ?? [];
       let score = lv * (extB?.scorePer ?? 25) + garrisonIds.length * 15;
 
-      // Resolve garrisoned NPC names/rawKeys for synergy matching
+      // Resolve garrisoned NPC names/rawKeys for synergy matching (exact + case/whitespace-normalized)
       const garrisonKeys = new Set<string>();
+      const addKey = (val?: string) => {
+        if (!val) return;
+        garrisonKeys.add(val);
+        garrisonKeys.add(val.trim().toLowerCase());
+      };
       for (const npcId of garrisonIds) {
-        garrisonKeys.add(npcId);
+        addKey(npcId);
         const info = npcLookup?.(npcId);
-        if (info?.rawKey) garrisonKeys.add(info.rawKey);
-        if (info?.rawName) garrisonKeys.add(info.rawName);
-        if (info?.name) garrisonKeys.add(info.name);
+        if (info?.rawKey) addKey(info.rawKey);
+        if (info?.rawName) addKey(info.rawName);
+        if (info?.name) addKey(info.name);
       }
 
       if (extB) {
         for (const hUid of extB.npcHelperIds) {
           const helper = helperMap.get(hUid);
           if (!helper || helper.npcs.length === 0) continue;
-          const matched = helper.npcs.every((reqName) => garrisonKeys.has(reqName));
+          const matched = helper.npcs.every(
+            (reqName) => garrisonKeys.has(reqName) || garrisonKeys.has(reqName.trim().toLowerCase()),
+          );
           if (matched) {
             score += helper.gainNum + Math.round((score * helper.gainRatio) / 100);
             if (!seenHelperUids.has(helper.uid)) {

@@ -11,6 +11,13 @@ export type AnimAction =
   | 'die'
   | 'work1'
   | 'sit'
+  | 'rest1'
+  | 'rest2'
+  | 'rest3'
+  | 'sitspe1'
+  | 'sitspe2'
+  | 'sitspe3'
+  | 'qianxing'
   | 'spe1'
   | 'spe2'
   | 'spe3';
@@ -55,7 +62,18 @@ export function getClipMeta(charId: string, dir: 'Z' | 'B', action: AnimAction):
       return {
         sr: action === 'walk' ? 6 : 5,
         stop: frames.length / 6,
-        loop: action === 'stand1' || action === 'stand2' || action === 'walk' || action === 'sit',
+        loop:
+          action === 'stand1' ||
+          action === 'stand2' ||
+          action === 'walk' ||
+          action === 'sit' ||
+          action === 'rest1' ||
+          action === 'rest2' ||
+          action === 'rest3' ||
+          action === 'sitspe1' ||
+          action === 'sitspe2' ||
+          action === 'sitspe3' ||
+          action === 'qianxing',
         f: frames,
       };
     }
@@ -131,7 +149,19 @@ export class CharacterAnimator {
       for (const act of actions) {
         const key = `${d}:${act}`;
         if (this.clips.has(key)) continue;
-        const alternate: Partial<Record<AnimAction, AnimAction>> = { spe1:'spe2', spe2:'spe1', sit:'stand2', stand2:'stand1' };
+        const alternate: Partial<Record<AnimAction, AnimAction>> = {
+          spe1: 'spe2',
+          spe2: 'spe1',
+          sit: 'stand2',
+          rest1: 'sit',
+          rest2: 'sit',
+          rest3: 'sit',
+          sitspe1: 'sit',
+          sitspe2: 'sit',
+          sitspe3: 'sit',
+          qianxing: 'walk',
+          stand2: 'stand1',
+        };
         const alt = alternate[act];
         const meta = getClipMeta(this.charId, d, act) ?? (alt && getClipMeta(this.charId, d, alt));
         if (!meta) continue;
@@ -155,8 +185,16 @@ export class CharacterAnimator {
   }
 
   sample(dt: number, speedMultiplier = 1): Texture | null {
+    const fallbackKey =
+      this.action === 'sitspe1' || this.action === 'sitspe2' || this.action === 'sitspe3' ||
+      this.action === 'rest1' || this.action === 'rest2' || this.action === 'rest3'
+        ? `${this.dir}:sit`
+        : this.action === 'qianxing'
+          ? `${this.dir}:walk`
+          : null;
     const loaded =
       this.clips.get(`${this.dir}:${this.action}`) ??
+      (fallbackKey ? this.clips.get(fallbackKey) : undefined) ??
       this.clips.get(`${this.dir}:stand1`) ??
       this.clips.get(`${this.dir}:stand2`) ??
       this.clips.get(`Z:stand2`) ??

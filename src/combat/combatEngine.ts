@@ -23,6 +23,8 @@ import type {
 export const GRID_COLS = 7;
 export const GRID_ROWS = 5;
 export const ATB_MAX = 1000;
+export const ATB_MIN = -500;
+export const MIN_ACTION = -500;
 
 export function manhattan(x1: number, y1: number, x2: number, y2: number): number {
   return Math.abs(x1 - x2) + Math.abs(y1 - y2);
@@ -45,6 +47,68 @@ function isBehindFacing(attackerX: number, attackerY: number, target: CombatUnit
 
 function emptyAuraMods(): AuraModifiers {
   return { atkPct: 0, defPct: 0, spdPct: 0, critPct: 0, dodgePct: 0, atbPerTurn: 0 };
+}
+
+type PassiveUnitSource = {
+  dualStrikeChance?: number;
+  critBonus?: number;
+  critMultBonus?: number;
+  antiCrit?: number;
+  reflectPct?: number;
+  atkFlat?: number;
+  defFlat?: number;
+  mpCostPct?: number;
+};
+
+function extractUnitPassives(src?: PassiveUnitSource): Partial<CombatUnit> {
+  if (!src) return {};
+  const out: Partial<CombatUnit> = {};
+  if (typeof src.dualStrikeChance === 'number' && Number.isFinite(src.dualStrikeChance)) {
+    out.dualStrikeChance = Math.max(0, src.dualStrikeChance);
+  }
+  if (typeof src.critBonus === 'number' && Number.isFinite(src.critBonus)) {
+    out.critBonus = src.critBonus;
+  }
+  if (typeof src.critMultBonus === 'number' && Number.isFinite(src.critMultBonus)) {
+    out.critMultBonus = Math.max(0, src.critMultBonus);
+  }
+  if (typeof src.antiCrit === 'number' && Number.isFinite(src.antiCrit)) {
+    out.antiCrit = src.antiCrit;
+  }
+  if (typeof src.reflectPct === 'number' && Number.isFinite(src.reflectPct)) {
+    out.reflectPct = Math.max(0, src.reflectPct);
+  }
+  if (typeof src.atkFlat === 'number' && Number.isFinite(src.atkFlat)) {
+    out.atkFlat = src.atkFlat;
+  }
+  if (typeof src.defFlat === 'number' && Number.isFinite(src.defFlat)) {
+    out.defFlat = src.defFlat;
+  }
+  if (typeof src.mpCostPct === 'number' && Number.isFinite(src.mpCostPct)) {
+    out.mpCostPct = src.mpCostPct;
+  }
+  return out;
+}
+
+function finiteNum(val: number | undefined, fallback: number, min = -Infinity): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, val);
+}
+
+/** Deterministic Mulberry32 PRNG returning floats in [0, 1) */
+export function createSeededRng(seed: number): () => number {
+  let state = (Math.floor(seed) || 1) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface CombatEngineOptions {
+  seed?: number;
+  rng?: () => number;
 }
 
 /**
@@ -70,6 +134,8 @@ export class CombatEngine {
   selectedSkillId = 'basic_slash';
   logs: string[] = [];
   outcome: 'ongoing' | 'victory' | 'defeat' = 'ongoing';
+  outcomeConditionIndex: number | undefined = undefined;
+  outcomeHidden = false;
   phase: CombatPhase = 'battle';
   encounter: EncounterDef | null = null;
   couldRetreat = true;
@@ -83,8 +149,46 @@ export class CombatEngine {
   swornAllyIds: string[] = [];
   terrainBlockedCells = new Set<string>();
   private pendingAmbush = false;
+  private rng: () => number;
+  private configuredSeed?: number;
 
   onConsumeItem?: (itemId: string, qty: number) => void;
+
+  constructor(options?: CombatEngineOptions) {
+    this.rng = this.resolveRng(options);
+  }
+
+  private resolveRng(options?: CombatEngineOptions): () => number {
+    if (options?.rng) {
+      this.configuredSeed = options.seed;
+      return options.rng;
+    }
+    if (typeof options?.seed === 'number' && Number.isFinite(options.seed)) {
+      this.configuredSeed = options.seed;
+      return createSeededRng(options.seed);
+    }
+    this.configuredSeed = undefined;
+    return () => Math.random();
+  }
+
+  setSeed(seed: number): void {
+    this.configuredSeed = seed;
+    this.rng = createSeededRng(seed);
+  }
+
+  setRng(rng?: () => number): void {
+    this.configuredSeed = undefined;
+    this.rng = rng ?? (() => Math.random());
+  }
+
+  get activeSeed(): number | undefined {
+    return this.configuredSeed;
+  }
+
+  private nextRandom(): number {
+    const v = this.rng();
+    return Number.isFinite(v) ? Math.min(0.999999999, Math.max(0, v)) : Math.random();
+  }
 
   setTerrainBlockedCells(blockedCells: Set<string>): void {
     this.terrainBlockedCells = new Set(blockedCells);
@@ -191,19 +295,39 @@ export class CombatEngine {
 
   start(
     encounter: EncounterDef,
-    heroStats?: { charId?: string; name?: string; maxHp?: number; maxMp?: number; atk?: number; def?: number; spd?: number },
-    allies?: Array<{ id: string; name: string; rawName?: string; sprite: string; maxHp: number; maxMp: number; atk: number; def: number; spd: number; auras?: BattleAuraInstance[]; skills?: SkillDef[] }>,
+    heroStats?: { charId?: string; name?: string; maxHp?: number; maxMp?: number; atk?: number; def?: number; spd?: number } & PassiveUnitSource,
+    allies?: Array<{ id: string; name: string; rawName?: string; sprite: string; maxHp: number; maxMp: number; atk: number; def: number; spd: number; auras?: BattleAuraInstance[]; skills?: SkillDef[] } & PassiveUnitSource>,
     ambush = false,
+    options?: CombatEngineOptions,
   ): void {
+    if (options) {
+      this.rng = this.resolveRng(options);
+    } else if (this.configuredSeed !== undefined) {
+      this.rng = createSeededRng(this.configuredSeed);
+    }
     this.battleSetup = null;
     this.encounter = encounter;
     this.outcome = 'ongoing';
+    this.outcomeConditionIndex = undefined;
+    this.outcomeHidden = false;
     this.phase = 'battle';
     this.couldRetreat = encounter.couldRetreat !== false;
     this.round = 1;
     this.turnsTaken = 0;
     this.pendingAmbush = ambush;
-    this.obstacles = (encounter.obstacles ?? []).map((o) => ({ ...o, destroyed: Boolean(o.destroyed) }));
+    this.obstacles = (encounter.obstacles ?? []).map((o) => {
+      const destroyed = Boolean(o.destroyed);
+      const maxHp = Math.max(1, finiteNum(o.maxHp, 1));
+      const hp = destroyed ? 0 : Math.max(1, finiteNum(o.hp, 1));
+      return {
+        ...o,
+        gx: Math.trunc(finiteNum(o.gx, 0)),
+        gy: Math.trunc(finiteNum(o.gy, 0)),
+        hp,
+        maxHp,
+        destroyed,
+      };
+    });
     this.brokenObstacleDrops = [];
     this.logs = [
       ambush
@@ -211,19 +335,23 @@ export class CombatEngine {
         : `⚔️ Bắt đầu trận: ${encounter.name}`,
     ];
 
-    const heroSpd = (heroStats?.spd ?? 14) + (ambush ? 12 : 0);
+    const heroMaxHp = finiteNum(heroStats?.maxHp, 220, 1);
+    const heroMaxMp = finiteNum(heroStats?.maxMp, 100, 0);
+    const heroAtk = finiteNum(heroStats?.atk, 42, 1);
+    const heroDef = finiteNum(heroStats?.def, 12, 0);
+    const heroSpd = finiteNum(heroStats?.spd, 14, 4) + (ambush ? 12 : 0);
     const hero: CombatUnit = {
       id: 'hero',
       name: heroStats?.name || 'Thiếu Hiệp',
       charId: heroStats?.charId,
       team: 'player',
       sprite: `./assets/sprites/Z${heroStats?.charId ?? '100'}_stand1_01.png`,
-      hp: heroStats?.maxHp ?? 220,
-      maxHp: heroStats?.maxHp ?? 220,
-      mp: heroStats?.maxMp ?? 100,
-      maxMp: heroStats?.maxMp ?? 100,
-      atk: heroStats?.atk ?? 42,
-      def: heroStats?.def ?? 12,
+      hp: heroMaxHp,
+      maxHp: heroMaxHp,
+      mp: heroMaxMp,
+      maxMp: heroMaxMp,
+      atk: heroAtk,
+      def: heroDef,
       spd: heroSpd,
       atb: ambush ? ATB_MAX : Math.min(820, 420 + heroSpd * 14),
       facing: 'E',
@@ -240,70 +368,83 @@ export class CombatEngine {
       alive: true,
       auras: [],
       auraModifiers: emptyAuraMods(),
+      ...extractUnitPassives(heroStats),
     };
 
     const allyPositions: Array<[number, number]> = [[0, 1], [0, 3], [1, 0], [1, 4], [0, 2]];
-    const allyUnits: CombatUnit[] = (allies ?? []).slice(0, 5).map((a, idx) => ({
-      id: a.id.startsWith('ally_') ? a.id : `ally_${a.id}`,
-      name: a.name,
-      rawName: a.rawName,
-      team: 'player',
-      sprite: a.sprite,
-      hp: a.maxHp,
-      maxHp: a.maxHp,
-      mp: a.maxMp,
-      maxMp: a.maxMp,
-      atk: a.atk,
-      def: a.def,
-      spd: a.spd,
-      atb: Math.min(760, 360 + a.spd * 12),
-      facing: 'E',
-      dodgeChance: 0.09,
-      blockChance: 0.12,
-      counterChance: 0.14,
-      moveRange: 3,
-      attackRange: 1,
-      shield: 0,
-      gx: allyPositions[idx][0],
-      gy: allyPositions[idx][1],
-      buffs: [],
-      cooldowns: {},
-      alive: true,
-      auras: a.auras ?? [],
-      auraModifiers: emptyAuraMods(),
-      skills: a.skills,
-    }));
+    const allyUnits: CombatUnit[] = (allies ?? []).slice(0, 5).map((a, idx) => {
+      const aMaxHp = finiteNum(a.maxHp, 180, 1);
+      const aMaxMp = finiteNum(a.maxMp, 80, 0);
+      const aSpd = finiteNum(a.spd, 12, 4);
+      return {
+        id: a.id.startsWith('ally_') ? a.id : `ally_${a.id}`,
+        name: a.name,
+        rawName: a.rawName,
+        team: 'player',
+        sprite: a.sprite,
+        hp: aMaxHp,
+        maxHp: aMaxHp,
+        mp: aMaxMp,
+        maxMp: aMaxMp,
+        atk: finiteNum(a.atk, 32, 1),
+        def: finiteNum(a.def, 10, 0),
+        spd: aSpd,
+        atb: Math.min(760, 360 + aSpd * 12),
+        facing: 'E',
+        dodgeChance: 0.09,
+        blockChance: 0.12,
+        counterChance: 0.14,
+        moveRange: 3,
+        attackRange: 1,
+        shield: 0,
+        gx: allyPositions[idx][0],
+        gy: allyPositions[idx][1],
+        buffs: [],
+        cooldowns: {},
+        alive: true,
+        auras: a.auras ?? [],
+        auraModifiers: emptyAuraMods(),
+        skills: a.skills,
+        ...extractUnitPassives(a),
+      };
+    });
 
-    const enemies: CombatUnit[] = encounter.enemies.map((e, i) => ({
-      id: e.id,
-      name: e.name,
-      rawName: e.rawName,
-      team: 'enemy',
-      sprite: e.sprite,
-      hp: e.maxHp,
-      maxHp: e.maxHp,
-      mp: e.maxMp ?? 60,
-      maxMp: e.maxMp ?? 60,
-      atk: e.atk,
-      def: e.def,
-      spd: e.spd,
-      atb: ambush ? 120 + i * 40 : Math.min(720, 320 + e.spd * 12),
-      facing: 'W',
-      dodgeChance: Math.min(0.18, 0.05 + e.spd * 0.003),
-      blockChance: 0.1,
-      counterChance: 0.12,
-      moveRange: e.moveRange,
-      attackRange: e.attackRange,
-      shield: 0,
-      gx: e.gx,
-      gy: e.gy,
-      buffs: [],
-      cooldowns: {},
-      alive: true,
-      auras: e.auras ?? [],
-      auraModifiers: emptyAuraMods(),
-      skills: e.skills,
-    }));
+    const enemies: CombatUnit[] = encounter.enemies.map((e, i) => {
+      const eMaxHp = finiteNum(e.maxHp, 140, 1);
+      const eMaxMp = finiteNum(e.maxMp, 60, 0);
+      const eSpd = finiteNum(e.spd, 12, 4);
+      return {
+        id: e.id,
+        name: e.name,
+        rawName: e.rawName,
+        team: 'enemy',
+        sprite: e.sprite,
+        hp: eMaxHp,
+        maxHp: eMaxHp,
+        mp: eMaxMp,
+        maxMp: eMaxMp,
+        atk: finiteNum(e.atk, 24, 1),
+        def: finiteNum(e.def, 8, 0),
+        spd: eSpd,
+        atb: ambush ? 120 + i * 40 : Math.min(720, 320 + eSpd * 12),
+        facing: 'W',
+        dodgeChance: Math.min(0.18, 0.05 + eSpd * 0.003),
+        blockChance: 0.1,
+        counterChance: 0.12,
+        moveRange: finiteNum(e.moveRange, 3, 1),
+        attackRange: finiteNum(e.attackRange, 1, 1),
+        shield: 0,
+        gx: Math.trunc(finiteNum(e.gx, 0)),
+        gy: Math.trunc(finiteNum(e.gy, 0)),
+        buffs: [],
+        cooldowns: {},
+        alive: true,
+        auras: e.auras ?? [],
+        auraModifiers: emptyAuraMods(),
+        skills: e.skills,
+        ...extractUnitPassives(e),
+      };
+    });
 
     this.units = [hero, ...allyUnits, ...enemies];
     this.relocateEntitiesOutOfTerrainBlockedCells();
@@ -315,20 +456,44 @@ export class CombatEngine {
    */
   startBattleSetup(
     setup: BattleSetup,
-    options: { ambush?: boolean; enterFormation?: boolean; swornAllyIds?: string[] } = {},
+    options: { ambush?: boolean; enterFormation?: boolean; swornAllyIds?: string[]; seed?: number; rng?: () => number } = {},
   ): void {
+    if (options.rng || typeof options.seed === 'number') {
+      this.rng = this.resolveRng({ seed: options.seed, rng: options.rng });
+    } else if (setup.rng || typeof setup.seed === 'number') {
+      this.rng = this.resolveRng({ seed: setup.seed, rng: setup.rng });
+    } else if (this.configuredSeed !== undefined) {
+      this.rng = createSeededRng(this.configuredSeed);
+    }
     this.battleSetup = setup;
     this.encounter = setup.encounter;
     this.outcome = 'ongoing';
+    this.outcomeConditionIndex = undefined;
+    this.outcomeHidden = false;
     this.couldRetreat = setup.couldRetreat;
     this.round = 1;
     this.turnsTaken = 0;
     this.pendingAmbush = Boolean(options.ambush);
     this.swornAllyIds = options.swornAllyIds ?? [];
-    this.obstacles = setup.obstacles.map((o) => ({ ...o, destroyed: Boolean(o.destroyed) }));
+    this.obstacles = setup.obstacles.map((o) => {
+      const destroyed = Boolean(o.destroyed);
+      const maxHp = Math.max(1, finiteNum(o.maxHp, 1));
+      const hp = destroyed ? 0 : Math.max(1, finiteNum(o.hp, 1));
+      return {
+        ...o,
+        gx: Math.trunc(finiteNum(o.gx, 0)),
+        gy: Math.trunc(finiteNum(o.gy, 0)),
+        hp,
+        maxHp,
+        destroyed,
+      };
+    });
     this.brokenObstacleDrops = [];
     this.formationSlots = setup.playerFormationSlots.length > 0
-      ? setup.playerFormationSlots
+      ? setup.playerFormationSlots.map(([sx, sy]) => [
+          Math.trunc(finiteNum(sx, 0)),
+          Math.trunc(finiteNum(sy, 0)),
+        ])
       : [[1, 2], [0, 1], [0, 3], [1, 0], [1, 4], [0, 2]];
     this.minSelect = Math.max(1, setup.minSelect);
     this.maxMembers = Math.max(1, setup.maxMembers);
@@ -382,30 +547,32 @@ export class CombatEngine {
       }
       usedSlots.add(`${pos[0]},${pos[1]}`);
       const ambush = this.pendingAmbush;
-      const spd = spec.spd + (spec.isHero && ambush ? 12 : 0);
+      const maxHp = finiteNum(spec.maxHp, 200, 1);
+      const maxMp = finiteNum(spec.maxMp, 90, 0);
+      const spd = finiteNum(spec.spd, 14, 4) + (spec.isHero && ambush ? 12 : 0);
       playerUnits.push({
         id: unitId,
         name: spec.name,
         rawName: spec.rawName ?? spec.actorKey,
         team: 'player',
         sprite: spec.sprite,
-        hp: spec.maxHp,
-        maxHp: spec.maxHp,
-        mp: spec.maxMp,
-        maxMp: spec.maxMp,
-        atk: spec.atk,
-        def: spec.def,
+        hp: maxHp,
+        maxHp,
+        mp: maxMp,
+        maxMp,
+        atk: finiteNum(spec.atk, 34, 1),
+        def: finiteNum(spec.def, 10, 0),
         spd,
         atb: spec.isHero && ambush ? ATB_MAX : Math.min(800, 380 + spd * 13),
         facing: 'E',
         dodgeChance: Math.min(0.26, 0.08 + spd * 0.004),
         blockChance: spec.isHero ? 0.14 : 0.12,
         counterChance: spec.isHero ? 0.2 : 0.14,
-        moveRange: spec.moveRange ?? 3,
-        attackRange: spec.attackRange ?? 1,
+        moveRange: finiteNum(spec.moveRange, 3, 1),
+        attackRange: finiteNum(spec.attackRange, 1, 1),
         shield: spec.isHero && ambush ? 28 : 0,
-        gx: pos[0],
-        gy: pos[1],
+        gx: Math.trunc(finiteNum(pos[0], 0)),
+        gy: Math.trunc(finiteNum(pos[1], 0)),
         buffs: spec.isHero && ambush ? [{ id: 'atk_up', name: 'Đột kích tiên cơ', turns: 2, remaining: 2, value: 0.22 }] : [],
         cooldowns: {},
         alive: true,
@@ -413,31 +580,39 @@ export class CombatEngine {
         auras: spec.auras ?? [],
         auraModifiers: emptyAuraMods(),
         skills: spec.skills,
+        ...extractUnitPassives(spec),
       });
     });
 
     const npcAllies: CombatUnit[] = setup.allies.map((a, idx) => {
-      const pos = setup.allyPositions[idx % Math.max(1, setup.allyPositions.length)] ?? [2, idx % GRID_ROWS];
+      const rawPos = setup.allyPositions[idx % Math.max(1, setup.allyPositions.length)] ?? [2, idx % GRID_ROWS];
+      const pos: [number, number] = [
+        Math.trunc(finiteNum(rawPos[0], 0)),
+        Math.trunc(finiteNum(rawPos[1], 0)),
+      ];
+      const aHp = finiteNum(a.maxHp, 200, 1);
+      const aMp = finiteNum(a.maxMp, 90, 0);
+      const aSpd = finiteNum(a.spd, 14, 4);
       return {
         id: a.id,
         name: a.name,
         rawName: a.rawName ?? a.actorKey,
         team: 'player',
         sprite: a.sprite,
-        hp: a.maxHp,
-        maxHp: a.maxHp,
-        mp: a.maxMp,
-        maxMp: a.maxMp,
-        atk: a.atk,
-        def: a.def,
-        spd: a.spd,
-        atb: Math.min(720, 340 + a.spd * 12),
+        hp: aHp,
+        maxHp: aHp,
+        mp: aMp,
+        maxMp: aMp,
+        atk: finiteNum(a.atk, 32, 1),
+        def: finiteNum(a.def, 10, 0),
+        spd: aSpd,
+        atb: Math.min(720, 340 + aSpd * 12),
         facing: 'E',
         dodgeChance: 0.09,
         blockChance: 0.12,
         counterChance: 0.12,
-        moveRange: a.moveRange ?? 3,
-        attackRange: a.attackRange ?? 1,
+        moveRange: finiteNum(a.moveRange, 3, 1),
+        attackRange: finiteNum(a.attackRange, 1, 1),
         shield: 0,
         gx: pos[0],
         gy: pos[1],
@@ -449,39 +624,46 @@ export class CombatEngine {
         auras: a.auras ?? [],
         auraModifiers: emptyAuraMods(),
         skills: a.skills,
+        ...extractUnitPassives(a),
       };
     });
 
-    const enemies: CombatUnit[] = setup.encounter.enemies.map((e, i) => ({
-      id: e.id,
-      name: e.name,
-      rawName: e.rawName,
-      team: 'enemy',
-      sprite: e.sprite,
-      hp: e.maxHp,
-      maxHp: e.maxHp,
-      mp: e.maxMp ?? 60,
-      maxMp: e.maxMp ?? 60,
-      atk: e.atk,
-      def: e.def,
-      spd: e.spd,
-      atb: this.pendingAmbush ? 120 + i * 40 : Math.min(720, 320 + e.spd * 12),
-      facing: 'W',
-      dodgeChance: Math.min(0.18, 0.05 + e.spd * 0.003),
-      blockChance: 0.1,
-      counterChance: 0.12,
-      moveRange: e.moveRange,
-      attackRange: e.attackRange,
-      shield: 0,
-      gx: e.gx,
-      gy: e.gy,
-      buffs: [],
-      cooldowns: {},
-      alive: true,
-      auras: e.auras ?? [],
-      auraModifiers: emptyAuraMods(),
-      skills: e.skills,
-    }));
+    const enemies: CombatUnit[] = setup.encounter.enemies.map((e, i) => {
+      const eHp = finiteNum(e.maxHp, 140, 1);
+      const eMp = finiteNum(e.maxMp, 60, 0);
+      const eSpd = finiteNum(e.spd, 12, 4);
+      return {
+        id: e.id,
+        name: e.name,
+        rawName: e.rawName,
+        team: 'enemy',
+        sprite: e.sprite,
+        hp: eHp,
+        maxHp: eHp,
+        mp: eMp,
+        maxMp: eMp,
+        atk: finiteNum(e.atk, 24, 1),
+        def: finiteNum(e.def, 8, 0),
+        spd: eSpd,
+        atb: this.pendingAmbush ? 120 + i * 40 : Math.min(720, 320 + eSpd * 12),
+        facing: 'W',
+        dodgeChance: Math.min(0.18, 0.05 + eSpd * 0.003),
+        blockChance: 0.1,
+        counterChance: 0.12,
+        moveRange: finiteNum(e.moveRange, 3, 1),
+        attackRange: finiteNum(e.attackRange, 1, 1),
+        shield: 0,
+        gx: Math.trunc(finiteNum(e.gx, 0)),
+        gy: Math.trunc(finiteNum(e.gy, 0)),
+        buffs: [],
+        cooldowns: {},
+        alive: true,
+        auras: e.auras ?? [],
+        auraModifiers: emptyAuraMods(),
+        skills: e.skills,
+        ...extractUnitPassives(e),
+      };
+    });
 
     this.units = [...playerUnits, ...npcAllies, ...enemies];
     this.relocateEntitiesOutOfTerrainBlockedCells();
@@ -535,6 +717,8 @@ export class CombatEngine {
     if (this.phase === 'battle' && this.activeUnitId) return;
     this.phase = 'battle';
     this.outcome = 'ongoing';
+    this.outcomeConditionIndex = undefined;
+    this.outcomeHidden = false;
     const encName = this.encounter?.name ?? 'Chiến trường';
     this.logs = [
       this.pendingAmbush
@@ -591,17 +775,23 @@ export class CombatEngine {
     const blind = u.buffs.some((b) => b.id === 'blind');
     const armorBreak = u.buffs.find((b) => b.id === 'armor_break')?.value ?? 0;
 
-    const normPct = (v: number) => (v > 1 ? v / 100 : v);
+    const normPct = (v: number) => {
+      const safe = Math.max(0, finiteNum(v, 0));
+      return safe > 1 ? safe / 100 : safe;
+    };
 
     const atkMult = Math.max(0.35, 1 + normPct(atkBuff) + mod.atkPct) * (poisoned ? 0.85 : 1);
     const defMult = Math.max(0.25, 1 + normPct(defBuff) + mod.defPct - normPct(armorBreak) - (burned ? 0.15 : 0));
     const spdMult = Math.max(0.35, 1 + normPct(spdBuff) - normPct(spdDown) + mod.spdPct) * (frozen ? 0.55 : 1);
 
+    const rawUnitCrit = finiteNum(u.critBonus, 0);
+    const unitCrit = Math.abs(rawUnitCrit) > 1 ? rawUnitCrit / 100 : rawUnitCrit;
+
     return {
-      atk: Math.max(4, Math.round(u.atk * atkMult)),
-      def: Math.max(0, Math.round(u.def * defMult)),
+      atk: Math.max(4, Math.round((u.atk + finiteNum(u.atkFlat, 0)) * atkMult)),
+      def: Math.max(0, Math.round((u.def + finiteNum(u.defFlat, 0)) * defMult)),
       spd: Math.max(4, Math.round(u.spd * spdMult)),
-      critBonus: normPct(critBuff) + mod.critPct - (blind ? 0.08 : 0),
+      critBonus: unitCrit + normPct(critBuff) + mod.critPct - (blind ? 0.08 : 0),
       dodgeChance: Math.max(0, Math.min(Math.max(0.65, u.dodgeChance), u.dodgeChance + mod.dodgePct - (frozen ? 0.08 : 0))),
     };
   }
@@ -743,14 +933,15 @@ export class CombatEngine {
 
   getSkillTargetCells(unit: CombatUnit, skill?: SkillDef | null): Array<[number, number]> {
     if (!skill || this.hasActed || this.phase !== 'battle') return [];
-    if (skill.type === 'buff' || skill.type === 'heal') {
+    if (skill.type === 'summon' || skill.type === 'heal' || (skill.type === 'buff' && (skill.atbDelta ?? 0) >= 0)) {
       return [[unit.gx, unit.gy]];
     }
     const cells: Array<[number, number]> = [];
+    const range = Math.max(1, skill.range);
     for (let x = 0; x < GRID_COLS; x++) {
       for (let y = 0; y < GRID_ROWS; y++) {
         const d = manhattan(unit.gx, unit.gy, x, y);
-        if (d >= 1 && d <= skill.range) {
+        if (d >= 1 && d <= range) {
           cells.push([x, y]);
         }
       }
@@ -762,12 +953,13 @@ export class CombatEngine {
     actor: CombatUnit,
     cx: number,
     cy: number,
-    skill: Pick<SkillDef, 'shape' | 'aoe' | 'type'>,
+    skill: Pick<SkillDef, 'shape' | 'aoe' | 'type'> & { atbDelta?: number },
   ): Array<[number, number]> {
     const inBounds = (x: number, y: number) => x >= 0 && x < GRID_COLS && y >= 0 && y < GRID_ROWS;
     const shape: SkillShape = skill.shape ?? (skill.aoe > 0 ? 'diamond' : 'single');
+    const isHostile = skill.type === 'attack' || (skill.type === 'buff' && (skill.atbDelta ?? 0) < 0);
 
-    if (shape === 'single' || skill.type !== 'attack') {
+    if (shape === 'single' || !isHostile) {
       return inBounds(cx, cy) ? [[cx, cy]] : [];
     }
 
@@ -851,8 +1043,19 @@ export class CombatEngine {
       ...this.units.filter((u) => u.alive && u.team === 'enemy').map((u) => this.getEffectiveUnitStats(u).spd),
     );
     const chance = this.getEffectiveUnitStats(hero).spd >= maxEnemySpd ? 0.95 : 0.78;
-    if (Math.random() <= chance) {
+    if (this.nextRandom() <= chance) {
       this.phase = 'ended';
+      const loseConds = this.battleSetup?.loseConds ?? this.encounter?.loseConds ?? [];
+      const hiddenLose = new Set(this.battleSetup?.hiddenLoseConds ?? this.encounter?.hiddenLoseConds ?? []);
+      const fleeIdx = loseConds.findIndex((c) => c === 'flee|ally' || c === 'hidden|flee|ally');
+      if (fleeIdx >= 0) {
+        this.outcome = 'defeat';
+        this.outcomeConditionIndex = fleeIdx;
+        if (hiddenLose.has(fleeIdx) || loseConds[fleeIdx].startsWith('hidden|')) {
+          this.outcomeHidden = true;
+        }
+        this.activeUnitId = null;
+      }
       this.pushLog(`🏃 ${hero.name} thi triển khinh công rút lui khỏi chiến trường!`);
       return { ok: true, message: 'Rút lui thành công!' };
     }
@@ -867,7 +1070,8 @@ export class CombatEngine {
     rawDmg: number,
     vfxRole: SkillDef['vfx'],
   ): DamageEvent {
-    const dmg = Math.max(10, Math.round(rawDmg));
+    const safeRawDmg = Math.max(0, finiteNum(rawDmg, 0));
+    const dmg = Math.max(10, Math.round(safeRawDmg));
     obs.hp = Math.max(0, obs.hp - dmg);
     const broke = obs.hp === 0;
     if (broke) {
@@ -893,77 +1097,228 @@ export class CombatEngine {
     };
   }
 
+  private applyAtbDelta(target: CombatUnit, delta: number): void {
+    const d = finiteNum(delta, 0);
+    if (d === 0) return;
+    target.atb = Math.max(ATB_MIN, Math.min(ATB_MAX + 50, target.atb + d));
+  }
+
   useSkill(actor: CombatUnit, skill: SkillDef, targetX: number, targetY: number): {
     events: DamageEvent[];
     hitCells: Array<[number, number]>;
   } {
     if (this.hasActed || this.outcome !== 'ongoing' || this.phase !== 'battle') return { events: [], hitCells: [] };
-    if (actor.mp < skill.mpCost) return { events: [], hitCells: [] };
+    const isBasicAttack = skill.id === 'basic_slash' || skill.id === 'basic_strike';
+    const mpCost = Math.max(0, finiteNum(skill.mpCost, 0));
+    const effectiveMpCost = Math.max(0, Math.round(mpCost * Math.max(0.1, 1 + finiteNum(actor.mpCostPct, 0))));
+    const power = Math.max(0, finiteNum(skill.power, 0));
+    const healAmount = Math.max(0, finiteNum(skill.healAmount ?? 55, 0));
+    const critBonus = finiteNum(skill.critBonus, 0);
+    const cooldown = Math.max(0, Math.round(finiteNum(skill.cooldown, 0)));
+    const shieldAmount = skill.shieldAmount !== undefined ? Math.max(0, finiteNum(skill.shieldAmount, 0)) : undefined;
+
+    if (
+      !isBasicAttack &&
+      actor.buffs.some((b) => b.id === 'silence') &&
+      (mpCost > 0 || cooldown > 0 || Boolean(skill.sourceKungfuId))
+    ) {
+      this.pushLog(`🤐 ${actor.name} đang bị 【Phong Chiêu】, không thể thi triển 【${skill.name}】!`);
+      return { events: [], hitCells: [] };
+    }
+
+    if (actor.mp < effectiveMpCost) return { events: [], hitCells: [] };
     if ((actor.cooldowns[skill.id] ?? 0) > 0) return { events: [], hitCells: [] };
 
-    actor.mp -= skill.mpCost;
-    if (skill.cooldown > 0) actor.cooldowns[skill.id] = skill.cooldown;
+    actor.mp -= effectiveMpCost;
+    if (cooldown > 0) actor.cooldowns[skill.id] = cooldown;
     this.hasActed = true;
-    if (targetX !== actor.gx || targetY !== actor.gy) {
-      actor.facing = dirFromDelta(targetX - actor.gx, targetY - actor.gy, actor.facing);
+    const safeTargetX = Math.trunc(finiteNum(targetX, actor.gx));
+    const safeTargetY = Math.trunc(finiteNum(targetY, actor.gy));
+    if (safeTargetX !== actor.gx || safeTargetY !== actor.gy) {
+      actor.facing = dirFromDelta(safeTargetX - actor.gx, safeTargetY - actor.gy, actor.facing);
     }
 
     const events: DamageEvent[] = [];
 
-    if (skill.type === 'heal') {
-      const injured = actor.buffs.some((b) => b.id === 'internal_injury');
-      const heal = Math.round((skill.healAmount ?? 55) * (injured ? 0.65 : 1));
-      const before = actor.hp;
-      actor.hp = Math.min(actor.maxHp, actor.hp + heal);
-      const gained = actor.hp - before;
-      events.push({
-        unitId: actor.id,
-        gx: actor.gx,
-        gy: actor.gy,
-        amount: gained,
-        isCrit: false,
-        isHeal: true,
-        vfxRole: skill.vfx,
-      });
-      if (skill.shieldAmount) {
-        actor.shield += skill.shieldAmount;
-        events.push({
-          unitId: actor.id,
-          gx: actor.gx,
-          gy: actor.gy,
-          amount: skill.shieldAmount,
-          isCrit: false,
-          isHeal: false,
-          isShield: true,
-          text: `+${skill.shieldAmount} Hộ Giáp`,
+    if (skill.type === 'summon') {
+      const count = Math.max(1, Math.min(5, skill.summonCount ?? skill.juezhaoSpecial?.summonCount ?? 1));
+      const baseStats = skill.summonStats ?? {
+        maxHp: skill.juezhaoSpecial?.summonHp ?? 300,
+        atk: skill.juezhaoSpecial?.summonAtk ?? 45,
+        def: skill.juezhaoSpecial?.summonDef ?? 20,
+        spd: skill.juezhaoSpecial?.summonSpd ?? 22,
+      };
+      const baseName = skill.summonName ?? skill.juezhaoSpecial?.summonName ?? 'Viện Quân';
+      const spawnedCells: Array<[number, number]> = [];
+      for (let i = 0; i < count; i++) {
+        const summoned = this.summonUnit(actor.id, {
+          id: `${skill.id}_${i + 1}`,
+          name: count > 1 ? `${baseName} ${i + 1}` : baseName,
+          sprite: actor.sprite,
+          maxHp: baseStats.maxHp,
+          atk: baseStats.atk,
+          def: baseStats.def,
+          spd: baseStats.spd,
+          kind: 'reinforcement',
+          durationTurns: 4,
         });
+        if (summoned) {
+          spawnedCells.push([summoned.gx, summoned.gy]);
+          events.push({
+            unitId: summoned.id,
+            gx: summoned.gx,
+            gy: summoned.gy,
+            amount: summoned.maxHp,
+            isCrit: false,
+            isHeal: true,
+            vfxRole: skill.vfx,
+            text: `🐾 Triệu hồi ${summoned.name}`,
+          });
+        }
       }
-      if (skill.applyBuff) this.applyBuff(actor, skill.applyBuff);
-      this.pushLog(`${actor.name} vận 【${skill.name}】, hồi +${gained} HP${skill.shieldAmount ? ` & +${skill.shieldAmount} Giáp` : ''}.`);
-      return { events, hitCells: [[actor.gx, actor.gy]] };
+      this.pushLog(`${actor.name} thi triển 【${skill.name}】, triệu hồi ${spawnedCells.length} ${baseName}!`);
+      return { events, hitCells: spawnedCells.length > 0 ? spawnedCells : [[actor.gx, actor.gy]] };
+    }
+
+    if (skill.type === 'heal') {
+      const targets = skill.teamTarget || skill.aoe > 0
+        ? this.units.filter((u) => u.alive && u.team === actor.team)
+        : [actor];
+      const hitCells: Array<[number, number]> = [];
+      for (const target of targets) {
+        const injured = target.buffs.some((b) => b.id === 'internal_injury');
+        const lostHeal = (skill.healLostPct ?? 0) * Math.max(0, target.maxHp - target.hp);
+        const maxHeal = (skill.healMaxPct ?? 0) * target.maxHp;
+        const computed = lostHeal + maxHeal > 0
+          ? Math.max(Math.round(healAmount * 0.4), Math.round(lostHeal + maxHeal))
+          : healAmount;
+        const heal = Math.round(computed * (injured ? 0.65 : 1));
+        const before = target.hp;
+        target.hp = Math.min(target.maxHp, target.hp + heal);
+        const gained = target.hp - before;
+        events.push({
+          unitId: target.id,
+          gx: target.gx,
+          gy: target.gy,
+          amount: gained,
+          isCrit: false,
+          isHeal: true,
+          vfxRole: skill.vfx,
+        });
+        if (skill.healMpPct && skill.healMpPct > 0) {
+          const mpGain = Math.round(target.maxMp * skill.healMpPct);
+          const beforeMp = target.mp;
+          target.mp = Math.min(target.maxMp, target.mp + mpGain);
+          if (target.mp > beforeMp) {
+            events.push({
+              unitId: target.id,
+              gx: target.gx,
+              gy: target.gy,
+              amount: target.mp - beforeMp,
+              isCrit: false,
+              isHeal: false,
+              isShield: true,
+              text: `+${target.mp - beforeMp} Nội lực`,
+            });
+          }
+        }
+        if (shieldAmount) {
+          target.shield += shieldAmount;
+          events.push({
+            unitId: target.id,
+            gx: target.gx,
+            gy: target.gy,
+            amount: shieldAmount,
+            isCrit: false,
+            isHeal: false,
+            isShield: true,
+            text: `+${shieldAmount} Hộ Giáp`,
+          });
+        }
+        if (skill.applyBuff) this.applyBuff(target, skill.applyBuff);
+        hitCells.push([target.gx, target.gy]);
+      }
+      this.pushLog(`${actor.name} vận 【${skill.name}】 trị thương${targets.length > 1 ? ` toàn đội (${targets.length})` : ''}.`);
+      return { events, hitCells };
     }
 
     if (skill.type === 'buff') {
-      if (skill.shieldAmount) {
-        actor.shield += skill.shieldAmount;
-        events.push({
-          unitId: actor.id,
-          gx: actor.gx,
-          gy: actor.gy,
-          amount: skill.shieldAmount,
-          isCrit: false,
-          isHeal: false,
-          isShield: true,
-          vfxRole: skill.vfx,
-          text: `+${skill.shieldAmount} Giáp`,
+      if ((skill.atbDelta ?? 0) < 0) {
+        const hitCells = this.getAffectedCells(actor, safeTargetX, safeTargetY, {
+          ...skill,
+          aoe: Math.max(1, Math.trunc(finiteNum(skill.aoe, 1))),
         });
+        let hitEnemies = this.units.filter(
+          (u) => u.alive && u.team !== actor.team && hitCells.some(([cx, cy]) => cx === u.gx && cy === u.gy),
+        );
+        if (hitEnemies.length === 0) {
+          const maxR = Math.max(3, skill.range);
+          hitEnemies = this.units.filter(
+            (u) => u.alive && u.team !== actor.team && manhattan(actor.gx, actor.gy, u.gx, u.gy) <= maxR,
+          );
+        }
+        for (const enemy of hitEnemies) {
+          this.applyAtbDelta(enemy, skill.atbDelta!);
+          if (skill.applyDebuff) this.applyBuff(enemy, skill.applyDebuff);
+          events.push({
+            unitId: enemy.id,
+            gx: enemy.gx,
+            gy: enemy.gy,
+            amount: Math.abs(skill.atbDelta!),
+            isCrit: false,
+            isHeal: false,
+            vfxRole: skill.vfx,
+            text: `⏪ ${skill.atbDelta!} Tập Khí`,
+          });
+        }
+        this.pushLog(`${actor.name} kích hoạt 【${skill.name}】, đẩy lùi Tập Khí ${hitEnemies.length} địch!`);
+        return { events, hitCells: hitCells.length > 0 ? hitCells : [[safeTargetX, safeTargetY]] };
       }
-      if (skill.applyBuff) this.applyBuff(actor, skill.applyBuff);
-      this.pushLog(`${actor.name} kích hoạt 【${skill.name}】!`);
-      return { events, hitCells: [[actor.gx, actor.gy]] };
+
+      const targets = skill.teamTarget
+        ? this.units.filter((u) => u.alive && u.team === actor.team)
+        : [actor];
+      const hitCells: Array<[number, number]> = [];
+      for (const target of targets) {
+        if (shieldAmount) {
+          target.shield += shieldAmount;
+          events.push({
+            unitId: target.id,
+            gx: target.gx,
+            gy: target.gy,
+            amount: shieldAmount,
+            isCrit: false,
+            isHeal: false,
+            isShield: true,
+            vfxRole: skill.vfx,
+            text: `+${shieldAmount} Giáp`,
+          });
+        }
+        if (skill.atbDelta && skill.atbDelta > 0) {
+          this.applyAtbDelta(target, skill.atbDelta);
+          events.push({
+            unitId: target.id,
+            gx: target.gx,
+            gy: target.gy,
+            amount: skill.atbDelta,
+            isCrit: false,
+            isHeal: false,
+            isShield: true,
+            vfxRole: skill.vfx,
+            text: `+${skill.atbDelta} Tập Khí`,
+          });
+        }
+        if (skill.applyBuff) this.applyBuff(target, skill.applyBuff);
+        hitCells.push([target.gx, target.gy]);
+      }
+      this.pushLog(`${actor.name} kích hoạt 【${skill.name}】${targets.length > 1 ? ` cho toàn đội` : ''}!`);
+      return { events, hitCells };
     }
 
-    const hitCells = this.getAffectedCells(actor, targetX, targetY, skill);
+    const hitCells = this.getAffectedCells(actor, safeTargetX, safeTargetY, {
+      ...skill,
+      aoe: Math.max(0, Math.trunc(finiteNum(skill.aoe, 0))),
+    });
     const hitUnits = this.units.filter(
       (u) => u.alive && u.team !== actor.team && hitCells.some(([cx, cy]) => cx === u.gx && cy === u.gy),
     );
@@ -976,18 +1331,56 @@ export class CombatEngine {
       return { events, hitCells };
     }
 
+    if (skill.applyBuff) {
+      this.applyBuff(actor, skill.applyBuff);
+    }
+
     for (const obs of hitObstacles) {
-      const obsDmg = this.getEffectiveUnitStats(actor).atk * skill.power * 0.9;
+      const obsDmg = this.getEffectiveUnitStats(actor).atk * power * 0.9;
       events.push(this.resolveObstacleDamage(actor, obs, obsDmg, skill.vfx));
     }
 
+    const dualChance = Math.min(
+      0.95,
+      (skill.couldDualStrike ? 0.35 : 0) + Math.max(0, finiteNum(actor.dualStrikeChance, 0)),
+    );
+    const damageType = skill.damageType ?? 'physical';
+
+    const skillMeta = {
+      couldTriggerMegaBlow: skill.couldTriggerMegaBlow,
+      spArtsRate: skill.spArtsRate,
+    };
+
     for (const target of hitUnits) {
-      const evt = this.resolveHit(actor, target, skill.power, skill.critBonus, skill.name, skill.vfx);
+      const evt = this.resolveHit(actor, target, power, critBonus, skill.name, skill.vfx, damageType, events, skillMeta);
       events.push(evt);
       if (target.alive && !evt.isDodge && skill.applyDebuff) {
         this.applyBuff(target, skill.applyDebuff);
         this.pushLog(`  ↳ ${target.name} trúng 【${skill.applyDebuff.name}】 (${skill.applyDebuff.turns} lượt).`);
       }
+      if (target.alive && !evt.isDodge && skill.atbDelta) {
+        this.applyAtbDelta(target, skill.atbDelta);
+      }
+
+      // Dual Strike follow-up at 55% power
+      if (target.alive && actor.alive && !evt.isDodge && dualChance > 0 && this.nextRandom() < dualChance) {
+        const followEvt = this.resolveHit(
+          actor,
+          target,
+          power * 0.55,
+          critBonus,
+          `${skill.name} · Liên Kích`,
+          skill.vfx,
+          damageType,
+          events,
+          skillMeta,
+        );
+        if (!followEvt.isDodge) {
+          followEvt.text = `⚡ Liên kích -${followEvt.amount}${followEvt.isCrit ? '!' : ''}`;
+        }
+        events.push(followEvt);
+      }
+
       if (
         target.alive &&
         actor.alive &&
@@ -995,7 +1388,7 @@ export class CombatEngine {
         !evt.isBackstab &&
         !target.buffs.some((b) => b.id === 'stun') &&
         manhattan(actor.gx, actor.gy, target.gx, target.gy) === 1 &&
-        Math.random() < target.counterChance
+        this.nextRandom() < target.counterChance
       ) {
         target.facing = dirFromDelta(actor.gx - target.gx, actor.gy - target.gy, target.facing);
         const counterEvt = this.resolveCounter(target, actor);
@@ -1109,6 +1502,19 @@ export class CombatEngine {
       this.applyBuff(target, b);
     }
 
+    if (parsed.atbDelta !== 0) {
+      this.applyAtbDelta(target, parsed.atbDelta);
+      events.push({
+        unitId: target.id,
+        gx: target.gx,
+        gy: target.gy,
+        amount: Math.abs(parsed.atbDelta),
+        isCrit: false,
+        isHeal: parsed.atbDelta > 0,
+        text: `${parsed.atbDelta > 0 ? '+' : ''}${parsed.atbDelta} Tập khí`,
+      });
+    }
+
     const msg = `${actor.name} dùng 【${item.name}】 cho ${target.id === actor.id ? 'bản thân' : target.name}!`;
     this.pushLog(`🧪 ${msg}`);
     return { ok: true, events, message: msg };
@@ -1170,7 +1576,7 @@ export class CombatEngine {
       const effTarget = this.getEffectiveUnitStats(target);
       const targetStunned = target.buffs.some((b) => b.id === 'stun');
 
-      if (!isBackstab && !targetStunned && Math.random() < effTarget.dodgeChance * 0.7) {
+      if (!isBackstab && !targetStunned && this.nextRandom() < effTarget.dodgeChance * 0.7) {
         events.push({
           unitId: target.id,
           gx: target.gx,
@@ -1185,8 +1591,8 @@ export class CombatEngine {
         continue;
       }
 
-      const isCrit = Math.random() < 0.16 + effActor.critBonus + (isBackstab ? 0.15 : 0);
-      let dmg = Math.max(12, Math.round((hidBaseDmg - effTarget.def * 0.35) * (0.93 + Math.random() * 0.14)));
+      const isCrit = this.nextRandom() < 0.16 + effActor.critBonus + (isBackstab ? 0.15 : 0);
+      let dmg = Math.max(12, Math.round((hidBaseDmg - effTarget.def * 0.35) * (0.93 + this.nextRandom() * 0.14)));
       if (isBackstab) dmg = Math.round(dmg * 1.25);
       if (isCrit) dmg = Math.round(dmg * 1.45);
 
@@ -1215,6 +1621,9 @@ export class CombatEngine {
       if (target.alive && action.debuff) {
         this.applyBuff(target, action.debuff);
         this.pushLog(`  ↳ ${target.name} trúng 【${action.debuff.name}】 (${action.debuff.turns} lượt).`);
+      }
+      if (target.alive && action.atbDelta !== 0) {
+        this.applyAtbDelta(target, action.atbDelta);
       }
     }
 
@@ -1315,16 +1724,22 @@ export class CombatEngine {
     if (!actor || this.hasActed || this.outcome !== 'ongoing' || this.phase !== 'battle') {
       return { ok: false, events: [], hitCells: [] };
     }
-    const partnerId = combo.actorIds[0] === actor.id ? combo.actorIds[1] : combo.actorIds[0];
-    const partner = this.units.find((u) => u.id === partnerId && u.alive && u.team === 'player');
-    if (!partner) return { ok: false, events: [], hitCells: [] };
+    const partners = combo.actorIds
+      .filter((id) => id !== actor.id)
+      .map((id) => this.units.find((u) => u.id === id && u.alive && u.team === 'player'))
+      .filter((u): u is CombatUnit => Boolean(u));
+    const requiredPartners = Math.max(1, combo.actorIds.length - 1);
+    if (partners.length < requiredPartners) return { ok: false, events: [], hitCells: [] };
     if (actor.mp < combo.mpCost) return { ok: false, events: [], hitCells: [] };
 
+    const partner = partners[0];
     actor.mp -= combo.mpCost;
-    partner.mp = Math.max(0, partner.mp - Math.round(combo.mpCost * 0.5));
+    for (const p of partners) {
+      p.mp = Math.max(0, p.mp - Math.round(combo.mpCost * 0.5));
+      p.facing = dirFromDelta(targetX - p.gx, targetY - p.gy, p.facing);
+    }
     this.hasActed = true;
     actor.facing = dirFromDelta(targetX - actor.gx, targetY - actor.gy, actor.facing);
-    partner.facing = dirFromDelta(targetX - partner.gx, targetY - partner.gy, partner.facing);
 
     const hitCells = this.getAffectedCells(actor, targetX, targetY, {
       type: 'attack',
@@ -1334,8 +1749,12 @@ export class CombatEngine {
     const events: DamageEvent[] = [];
 
     const effActor = this.getEffectiveUnitStats(actor);
-    const effPartner = this.getEffectiveUnitStats(partner);
-    const combinedAtk = effActor.atk + effPartner.atk * 0.72;
+    const partnerEffs = partners.map((p) => this.getEffectiveUnitStats(p));
+    const partnerAtkSum = partnerEffs.reduce(
+      (sum, ep) => sum + ep.atk * (partners.length === 1 ? 0.72 : 0.45),
+      0,
+    );
+    const combinedAtk = effActor.atk + partnerAtkSum;
 
     const hitObstacles = this.obstacles.filter(
       (o) => !o.destroyed && o.hp > 0 && hitCells.some(([cx, cy]) => cx === o.gx && cy === o.gy),
@@ -1347,11 +1766,12 @@ export class CombatEngine {
     const hitUnits = this.units.filter(
       (u) => u.alive && u.team !== actor.team && hitCells.some(([cx, cy]) => cx === u.gx && cy === u.gy),
     );
+    const partnerCritSum = partnerEffs.reduce((s, ep) => s + ep.critBonus, 0);
     for (const target of hitUnits) {
       const effTarget = this.getEffectiveUnitStats(target);
       const isBackstab = isBehindFacing(actor.gx, actor.gy, target);
-      const isCrit = Math.random() < 0.25 + effActor.critBonus + effPartner.critBonus;
-      let dmg = Math.max(18, Math.round((combinedAtk * combo.power - effTarget.def * 0.55) * (0.94 + Math.random() * 0.14)));
+      const isCrit = this.nextRandom() < 0.25 + effActor.critBonus + partnerCritSum;
+      let dmg = Math.max(18, Math.round((combinedAtk * combo.power - effTarget.def * 0.55) * (0.94 + this.nextRandom() * 0.14)));
       if (isBackstab) dmg = Math.round(dmg * 1.25);
       if (isCrit) dmg = Math.round(dmg * 1.5);
 
@@ -1378,8 +1798,10 @@ export class CombatEngine {
     }
 
     this.applyBuff(actor, { id: 'atk_up', name: combo.comboBuffNames[0] || combo.name, turns: 2, value: 0.25 });
-    this.applyBuff(partner, { id: 'crit_up', name: 'Đồng Tâm Hợp Kích', turns: 2, value: 0.18 });
-    this.pushLog(`🌟 ${actor.name} & ${partner.name} hợp lực thi triển 【${combo.name}】!`);
+    for (const p of partners) {
+      this.applyBuff(p, { id: 'crit_up', name: 'Đồng Tâm Hợp Kích', turns: 2, value: 0.18 });
+    }
+    this.pushLog(`🌟 ${[actor.name, ...partners.map((p) => p.name)].join(' & ')} hợp lực thi triển 【${combo.name}】!`);
 
     this.checkOutcome();
     return { ok: true, events, hitCells, partnerUnitId: partner.id };
@@ -1392,13 +1814,18 @@ export class CombatEngine {
     critBonus: number,
     skillName: string,
     vfxRole: SkillDef['vfx'],
+    damageType: 'physical' | 'internal' | 'mixed' = 'physical',
+    extraEvents?: DamageEvent[],
+    skillMeta?: { couldTriggerMegaBlow?: boolean; spArtsRate?: number },
   ): DamageEvent {
+    const safePower = Math.max(0, finiteNum(power, 0));
+    const safeCritBonus = finiteNum(critBonus, 0);
     const isBackstab = isBehindFacing(actor.gx, actor.gy, target);
     const targetStunned = target.buffs.some((b) => b.id === 'stun');
     const effActor = this.getEffectiveUnitStats(actor);
     const effTarget = this.getEffectiveUnitStats(target);
 
-    if (!isBackstab && !targetStunned && Math.random() < effTarget.dodgeChance) {
+    if (!isBackstab && !targetStunned && this.nextRandom() < effTarget.dodgeChance) {
       this.pushLog(`${actor.name} tung 【${skillName}】 nhưng ${target.name} né tránh ngoạn mục!`);
       return {
         unitId: target.id,
@@ -1415,15 +1842,35 @@ export class CombatEngine {
     const blindPenalty = actor.buffs.some((b) => b.id === 'blind') ? 0.15 : 0;
     const armorBreak = target.buffs.find((b) => b.id === 'armor_break')?.value ?? 0;
 
-    const variance = 0.92 + Math.random() * 0.16;
-    const critChance = Math.max(0.02, 0.14 + (critBonus > 1 ? critBonus / 100 : critBonus) + effActor.critBonus + (isBackstab ? 0.12 : 0) - blindPenalty);
-    const isCrit = Math.random() < critChance;
+    const variance = 0.92 + this.nextRandom() * 0.16;
+    const targetAntiCrit =
+      finiteNum(target.antiCrit, 0) +
+      (target.buffs.find((b) => b.id === 'anti_crit')?.value ?? 0);
+    const rawSpArts = Math.max(0, finiteNum(skillMeta?.spArtsRate, 0));
+    const spArtsRate = rawSpArts > 1 ? rawSpArts / 100 : rawSpArts;
+    const spCritBoost =
+      skillMeta?.couldTriggerMegaBlow || spArtsRate > 0
+        ? Math.min(0.15, spArtsRate * 0.15)
+        : 0;
+    let critChance = Math.max(
+      0.02,
+      0.14 + (safeCritBonus > 1 ? safeCritBonus / 100 : safeCritBonus) + effActor.critBonus + spCritBoost + (isBackstab ? 0.12 : 0) - blindPenalty,
+    );
+    if (targetAntiCrit > 0) {
+      critChance = targetAntiCrit >= 1 ? 0 : critChance * Math.max(0, 1 - targetAntiCrit);
+    } else if (targetAntiCrit < 0) {
+      critChance = 1;
+    }
+    const isCrit = critChance > 0 && this.nextRandom() < critChance;
 
-    const isBlock = !isBackstab && !targetStunned && armorBreak === 0 && Math.random() < target.blockChance;
+    const isBlock = !isBackstab && !targetStunned && armorBreak === 0 && this.nextRandom() < target.blockChance;
 
-    let dmg = Math.max(8, Math.round((effActor.atk * power - effTarget.def * 0.62) * variance));
+    const defMult = damageType === 'internal' ? 0.35 : damageType === 'mixed' ? 0.48 : 0.62;
+    let dmg = Math.max(8, Math.round((effActor.atk * safePower - effTarget.def * defMult) * variance));
     if (isBackstab) dmg = Math.round(dmg * 1.25);
-    if (isCrit) dmg = Math.round(dmg * 1.48);
+    const isMegaBlow = Boolean(isCrit && skillMeta?.couldTriggerMegaBlow);
+    const critMult = 1.48 + Math.max(0, finiteNum(actor.critMultBonus, 0)) + (isMegaBlow ? 0.20 : 0);
+    if (isCrit) dmg = Math.round(dmg * critMult);
     if (isBlock) dmg = Math.max(5, Math.round(dmg * 0.55));
 
     let remaining = dmg;
@@ -1439,6 +1886,7 @@ export class CombatEngine {
     const tags = [
       isBackstab ? 'TẬP HẬU +25%' : '',
       isCrit ? 'BẠO KÍCH' : '',
+      isMegaBlow ? '⚡ Trọng Kích!' : '',
       isBlock ? 'CHỐNG ĐỠ' : '',
     ]
       .filter(Boolean)
@@ -1447,6 +1895,33 @@ export class CombatEngine {
     this.pushLog(
       `${actor.name} dùng 【${skillName}】 trúng ${target.name} gây ${dmg} ST${tags ? ` (${tags})` : ''}${!target.alive ? ' — Đã hạ gục!' : ''}`,
     );
+
+    const reflectPct = Math.max(
+      0,
+      finiteNum(target.reflectPct, 0) + (target.buffs.find((b) => b.id === 'reflect')?.value ?? 0),
+    );
+    if (reflectPct > 0 && dmg > 0 && actor.alive) {
+      const reflectDmg = Math.max(1, Math.round(dmg * Math.min(0.8, reflectPct)));
+      let remRef = reflectDmg;
+      if (actor.shield > 0) {
+        const ab = Math.min(actor.shield, remRef);
+        actor.shield -= ab;
+        remRef -= ab;
+      }
+      actor.hp = Math.max(0, actor.hp - remRef);
+      if (actor.hp === 0) actor.alive = false;
+      this.pushLog(`  🪞 ${target.name} phản chấn ${actor.name} gây ${reflectDmg} ST!`);
+      extraEvents?.push({
+        unitId: actor.id,
+        gx: actor.gx,
+        gy: actor.gy,
+        amount: reflectDmg,
+        isCrit: false,
+        isHeal: false,
+        vfxRole: 'shield',
+        text: `🪞 Phản chấn -${reflectDmg}`,
+      });
+    }
 
     return {
       unitId: target.id,
@@ -1464,7 +1939,7 @@ export class CombatEngine {
   private resolveCounter(defender: CombatUnit, attacker: CombatUnit): DamageEvent {
     const effDef = this.getEffectiveUnitStats(defender);
     const effAtk = this.getEffectiveUnitStats(attacker);
-    const dmg = Math.max(6, Math.round((effDef.atk * 0.65 - effAtk.def * 0.45) * (0.92 + Math.random() * 0.16)));
+    const dmg = Math.max(6, Math.round((effDef.atk * 0.65 - effAtk.def * 0.45) * (0.92 + this.nextRandom() * 0.16)));
     let remaining = dmg;
     if (attacker.shield > 0) {
       const absorbed = Math.min(attacker.shield, remaining);
@@ -1488,12 +1963,16 @@ export class CombatEngine {
   }
 
   applyBuff(unit: CombatUnit, def: BuffDef): void {
+    const turns = Math.max(1, Math.round(finiteNum(def.turns, 1)));
+    const value = def.id === 'anti_crit' ? finiteNum(def.value, 0) : Math.max(0, finiteNum(def.value, 0));
+    const rem = unit.id === this.activeUnitId ? turns + 1 : turns;
     const existing = unit.buffs.find((b) => b.id === def.id);
     if (existing) {
-      existing.remaining = Math.max(existing.remaining, def.turns);
-      existing.value = def.value;
+      existing.remaining = Math.max(1, finiteNum(existing.remaining, 1), rem);
+      existing.turns = Math.max(1, finiteNum(existing.turns, 1), turns);
+      existing.value = value;
     } else {
-      unit.buffs.push({ ...def, remaining: def.turns });
+      unit.buffs.push({ ...def, turns, value, remaining: rem });
     }
   }
 
@@ -1520,7 +1999,7 @@ export class CombatEngine {
     // DoT ticks: Bleed, Poison, Burn, Freeze, Internal Injury
     const bleed = u.buffs.find((b) => b.id === 'bleed');
     if (bleed && u.alive) {
-      const dot = Math.max(6, Math.round(bleed.value));
+      const dot = Math.max(6, Math.round(Math.max(0, finiteNum(bleed.value, 0))));
       u.hp = Math.max(0, u.hp - dot);
       if (u.hp === 0) u.alive = false;
       events.push({ unitId: u.id, gx: u.gx, gy: u.gy, amount: dot, isCrit: false, isHeal: false, text: `🩸 -${dot} Chảy máu` });
@@ -1529,7 +2008,7 @@ export class CombatEngine {
 
     const poison = u.buffs.find((b) => b.id === 'poison');
     if (poison && u.alive) {
-      const dot = Math.max(6, Math.round(poison.value));
+      const dot = Math.max(6, Math.round(Math.max(0, finiteNum(poison.value, 0))));
       u.hp = Math.max(0, u.hp - dot);
       if (u.hp === 0) u.alive = false;
       events.push({ unitId: u.id, gx: u.gx, gy: u.gy, amount: dot, isCrit: false, isHeal: false, text: `☠ -${dot} Trúng độc` });
@@ -1538,7 +2017,7 @@ export class CombatEngine {
 
     const burn = u.buffs.find((b) => b.id === 'burn');
     if (burn && u.alive) {
-      const dot = Math.max(8, Math.round(burn.value));
+      const dot = Math.max(8, Math.round(Math.max(0, finiteNum(burn.value, 0))));
       u.hp = Math.max(0, u.hp - dot);
       if (u.hp === 0) u.alive = false;
       events.push({ unitId: u.id, gx: u.gx, gy: u.gy, amount: dot, isCrit: false, isHeal: false, vfxRole: 'fire', text: `🔥 -${dot} Thiêu đốt` });
@@ -1576,10 +2055,6 @@ export class CombatEngine {
       }
     }
 
-    u.buffs = u.buffs
-      .map((b) => ({ ...b, remaining: b.remaining - 1 }))
-      .filter((b) => b.remaining >= 0);
-
     this.checkOutcome();
     return events;
   }
@@ -1588,8 +2063,11 @@ export class CombatEngine {
     if (this.outcome !== 'ongoing' || this.phase !== 'battle') return [];
     const cur = this.activeUnit;
     if (cur) {
+      cur.buffs = cur.buffs
+        .map((b) => ({ ...b, remaining: finiteNum(b.remaining, 1) - 1 }))
+        .filter((b) => b.remaining > 0);
       const auraAtb = cur.auraModifiers?.atbPerTurn ?? 0;
-      cur.atb = Math.max(0, (this.hasMoved ? 0 : 200) + auraAtb);
+      cur.atb = Math.max(ATB_MIN, (this.hasMoved ? 0 : 200) + auraAtb);
     }
     return this.advanceToNextLivingTurn();
   }
@@ -1608,15 +2086,34 @@ export class CombatEngine {
     targets.sort((a, b) => manhattan(enemy.gx, enemy.gy, a.gx, a.gy) - manhattan(enemy.gx, enemy.gy, b.gx, b.gy));
     const target = targets[0];
 
+    const silenced = enemy.buffs.some((b) => b.id === 'silence');
+    const usableSkills = (enemy.skills ?? []).filter(
+      (s) =>
+        enemy.mp >= s.mpCost &&
+        (enemy.cooldowns[s.id] ?? 0) <= 0 &&
+        (!silenced || (s.mpCost === 0 && s.cooldown === 0 && !s.sourceKungfuId)),
+    );
+    const healSkill = usableSkills.find((s) => s.type === 'heal' && enemy.hp < enemy.maxHp * 0.45);
+    if (healSkill) {
+      const res = this.useSkill(enemy, healSkill, enemy.gx, enemy.gy);
+      return { moved: false, events: res.events, hitCells: res.hitCells, vfxRole: healSkill.vfx };
+    }
+
+    const attackSkills = usableSkills
+      .filter((s) => s.type === 'attack')
+      .sort((a, b) => b.power - a.power);
+    const chosenSkill = attackSkills[0];
+    const desiredRange = chosenSkill ? Math.max(1, chosenSkill.range) : Math.max(1, enemy.attackRange);
+
     let moved = false;
     const dist = manhattan(enemy.gx, enemy.gy, target.gx, target.gy);
-    if (dist > enemy.attackRange && !this.hasMoved) {
+    if (dist > desiredRange && !this.hasMoved) {
       const candidates = this.getReachableCells(enemy);
       let best: [number, number] | null = null;
       let bestScore = -Infinity;
       for (const [cx, cy] of candidates) {
         const d = manhattan(cx, cy, target.gx, target.gy);
-        const flankBonus = d <= enemy.attackRange && isBehindFacing(cx, cy, target) ? 3.5 : 0;
+        const flankBonus = d <= desiredRange && isBehindFacing(cx, cy, target) ? 3.5 : 0;
         const score = -d + flankBonus;
         if (score > bestScore) {
           bestScore = score;
@@ -1629,6 +2126,11 @@ export class CombatEngine {
     }
 
     const newDist = manhattan(enemy.gx, enemy.gy, target.gx, target.gy);
+    if (chosenSkill && newDist <= Math.max(1, chosenSkill.range)) {
+      const res = this.useSkill(enemy, chosenSkill, target.gx, target.gy);
+      return { moved, events: res.events, hitCells: res.hitCells, vfxRole: chosenSkill.vfx };
+    }
+
     if (newDist <= enemy.attackRange) {
       const isPoisonBeast = /(rắn|độc|hạt|xà|cổ)/i.test(enemy.name);
       const isHeavyBeast = /(hổ|gấu|lợn|sói|khổng|lang|hùng)/i.test(enemy.name);
@@ -1652,7 +2154,7 @@ export class CombatEngine {
           ? { id: 'poison', name: 'Trúng Độc', turns: 2, value: Math.round(enemy.atk * 0.25) }
           : isFireEnemy
             ? { id: 'burn', name: 'Thiêu Đốt', turns: 2, value: Math.round(enemy.atk * 0.22) }
-            : isHeavyBeast && Math.random() < 0.35
+            : isHeavyBeast && this.nextRandom() < 0.35
               ? { id: 'bleed', name: 'Chảy Máu', turns: 2, value: Math.round(enemy.atk * 0.22) }
               : undefined,
       };
@@ -1663,13 +2165,110 @@ export class CombatEngine {
   }
 
   private checkOutcome(): void {
+    const loseConds = this.battleSetup?.loseConds ?? this.encounter?.loseConds ?? [];
+    const hiddenLose = new Set(this.battleSetup?.hiddenLoseConds ?? this.encounter?.hiddenLoseConds ?? []);
+    for (let idx = 0; idx < loseConds.length; idx++) {
+      const rawCond = loseConds[idx];
+      if (!rawCond) continue;
+      const isHiddenCond = hiddenLose.has(idx) || rawCond.startsWith('hidden|');
+      const cond = rawCond.startsWith('hidden|') ? rawCond.slice('hidden|'.length) : rawCond;
+      if (cond === 'kill|Viện trợ') {
+        const allyNpcs = this.units.filter(
+          (u) =>
+            u.team === 'player' &&
+            !u.isSummon &&
+            (u.isAllyNpc || (!this.battleSetup && u.id !== 'hero')),
+        );
+        if (allyNpcs.length > 0 && allyNpcs.some((u) => !u.alive)) {
+          this.outcome = 'defeat';
+          this.phase = 'ended';
+          this.activeUnitId = null;
+          this.outcomeConditionIndex = idx;
+          if (isHiddenCond) this.outcomeHidden = true;
+          return;
+        }
+      } else if (cond.startsWith('kill|')) {
+        const targetName = cond.slice('kill|'.length).trim();
+        if (!targetName || targetName.toLowerCase() === 'không') continue;
+        const exactWatched = this.units.filter((u) => {
+          if (u.team !== 'player') return false;
+          if (targetName === 'hero' || targetName === 'Âu Dương Thần') return u.id === 'hero';
+          return u.name === targetName || u.rawName === targetName || u.id === targetName;
+        });
+        const watched =
+          exactWatched.length > 0
+            ? exactWatched
+            : this.units.filter(
+                (u) =>
+                  u.team === 'player' &&
+                  (u.name.includes(targetName) || (u.rawName?.includes(targetName) ?? false)),
+              );
+        if (watched.length > 0 && watched.some((u) => !u.alive)) {
+          this.outcome = 'defeat';
+          this.phase = 'ended';
+          this.activeUnitId = null;
+          this.outcomeConditionIndex = idx;
+          if (isHiddenCond) this.outcomeHidden = true;
+          return;
+        }
+      }
+    }
+
     const anyHero = this.units.some((u) => u.team === 'player' && u.alive);
-    const anyEnemy = this.units.some((u) => u.team === 'enemy' && u.alive);
     if (!anyHero) {
       this.outcome = 'defeat';
       this.phase = 'ended';
       this.activeUnitId = null;
-    } else if (!anyEnemy) {
+      return;
+    }
+
+    const anyEnemy = this.units.some((u) => u.team === 'enemy' && u.alive);
+    const victoryConds = this.battleSetup?.victoryConds ?? this.encounter?.victoryConds ?? [];
+    const hiddenVictory = new Set(this.battleSetup?.hiddenVictoryConds ?? this.encounter?.hiddenVictoryConds ?? []);
+    for (let idx = 0; idx < victoryConds.length; idx++) {
+      const rawCond = victoryConds[idx];
+      if (!rawCond) continue;
+      const isHiddenCond = hiddenVictory.has(idx) || rawCond.startsWith('hidden|');
+      const cond = rawCond.startsWith('hidden|') ? rawCond.slice('hidden|'.length) : rawCond;
+      if (cond === 'kill|enemy') {
+        if (!anyEnemy) {
+          this.outcome = 'victory';
+          this.phase = 'ended';
+          this.activeUnitId = null;
+          this.outcomeConditionIndex = idx;
+          if (isHiddenCond) this.outcomeHidden = true;
+          return;
+        }
+      } else if (cond.startsWith('kill|')) {
+        const targetName = cond.slice('kill|'.length).trim();
+        if (!targetName || targetName.toLowerCase() === 'không') continue;
+        const exactWatched = this.units.filter(
+          (u) =>
+            u.team === 'enemy' &&
+            (u.name === targetName ||
+              u.rawName === targetName ||
+              u.id === targetName),
+        );
+        const watched =
+          exactWatched.length > 0
+            ? exactWatched
+            : this.units.filter(
+                (u) =>
+                  u.team === 'enemy' &&
+                  (u.name.includes(targetName) || (u.rawName?.includes(targetName) ?? false)),
+              );
+        if (watched.length > 0 && watched.every((u) => !u.alive)) {
+          this.outcome = 'victory';
+          this.phase = 'ended';
+          this.activeUnitId = null;
+          this.outcomeConditionIndex = idx;
+          if (isHiddenCond) this.outcomeHidden = true;
+          return;
+        }
+      }
+    }
+
+    if (!anyEnemy) {
       this.outcome = 'victory';
       this.phase = 'ended';
       this.activeUnitId = null;

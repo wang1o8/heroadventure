@@ -122,7 +122,7 @@ export class RelationsUI {
         (a, b) =>
           Number(party.has(b.id)) - Number(party.has(a.id)) ||
           Number(this.relations.hasMet(b.id)) - Number(this.relations.hasMet(a.id)) ||
-          this.relations.getFavor(b.id) - this.relations.getFavor(a.id),
+          this.relations.getFavor(b.id, b.initialFavor) - this.relations.getFavor(a.id, a.initialFavor),
       );
 
     document.getElementById('rel-count')!.textContent = `${rows.length} nhân vật`;
@@ -143,10 +143,10 @@ export class RelationsUI {
       const card = document.createElement('article');
       card.className = 'rel-card';
       const inParty = party.has(n.id);
-      const favor = this.relations.getFavor(n.id);
+      const favor = this.relations.getFavor(n.id, n.initialFavor);
       const rank = this.relations.getRank(favor);
       const locLabel = location(n.mapId);
-      const statusHint = this.relations.isHostile(n.id)
+      const statusHint = this.relations.isHostile(n.id, n.factionId, n.initialFavor)
         ? '⚔ Thù địch (gặp mặt để hòa giải)'
         : inParty
           ? '★ Đang đồng hành'

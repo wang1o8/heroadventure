@@ -1,3 +1,4 @@
+import { confirmAction } from '../ui/confirmAction';
 import { useState } from 'react';
 import {
   KUNGFU_TIER_LABELS,
@@ -262,7 +263,7 @@ export function KungfuModal({
 
                 <div className="orig-kf-actions">
                   {selLv === 0 ? (
-                    manual ? (<button className="btn btn-accent" disabled={!manual.ready} onClick={() => manuals.learn(manual.itemId)}>{manual.label}</button>) : isAdmin ? (
+                    manual ? (<button className="btn btn-accent" disabled={!manual.ready} onClick={() => confirmAction(`Dùng một bí tịch để học ${manual.skill.name}?`, () => manuals.learn(manual.itemId))}>{manual.label}</button>) : isAdmin ? (
                       <button className="btn btn-accent" onClick={() => onAdminLearnKungfu(selected.id)}>
                         👑 [Admin] Lĩnh ngộ ngay môn này
                       </button>

@@ -76,16 +76,15 @@ export class SolveRiddlesManager {
 
   startSession(options?: { group?: string; npcId?: number; count?: number }): RiddleEntry | null {
     let pool = this.catalog;
+    const authentic = pool.filter((r) => r.group !== 'test_bank');
     if (options?.group && options.group !== 'all') {
       const byGroup = pool.filter((r) => r.group === options.group);
-      if (byGroup.length > 0) pool = byGroup;
+      pool = byGroup.length > 0 ? byGroup : (authentic.length > 0 ? authentic : pool);
     } else if (options?.npcId !== undefined) {
       const byNpc = pool.filter((r) => r.npcId === options.npcId);
-      if (byNpc.length > 0) pool = byNpc;
-    } else {
-      // Prefer real literary riddles over debug test bank unless explicitly requested
-      const authentic = pool.filter((r) => r.group !== 'test_bank');
-      if (authentic.length > 0) pool = authentic;
+      pool = byNpc.length > 0 ? byNpc : (authentic.length > 0 ? authentic : pool);
+    } else if (authentic.length > 0) {
+      pool = authentic;
     }
 
     const shuffled = [...pool];

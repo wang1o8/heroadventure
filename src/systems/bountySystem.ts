@@ -1,7 +1,7 @@
 import type { HeroProfileSystem } from '../core/heroAttributes';
 import type { InventoryEntry, ItemDef, PlayerState } from '../core/playerState';
 
-export const MAX_BOARD_TASK_NUM = 3;
+
 
 export interface BountyCityMeta {
   cityMapId: string;
@@ -145,9 +145,9 @@ function normalizeBountyTask(raw: BountyTaskRecord): BountyTaskRecord {
   const cityMeta = BOUNTY_CITIES.find((c) => c.cityMapId === cityMapId) ?? BOUNTY_CITIES[0];
 
   const isItemDeliver =
-    raw.taskType === 'deliver' ||
     (raw.targetItems && raw.targetItems.length > 0) ||
-    Boolean(raw.favTag || raw.rawFavTag);
+    Boolean(raw.favTag || raw.rawFavTag) ||
+    (raw.taskType === 'deliver' && raw.rawTaskType !== 4);
   const taskType: BountyTaskRecord['taskType'] =
     raw.targetNpcId > 0
       ? raw.rawKey?.includes('Truy nã') || raw.title?.includes('Bắt') || raw.title?.includes('Truy nã')
@@ -261,13 +261,6 @@ export class BountyHunterManager {
     if (def.repeat === 0 && this.completedIds.has(taskId)) {
       return { ok: false, reason: 'Ủy thác độc bản này đã hoàn thành.' };
     }
-    if (this.activeTasks.length >= MAX_BOARD_TASK_NUM) {
-      return {
-        ok: false,
-        reason: `Bảng treo thưởng chỉ cho phép nhận tối đa ${MAX_BOARD_TASK_NUM} nhiệm vụ cùng lúc.`,
-      };
-    }
-
     const active: ActiveBountyTask = {
       taskId: def.id,
       cityId: cityMapId || def.cityMapId,
@@ -318,16 +311,39 @@ export class BountyHunterManager {
         Boolean(def.targetNpcName) &&
         (lowName.includes(def.targetNpcName.toLowerCase()) ||
           def.targetNpcName.toLowerCase().includes(lowName));
+      const storyOrIdMatch =
+        typeof npcIdOrUid === 'string' &&
+        Boolean(def.encounterId) &&
+        def.encounterId === npcIdOrUid;
       const genericBossMatch =
         def.targetNpcId === 0 &&
         def.targetItems.length === 0 &&
         (!active.targetMapId || active.targetMapId === _mapId);
 
-      if (uidMatch || nameMatch || genericBossMatch) {
+      if (uidMatch || nameMatch || storyOrIdMatch || genericBossMatch) {
         active.progress = Math.min(active.target, active.progress + 1);
         if (active.progress >= active.target) {
           active.status = 'ready_turnin';
         }
+        updated.push(active);
+      }
+    }
+    return updated;
+  }
+
+  /**
+   * Called when a story graph completes (for rawTaskType === 4 ActiveStoryID bounties).
+   */
+  onStoryCompleted(storyId: string): ActiveBountyTask[] {
+    if (!storyId) return [];
+    const updated: ActiveBountyTask[] = [];
+    for (const active of this.activeTasks) {
+      if (active.status === 'ready_turnin') continue;
+      const def = this.byId.get(active.taskId);
+      if (!def || def.taskType === 'deliver') continue;
+      if (def.encounterId === storyId) {
+        active.progress = active.target;
+        active.status = 'ready_turnin';
         updated.push(active);
       }
     }

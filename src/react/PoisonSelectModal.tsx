@@ -103,7 +103,7 @@ export function PoisonSelectModal({
   const potencyScale = Number(((1 + poisonSkillLevel * 0.2) * (1 + (safeDose - 1) * 0.45)).toFixed(2));
 
   return (
-    <div className="modal-backdrop orig-dlc-modal" onClick={onClose}>
+    <div data-guide="PoisonSelect" className="modal-backdrop orig-dlc-modal" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" style={{ maxWidth: 740 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -111,7 +111,7 @@ export function PoisonSelectModal({
               <img src={getPortraitUrl(target.portraitId)} alt={target.name} style={{ width: 46, height: 46, borderRadius: 6, objectFit: 'cover' }} />
             )}
             <div>
-              <h2>UISelectPoision · Chọn Độc Dược Hạ Độc — {target.name}</h2>
+              <h2>Chọn Độc Dược Hạ Độc — {target.name}</h2>
               <p className="modal-sub">
                 Hạ Độc Lv.{poisonSkillLevel} (Uy lực ×{potencyScale}) · {isStealth ? '✓ Đang Tiềm hành (giảm nguy cơ bị phát hiện)' : '⚠ Không Tiềm hành (sẽ giảm hảo cảm!)'}
               </p>
@@ -146,13 +146,17 @@ export function PoisonSelectModal({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 310px', gap: 12 }}>
             <section className="r-box">
               <h3>Độc Dược Trong Hành Nang ({poisonItems.length})</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 300, overflowY: 'auto' }}>
+              <div className="poison-tray">
                 {poisonItems.map(({ entry, item }) => {
                   const rar = Math.max(0, Math.min(4, item.rarityTier ?? 0));
                   const b = resolvePoisonBuff(item, buffsByName);
                   return (
                     <div
                       key={item.id}
+                  title={item.name + ' ×' + entry.qty}
+                  role="button" tabIndex={0}
+                  aria-pressed={selectedEntry?.item.id === item.id}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                       className={`r-row-card ${selectedEntry?.item.id === item.id ? 'done' : ''}`}
                       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 10px', cursor: 'pointer' }}
                       onClick={() => {
@@ -163,7 +167,7 @@ export function PoisonSelectModal({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         {item.image && <img src={item.image} alt="" style={{ width: 30, height: 30, objectFit: 'contain' }} />}
                         <div>
-                          <strong>{item.name}</strong> <small className="r-muted">×{entry.qty}</small>
+                          <strong className={item.image ? "poison-label" : ""}>{item.name}</strong> <small className="r-muted">×{entry.qty}</small>
                           <span className={`r-tag rar-badge-${rar}`} style={{ marginLeft: 8 }}>{RARITY_NAMES[rar]}</span>
                           {b && <small className="r-muted" style={{ display: 'block' }}>{b.desc || b.name}</small>}
                         </div>

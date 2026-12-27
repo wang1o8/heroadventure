@@ -140,7 +140,7 @@ export function LockpickModal({
   const effectiveBonusPct = Math.round(sweetRadius * 2 * 100);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Lockpick" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card r-compact-modal" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>

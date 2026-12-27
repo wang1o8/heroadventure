@@ -103,6 +103,7 @@ export interface ModalOpenContext {
   riddleCount?: number;
   miningNodeId?: string;
   bondTab?: 'bonds' | 'sworn' | 'restore';
+  appraisalItemId?: string;
   factionTab?: 'faction' | 'faction_shop' | 'barter' | 'authenticate';
   barterNpc?: {
     npcName: string;
@@ -327,12 +328,12 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
   const [showJoystick, setShowJoystick] = useState(false);
   const [, setTick] = useState(0);
   const storyRiddleWonRef = useRef<boolean | null>(null);
-  const storyGamblingWonRef = useRef<'player' | 'banker'>('player');
+  const storyGamblingWonRef = useRef<'player' | 'banker'>('banker');
 
   const openOverlay = (next: ReactOverlay, ctx: ModalOpenContext = {}) => {
     bridge.onPlayUiSfx(next === 'none' ? 'close' : 'tab');
     if (next === 'riddle') storyRiddleWonRef.current = null;
-    if (next === 'gambling') storyGamblingWonRef.current = 'player';
+    if (next === 'gambling') storyGamblingWonRef.current = 'banker';
     setModalCtx(ctx);
     setOverlay(next);
   };
@@ -634,7 +635,28 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
   }
 
   const timeInfo = bridge.getTimeLabel();
-  const primaryGoal = bridge.storyEngine.getPrimaryTracker(bridge.scenario.flags);
+  const engine = bridge.storyEngine;
+  const primaryGoal = engine.getPrimaryTracker(bridge.scenario.flags);
+  const goals = [primaryGoal];
+  for (const task of bridge.bountyManager.getActiveTasks()) {
+    const def = bridge.bountyManager.getTaskDef(task.taskId);
+    if (!def) continue;
+    const progress = task.progress + '/' + task.target;
+    goals.push({ storyId: 'bounty:' + task.taskId, title: def.title, groupName: 'Treo thưởng',
+      hint: progress + ' · ' + (task.progress >= task.target ? 'Về nha môn giao nhiệm vụ' : def.desc) });
+  }
+  for (const rec of engine.activeStories.values()) {
+    if (rec.completed || engine.closedStories.has(rec.id) || engine.timedOutStories.has(rec.id)
+      || rec.id === primaryGoal.storyId) continue;
+    goals.push({storyId:rec.id,title:rec.title,hint:rec.tip,groupName:rec.groupName,mapId:rec.mapId});
+  }
+  for (const quest of bridge.getQuests()) {
+    if (!bridge.isQuestClaimed(quest.id)) goals.push({
+      storyId:'quest:'+quest.id, title:quest.title, groupName:'Nhiệm vụ',
+      hint:bridge.isQuestReady(quest) ? 'Đã hoàn thành · Mở Nhật ký nhận thưởng' : quest.desc
+    });
+  }
+  const pinnedGoals = engine.pinnedGoals(goals);
   const partyMembers = bridge.getPartySummary();
   const activePet = bridge.heroProfile.getActivePet();
   const isAdmin = bridge.isAdmin();
@@ -655,6 +677,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           traits={bridge.getActiveTraitBadges()}
           silver={bridge.getSilver()}
           fame={bridge.heroProfile.fame}
+          trackedGoals={pinnedGoals}
           questTitle={primaryGoal.title}
           questHint={`${primaryGoal.hint.slice(0, 74)}${primaryGoal.hint.length > 74 ? '…' : ''}`}
           timeInfo={timeInfo}
@@ -870,6 +893,8 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
 
       {overlay === 'journal' && (
         <JournalModal
+            goals={goals}
+            onPinsChanged={() => { bridge.playerState.save(); setTick(v => v+1); }}
           scenario={bridge.scenario}
           storyEngine={bridge.storyEngine}
           currentMapId={currentMapId}
@@ -976,7 +1001,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
       )}
 
       {gatheringSession && (
-        <GatheringModal
+        <GatheringModal resolveItem={bridge.resolveItem}
           session={gatheringSession.session}
           skillLevel={bridge.lifeSkills.getLevel(gatheringSession.session.requiredSkillId)}
           stamina={bridge.heroProfile.stamina}
@@ -1074,9 +1099,16 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           manager={bridge.auctionManager}
           onClose={() => {
             const cb = modalCtx.onStoryAuctionDone;
-            const wonAny = (bridge.auctionManager.getSession()?.wonItems.length ?? 0) > 0;
+            const sess = bridge.auctionManager.getSession();
+            const wonAny = (sess?.wonItems.length ?? 0) > 0;
+            const outcome: 'win' | 'lose' | 'uiOut' = wonAny
+              ? 'win'
+              : sess?.finished
+                ? 'lose'
+                : 'uiOut';
+            bridge.auctionManager.resetSession();
             openOverlay('none');
-            cb?.(wonAny ? 'win' : 'uiOut');
+            cb?.(outcome);
           }}
         />
       )}
@@ -1088,10 +1120,11 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           stealLevel={bridge.lifeSkills.getLevel('ls_steal')}
           agility={bridge.heroProfile.attrs.agility}
           addSilver={(delta) => {
-            if (delta > 0) storyGamblingWonRef.current = 'player';
-            else if (delta < 0) storyGamblingWonRef.current = 'banker';
             bridge.onAddSilver(delta);
             setTick((t) => t + 1);
+          }}
+          onRoundOutcome={(won) => {
+            storyGamblingWonRef.current = won ? 'player' : 'banker';
           }}
           onCheatCaught={(bankerName) => {
             storyGamblingWonRef.current = 'banker';
@@ -1173,7 +1206,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
       )}
 
       {overlay === 'faction' && (
-        <FactionTradeModal
+        <FactionTradeModal appraisalItemId={modalCtx.appraisalItemId}
           initialTab={modalCtx.factionTab ?? 'faction'}
           silver={bridge.getSilver()}
           stamina={bridge.heroProfile.stamina}

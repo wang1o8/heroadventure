@@ -23,7 +23,7 @@ interface PropertyState {
 export function createStoryProperties(state: PropertyState) {
   const { kungfu, syncDiscovery, heroProfile, lifeSkills, player, relations, findNpcByUid, getTotalHeroStats } = state;
   function getFameLevel(pts = heroProfile.fame): number {
-    if (pts <= 20) return Math.max(1, pts);
+    if (!Number.isFinite(pts) || pts <= 0) return 1;
     if (pts >= 12000) return 10;
     if (pts >= 8000) return 9;
     if (pts >= 5000) return 8;

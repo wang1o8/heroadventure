@@ -5,8 +5,16 @@ import {
   type CompetitionConfigEntry,
 } from '../systems/tradingSystem';
 
+const sharedCompetitionManager = new CompetitionManager();
+
+export function resetSharedCompetitionManager(): void {
+  sharedCompetitionManager.session = null;
+  sharedCompetitionManager.wonIds.clear();
+}
+
 export interface CompetitionModalProps {
   initialCompetitionId?: string;
+  manager?: CompetitionManager;
   onStartRoundBattle: (payload: {
     competitionId: string;
     round: number;
@@ -23,6 +31,7 @@ export interface CompetitionModalProps {
 
 export function CompetitionModal({
   initialCompetitionId,
+  manager: externalManager,
   onStartRoundBattle,
   onGrantItem,
   onGrantSilver,
@@ -30,7 +39,7 @@ export function CompetitionModal({
   onNews,
   onClose,
 }: CompetitionModalProps) {
-  const [mgr] = useState(() => new CompetitionManager());
+  const [mgr] = useState(() => externalManager ?? sharedCompetitionManager);
   const [configs, setConfigs] = useState<CompetitionConfigEntry[]>([]);
   const [status, setStatus] = useState<string>('');
   const [, setTick] = useState(0);
@@ -42,7 +51,12 @@ export function CompetitionModal({
         if (!alive) return;
         mgr.setConfigs(list);
         setConfigs(list);
-        if (initialCompetitionId) mgr.startTournament(initialCompetitionId);
+        if (
+          initialCompetitionId &&
+          (!mgr.session || mgr.session.config.id !== initialCompetitionId)
+        ) {
+          mgr.startTournament(initialCompetitionId);
+        }
         setTick((t) => t + 1);
       })
       .catch((err) => {
@@ -76,7 +90,7 @@ export function CompetitionModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Competition" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>

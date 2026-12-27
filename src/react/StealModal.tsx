@@ -136,7 +136,7 @@ export function StealModal({
   };
 
   return (
-    <div className="modal-backdrop orig-dlc-modal" onClick={onClose}>
+    <div data-guide="Steal" className="modal-backdrop orig-dlc-modal" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" style={{ maxWidth: 760 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

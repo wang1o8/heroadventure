@@ -4,6 +4,7 @@ import type { GatheringKind, GatheringResult, GatheringSession } from '../core/l
 export type { GatheringKind, GatheringResult, GatheringSession };
 
 export interface GatheringModalProps {
+  resolveItem: (id: string) => import('../core/playerState').ItemDef | undefined;
   session: GatheringSession;
   skillLevel: number;
   stamina: number;
@@ -111,12 +112,14 @@ function rollDrops(
 }
 
 export function GatheringModal({
+  resolveItem,
   session,
   skillLevel,
   stamina,
   onComplete,
   onClose,
 }: GatheringModalProps) {
+  const tool = {mine:'caikuang',chop:'famu',herb:'caiyao',fish:'cuidiao',bug:'zhuochong'}[session.kind];
   const meta = KIND_META[session.kind] ?? KIND_META.herb;
   const tier = Math.max(1, Math.min(5, session.tier || 1));
   const staminaCost = Math.max(3, 5 + Math.floor(tier / 2) - Math.floor(skillLevel / 3));
@@ -277,7 +280,7 @@ export function GatheringModal({
   }, []);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Gathering" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card r-compact-modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -295,7 +298,7 @@ export function GatheringModal({
                 transition: 'transform 0.14s ease',
               }}
             >
-              <img src={meta.iconImg} alt={meta.skillLabel} style={{ width: 32, height: 32, objectFit: 'contain' }} />
+              <img src={`./assets/ui/menu/${tool}.png`} alt={meta.skillLabel} style={{ width: 32, height: 32, objectFit: 'contain' }} />
             </div>
             <div>
               <h2>{meta.title} · {session.nodeName}</h2>
@@ -307,6 +310,32 @@ export function GatheringModal({
           <button type="button" className="btn btn-icon" onClick={onClose} aria-label="Đóng">×</button>
         </div>
 
+        <div className="harvest-stage">
+          <aside>
+            <h3>Tài nguyên</h3>
+            <div className="harvest-slots">
+              {(session.possibleDrops.length ? session.possibleDrops : [meta.fallbackItem]).map((d,i) => {
+                const item = resolveItem(d.itemId);
+                return <span key={i} title={d.name}>{item?.image ? <img src={item.image} alt={d.name}/> : d.name}</span>;
+              })}
+            </div>
+          </aside>
+          <div className="harvest-tool">
+            <img src={`./assets/ui/menu/${tool}.png`} alt={meta.skillLabel}/>
+            <strong>{meta.skillLabel}</strong>
+            <small>{meta.hint}</small>
+          </div>
+          <aside>
+            <h3>Thu hoạch</h3>
+            <div className="harvest-slots">
+              {Array.from({length:8},(_,i) => {
+                const drop = result?.items[i];
+                const image = drop && resolveItem(drop.itemId)?.image;
+                return <span key={i} title={drop?.name}>{drop && <>{image ? <img src={image} alt={drop.name}/> : drop.name}<b>×{drop.qty}</b></>}</span>;
+              })}
+            </div>
+          </aside>
+        </div>
         <div className="r-box" style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <span className="pill">Nhịp: {Math.min(round + 1, TOTAL_ROUNDS)}/{TOTAL_ROUNDS}</span>
@@ -411,7 +440,7 @@ export function GatheringModal({
             />
           </div>
 
-          <p style={{ fontSize: 13, color: '#f3dfb9', marginBottom: 8 }}>{status}</p>
+          <p hidden={status === meta.hint} style={{ fontSize: 13, color: '#f3dfb9', marginBottom: 8 }}>{status}</p>
 
           {roundLogs.length > 0 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

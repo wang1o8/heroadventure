@@ -1,3 +1,4 @@
+import { confirmAction } from '../ui/confirmAction';
 import { useState } from 'react';
 import type { AcupointNodeDef, KungfuSystem } from '../core/kungfuSystem';
 import { PartySidebar, type PartyMemberSummary } from './PartySidebar';
@@ -69,7 +70,8 @@ export function MeridianModal({
   const nodePos = new Map(activeBranch.nodes.map((n) => [n.id, posOf(n)]));
   const isOpened = selectedNode ? kungfu.unlockedAcupoints.has(selectedNode.id) : false;
   const canOpen = selectedNode ? kungfu.canUnlockNode(selectedNode) : false;
-  const prereqNode = selectedNode?.prereqId ? kungfu.getNodeById(selectedNode.prereqId) : undefined;
+  const firstPrereqId = selectedNode?.prereqId || selectedNode?.parents?.[0];
+  const prereqNode = firstPrereqId ? kungfu.getNodeById(firstPrereqId) : undefined;
 
   return (
     <div className="modal-backdrop panel-meridian" onClick={onClose}>
@@ -146,25 +148,29 @@ export function MeridianModal({
 
                     {/* Exact directed prerequisite edges */}
                     {activeBranch.nodes.map((n) => {
-                      if (!n.prereqId) return null;
-                      const from = nodePos.get(n.prereqId);
+                      const parentIds = n.prereqId ? [n.prereqId] : (n.parents ?? []);
+                      if (parentIds.length === 0) return null;
                       const to = nodePos.get(n.id);
-                      if (!from || !to) return null;
-                      const lit = kungfu.unlockedAcupoints.has(n.id) && kungfu.unlockedAcupoints.has(n.prereqId);
-                      const nextAvail = !kungfu.unlockedAcupoints.has(n.id) && kungfu.unlockedAcupoints.has(n.prereqId);
-                      return (
-                        <line
-                          key={`${n.prereqId}-${n.id}`}
-                          x1={from.x}
-                          y1={from.y}
-                          x2={to.x}
-                          y2={to.y}
-                          stroke={lit ? brColor : nextAvail ? '#e2be6c' : '#584732'}
-                          strokeWidth={lit ? 3.5 : nextAvail ? 2.4 : 1.8}
-                          strokeDasharray={lit ? undefined : '5 4'}
-                          opacity={lit ? 0.96 : nextAvail ? 0.85 : 0.45}
-                        />
-                      );
+                      if (!to) return null;
+                      return parentIds.map((pid) => {
+                        const from = nodePos.get(pid);
+                        if (!from) return null;
+                        const lit = kungfu.unlockedAcupoints.has(n.id) && kungfu.unlockedAcupoints.has(pid);
+                        const nextAvail = !kungfu.unlockedAcupoints.has(n.id) && kungfu.unlockedAcupoints.has(pid);
+                        return (
+                          <line
+                            key={`${pid}-${n.id}`}
+                            x1={from.x}
+                            y1={from.y}
+                            x2={to.x}
+                            y2={to.y}
+                            stroke={lit ? brColor : nextAvail ? '#e2be6c' : '#584732'}
+                            strokeWidth={lit ? 3.5 : nextAvail ? 2.4 : 1.8}
+                            strokeDasharray={lit ? undefined : '5 4'}
+                            opacity={lit ? 0.96 : nextAvail ? 0.85 : 0.45}
+                          />
+                        );
+                      });
                     })}
 
                     {/* Acupoint nodes */}
@@ -258,7 +264,7 @@ export function MeridianModal({
                           <button
                             className="btn btn-accent"
                             disabled={daoPoints < selectedNode.cost}
-                            onClick={() => onUnlockNode(selectedNode)}
+                            onClick={() => confirmAction(`Dùng ${selectedNode.cost} điểm Võ đạo để lĩnh ngộ ${displayNodeName(selectedNode)}?`, () => onUnlockNode(selectedNode))}
                           >
                             {daoPoints >= selectedNode.cost
                               ? `Đả thông (-${selectedNode.cost} điểm)`

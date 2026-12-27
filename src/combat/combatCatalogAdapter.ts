@@ -1,3 +1,4 @@
+import type { KungfuDef } from '../core/kungfuSystem';
 import type {
   BattleAuraData,
   BattleAuraInstance,
@@ -10,6 +11,7 @@ import type {
   CombatUnit,
   EnemyDef,
   KungfuRawEntry,
+  PassiveKungfuBonuses,
   RawBuffData,
   RosterMemberSpec,
   SkillDef,
@@ -20,6 +22,8 @@ import type {
   VfxRole,
   BattleSetup,
 } from './types';
+
+export type { PassiveKungfuBonuses } from './types';
 
 export interface NpcCatalogLite {
   id: string;
@@ -282,9 +286,11 @@ export const KungfuSkillAdapter = {
     const rarity = Math.max(0, Math.min(4, kf.rarity ?? 1));
     const category = kf.category || 'external';
     const shape = normalizeShape(kf.aoeShape, kf.aoeRadius ?? 0);
-    const aoe = shape === 'single' ? 0 : Math.max(1, Math.min(2, kf.aoeRadius ?? 1));
+    const sp = kf.juezhaoSpecial;
+    const damageType: 'physical' | 'internal' | 'mixed' =
+      kf.damageType === 'internal' ? 'internal' : kf.damageType === 'mixed' ? 'mixed' : 'physical';
 
-    const { vfx, debuff, buff } = inferVfxAndStatus(
+    const { vfx, debuff: fallbackDebuff, buff: fallbackBuff } = inferVfxAndStatus(
       kf.name || '',
       kf.desc || '',
       kf.outerType || '',
@@ -293,6 +299,54 @@ export const KungfuSkillAdapter = {
       kf.damageType,
     );
 
+    const castBuffAgg = kf.castBuffUids && kf.castBuffUids.length > 0
+      ? resolveBuffEffectsByUids(kf.castBuffUids)
+      : undefined;
+
+    const debuffIds = new Set<BuffId>([
+      'poison', 'bleed', 'burn', 'freeze', 'internal_injury', 'stun', 'silence', 'blind', 'armor_break', 'spd_down',
+    ]);
+    const positiveIds = new Set<BuffId>(['atk_up', 'def_up', 'spd_up', 'crit_up', 'reflect', 'anti_crit']);
+    const castDebuff = castBuffAgg?.appliesBuffs.find((b) => debuffIds.has(b.id));
+    const castBuff = castBuffAgg?.appliesBuffs.find((b) => positiveIds.has(b.id));
+
+    const debuff = castDebuff ?? fallbackDebuff;
+    const buff = castBuff ?? fallbackBuff;
+
+    const extraMeta = {
+      couldDualStrike: Boolean(kf.couldDualStrike),
+      couldTriggerMegaBlow: Boolean(kf.couldTriggerMegaBlow),
+      spArtsRate: typeof kf.spArtsRate === 'number' ? kf.spArtsRate : 0,
+      juezhaoSpecial: sp,
+      castBuffUids: kf.castBuffUids ? [...kf.castBuffUids] : undefined,
+    };
+
+    const mpCost =
+      typeof kf.mpCost === 'number' && Number.isFinite(kf.mpCost) && kf.mpCost >= 0
+        ? Math.min(60, kf.mpCost)
+        : category === 'ultimate'
+          ? 38
+          : category === 'bond'
+            ? 25
+            : rarity >= 2
+              ? 12 + rarity * 4
+              : 0;
+
+    const rawCd = Number.isFinite(kf.cooldown) ? (kf.cooldown ?? 0) : 0;
+    const cooldown =
+      rawCd >= 100
+        ? 4
+        : rawCd > 0
+          ? Math.min(5, Math.max(0, rawCd))
+          : category === 'ultimate'
+            ? 3
+            : category === 'bond'
+              ? 2
+              : shape !== 'single'
+                ? 1
+                : 0;
+
+    // 1. Internal kungfu
     if (category === 'internal') {
       const isShieldFocus = /hộ thể|kim chung|thiết bố|cương|giáp|phản chấn/i.test(`${kf.name} ${kf.desc ?? ''}`);
       return {
@@ -312,57 +366,171 @@ export const KungfuSkillAdapter = {
         vfx: isShieldFocus ? 'shield' : 'heal',
         anim: 'skill',
         healAmount: isShieldFocus ? undefined : 46 + lv * 14 + rarity * 12,
-        shieldAmount: (isShieldFocus ? 42 : 20) + lv * 6 + rarity * 8,
+        shieldAmount: (isShieldFocus ? 42 : 20) + lv * 6 + rarity * 8 + (castBuffAgg?.shieldAmount ?? 0),
         applyBuff: buff,
         auraIds: kf.auraIds && kf.auraIds.length > 0 ? [...kf.auraIds] : undefined,
         damageType: 'internal',
+        ...extraMeta,
       };
     }
 
-    const rawPower = kf.power ?? 0;
+    // 2. Special Juezhao Ultimates & Pet Buff (Summon / Pure Heal / Team Buff / Repel)
+    if (sp?.kind === 'summon') {
+      return {
+        id: kf.id,
+        sourceKungfuId: kf.id,
+        name: level > 1 ? `${kf.name} (T.${lv})` : kf.name,
+        type: 'summon',
+        desc: kf.desc || `Triệu hồi ${sp.summonName || 'Viện Quân'} trợ chiến.`,
+        mpCost,
+        cooldown: Math.max(2, cooldown),
+        range: 0,
+        aoe: 0,
+        shape: 'single',
+        power: 0,
+        critBonus: 0,
+        sfx: 'skill103.wav',
+        vfx: 'gold',
+        anim: 'skill',
+        summonCount: Math.max(1, sp.summonCount ?? 1),
+        summonName: sp.summonName || kf.name,
+        summonStats: {
+          maxHp: Math.round((sp.summonHp ?? 300) * (1 + (lv - 1) * 0.08)),
+          atk: Math.round((sp.summonAtk ?? 45) * (1 + (lv - 1) * 0.06)),
+          def: Math.round((sp.summonDef ?? 20) * (1 + (lv - 1) * 0.05)),
+          spd: sp.summonSpd ?? 22,
+        },
+        auraIds: kf.auraIds && kf.auraIds.length > 0 ? [...kf.auraIds] : undefined,
+        damageType,
+        ...extraMeta,
+      };
+    }
+
+    if (sp?.kind === 'heal') {
+      return {
+        id: kf.id,
+        sourceKungfuId: kf.id,
+        name: level > 1 ? `${kf.name} (T.${lv})` : kf.name,
+        type: 'heal',
+        desc: kf.desc || `Vận tuyệt kỹ ${kf.name}, trị thương cho toàn đội.`,
+        mpCost,
+        cooldown: Math.max(2, cooldown),
+        range: 0,
+        aoe: Math.max(1, kf.aoeRadius ?? 3),
+        shape: normalizeShape(kf.aoeShape, kf.aoeRadius ?? 3),
+        power: 0,
+        critBonus: 0,
+        sfx: 'skill103.wav',
+        vfx: 'heal',
+        anim: 'skill',
+        teamTarget: true,
+        healAmount: 75 + lv * 18 + rarity * 20,
+        healLostPct: sp.healLostPct ?? 0,
+        healMaxPct: sp.healMaxPct ?? 0,
+        healMpPct: sp.healMpPct ?? 0,
+        applyBuff: castBuff,
+        auraIds: kf.auraIds && kf.auraIds.length > 0 ? [...kf.auraIds] : undefined,
+        damageType: 'internal',
+        ...extraMeta,
+      };
+    }
+
+    if (sp?.kind === 'buff' || sp?.kind === 'aura' || sp?.kind === 'repel') {
+      if (sp.kind === 'repel') {
+        return {
+          id: kf.id,
+          sourceKungfuId: kf.id,
+          name: level > 1 ? `${kf.name} (T.${lv})` : kf.name,
+          type: 'buff',
+          desc: kf.desc || `Chấn lui kẻ địch và đẩy lùi thanh Tập Khí.`,
+          mpCost,
+          cooldown: Math.max(2, cooldown),
+          range: Math.max(2, kf.range || 3),
+          aoe: 2,
+          shape: 'diamond',
+          power: 0,
+          critBonus: 0,
+          sfx: 'skill102.wav',
+          vfx: 'qi_wave',
+          anim: 'skill',
+          atbDelta: sp.atbDelta ?? -1000,
+          applyDebuff: castDebuff ?? { id: 'spd_down', name: 'Bãi Truất Đẩy Lùi', turns: 2, value: 0.35 },
+          auraIds: kf.auraIds && kf.auraIds.length > 0 ? [...kf.auraIds] : undefined,
+          damageType,
+          ...extraMeta,
+        };
+      }
+
+      const dur = Math.max(2, sp.duration ?? 2);
+      const isAtbBoost = Boolean(sp.atbSpeedPct && sp.atbSpeedPct > 0);
+      const isShield = Boolean(sp.shieldHits && sp.shieldHits > 0);
+      return {
+        id: kf.id,
+        sourceKungfuId: kf.id,
+        name: level > 1 ? `${kf.name} (T.${lv})` : kf.name,
+        type: 'buff',
+        desc: kf.desc || `Gia trì toàn đội hiệu ứng ${kf.name}.`,
+        mpCost,
+        cooldown: Math.max(2, cooldown),
+        range: 0,
+        aoe: Math.max(1, kf.aoeRadius ?? 2),
+        shape: normalizeShape(kf.aoeShape, kf.aoeRadius ?? 2),
+        power: 0,
+        critBonus: 0,
+        sfx: 'skill103.wav',
+        vfx: isShield ? 'shield' : 'gold',
+        anim: 'skill',
+        teamTarget: true,
+        shieldAmount: (isShield ? 90 + lv * 15 : sp.auraBuff ? 45 + lv * 8 : sp.petBuff ? 35 + lv * 6 : 0) + (castBuffAgg?.shieldAmount ?? 0),
+        atbDelta: isAtbBoost ? 220 : (castBuffAgg?.atbDelta || undefined),
+        applyBuff: castBuff ?? (
+          isAtbBoost
+            ? { id: 'spd_up', name: kf.name, turns: dur, value: sp.atbSpeedPct! }
+            : isShield
+              ? { id: 'def_up', name: kf.name, turns: dur, value: 0.3 }
+              : { id: 'atk_up', name: kf.name, turns: dur, value: 0.25 }
+        ),
+        auraIds: kf.auraIds && kf.auraIds.length > 0 ? [...kf.auraIds] : undefined,
+        damageType,
+        ...extraMeta,
+      };
+    }
+
+    // 3. Standard External / Ultimate / Bond Attacks (including 130331, 200010, 300017)
+    const rawPower = Number.isFinite(kf.power) ? (kf.power ?? 0) : 0;
     const scaledPower =
-      rawPower > 20
-        ? Number((0.88 + (rawPower / 1000) * 0.62 + (lv - 1) * 0.05 + rarity * 0.06).toFixed(2))
-        : Number((1.05 + (lv - 1) * 0.07 + rarity * 0.14 + (category === 'ultimate' ? 0.35 : category === 'bond' ? 0.25 : 0)).toFixed(2));
+      sp?.kind === 'damage' && sp.specialScale
+        ? Number((1.65 + (lv - 1) * 0.08 + rarity * 0.08).toFixed(2))
+        : rawPower > 20
+          ? Number((0.88 + (rawPower / 1000) * 0.62 + (lv - 1) * 0.05 + rarity * 0.06).toFixed(2))
+          : Number((1.05 + (lv - 1) * 0.07 + rarity * 0.14 + (category === 'ultimate' ? 0.35 : category === 'bond' ? 0.25 : 0)).toFixed(2));
 
-    const rawCd = kf.cooldown ?? 0;
-    const cooldown =
-      rawCd >= 100
-        ? 4
-        : rawCd > 0
-          ? Math.min(5, rawCd)
-          : category === 'ultimate'
-            ? 3
-            : category === 'bond'
-              ? 2
-              : shape !== 'single'
-                ? 1
-                : 0;
+    const effectiveShape = sp?.kind === 'damage' && sp.specialScale
+      ? 'diamond'
+      : kf.aoeShape === 'circle' && (kf.aoeRadius ?? 0) > 0
+        ? 'diamond'
+        : shape;
+    const effectiveAoe = sp?.kind === 'damage' && sp.specialScale
+      ? 2
+      : effectiveShape === 'single'
+        ? 0
+        : Math.max(1, Math.min(2, kf.aoeRadius ?? 1));
 
-    const range = Math.max(
-      1,
-      Math.min(
-        5,
-        kf.range && kf.range > 0
-          ? kf.range
-          : kf.outerType === 'Trường binh' || kf.outerType === 'Âm luật' || kf.outerType === 'Ám khí'
-            ? 2
-            : shape !== 'single'
-              ? 2
-              : 1,
-      ),
-    );
-
-    const mpCost =
-      typeof kf.mpCost === 'number' && kf.mpCost >= 0
-        ? Math.min(60, kf.mpCost)
-        : category === 'ultimate'
-          ? 38
-          : category === 'bond'
-            ? 25
-            : rarity >= 2
-              ? 12 + rarity * 4
-              : 0;
+    const range = sp?.kind === 'damage' && sp.specialScale
+      ? 5
+      : Math.max(
+          1,
+          Math.min(
+            5,
+            Number.isFinite(kf.range) && kf.range! > 0
+              ? kf.range!
+              : kf.outerType === 'Trường binh' || kf.outerType === 'Âm luật' || kf.outerType === 'Ám khí'
+                ? 2
+                : effectiveShape !== 'single'
+                  ? 2
+                  : 1,
+          ),
+        );
 
     return {
       id: kf.id,
@@ -373,16 +541,21 @@ export const KungfuSkillAdapter = {
       mpCost,
       cooldown,
       range,
-      aoe,
-      shape,
+      aoe: effectiveAoe,
+      shape: effectiveShape,
       power: scaledPower,
       critBonus: Number((0.06 + rarity * 0.04 + (category === 'ultimate' ? 0.1 : 0)).toFixed(2)),
       sfx: category === 'ultimate' || rarity >= 2 ? 'skill102.wav' : 'skill101.wav',
       vfx,
-      anim: category === 'ultimate' || shape !== 'single' ? 'skill' : 'attack',
-      applyDebuff: debuff,
+      anim: category === 'ultimate' || effectiveShape !== 'single' ? 'skill' : 'attack',
+      applyDebuff: sp?.kind === 'damage' && sp.specialScale
+        ? (castDebuff ?? { id: 'armor_break', name: 'Phá Phòng', turns: 2, value: 0.35 })
+        : debuff,
+      applyBuff: castBuff,
+      atbDelta: castBuffAgg?.atbDelta || undefined,
       auraIds: kf.auraIds && kf.auraIds.length > 0 ? [...kf.auraIds] : undefined,
-      damageType: kf.damageType === 'internal' ? 'internal' : 'physical',
+      damageType,
+      ...extraMeta,
     };
   },
 
@@ -404,15 +577,11 @@ export const KungfuSkillAdapter = {
       if (!kf || seen.has(kf.id)) continue;
       seen.add(kf.id);
       const skill = this.convertKungfuToSkill(kf, Math.max(1, levels[kf.id] ?? 1));
-      // Ensure first external attack has 0 mpCost & 0 cooldown so player always has a free opener
-      if (out.length === 0) {
-        skill.mpCost = 0;
-        skill.cooldown = 0;
-      }
+      // Keep the catalog cost independent of equipment order.
       out.push(skill);
     }
 
-    if (out.length === 0) {
+    if (!out.some(s => s.type === 'attack' && !s.mpCost && !s.cooldown)) {
       out.push({
         id: 'basic_strike',
         name: 'Phá Phong Quyền',
@@ -477,15 +646,36 @@ export interface ParsedBuffEffect {
   spdPct: number;
   critPct: number;
   dodgePct: number;
+  dodgeBonus: number;
+  blockBonus: number;
+  counterBonus: number;
+  dualStrikeChance: number;
+  critMultBonus: number;
+  antiCrit: number;
+  reflectPct: number;
+  atkFlat: number;
+  defFlat: number;
+  hpPct: number;
+  mpCostPct: number;
+  silence: boolean;
+  stun: boolean;
+  armorBreak: number;
   atbDelta: number;
 }
 
 function lookupRawBuff(key: string | number): RawBuffData | undefined {
   const s = String(key);
+  if (cache.buffs.byUid?.[s]) return cache.buffs.byUid[s];
   if (cache.buffs.byName[s]) return cache.buffs.byName[s];
   const mappedName = cache.buffs.uidToName[s];
   if (mappedName && cache.buffs.byName[mappedName]) return cache.buffs.byName[mappedName];
   return undefined;
+}
+
+function normalizeBuffPct(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  if (Math.abs(val) >= 900) return Math.sign(val);
+  return Math.abs(val) > 5 ? val / 100 : val;
 }
 
 function extractPercentFromDesc(desc: string, patterns: RegExp[]): number | null {
@@ -497,6 +687,74 @@ function extractPercentFromDesc(desc: string, patterns: RegExp[]): number | null
     }
   }
   return null;
+}
+
+export function resolveBuffEffectsByUid(uid: number | string): ParsedBuffEffect {
+  return resolveBuffEffects(uid);
+}
+
+export function resolveBuffEffectsByUids(uids: Array<number | string>): ParsedBuffEffect {
+  const agg: ParsedBuffEffect = {
+    healHp: 0,
+    healHpPct: 0,
+    restoreMp: 0,
+    restoreMpPct: 0,
+    shieldAmount: 0,
+    cures: [],
+    appliesBuffs: [],
+    atkPct: 0,
+    defPct: 0,
+    spdPct: 0,
+    critPct: 0,
+    dodgePct: 0,
+    dodgeBonus: 0,
+    blockBonus: 0,
+    counterBonus: 0,
+    dualStrikeChance: 0,
+    critMultBonus: 0,
+    antiCrit: 0,
+    reflectPct: 0,
+    atkFlat: 0,
+    defFlat: 0,
+    hpPct: 0,
+    mpCostPct: 0,
+    silence: false,
+    stun: false,
+    armorBreak: 0,
+    atbDelta: 0,
+  };
+  for (const uid of uids) {
+    const eff = resolveBuffEffects(uid);
+    if (!agg.raw && eff.raw) agg.raw = eff.raw;
+    agg.healHp += eff.healHp;
+    agg.healHpPct += eff.healHpPct;
+    agg.restoreMp += eff.restoreMp;
+    agg.restoreMpPct += eff.restoreMpPct;
+    agg.shieldAmount += eff.shieldAmount;
+    for (const c of eff.cures) if (!agg.cures.includes(c)) agg.cures.push(c);
+    for (const b of eff.appliesBuffs) agg.appliesBuffs.push(b);
+    agg.atkPct += eff.atkPct;
+    agg.defPct += eff.defPct;
+    agg.spdPct += eff.spdPct;
+    agg.critPct += eff.critPct;
+    agg.dodgePct += eff.dodgePct;
+    agg.dodgeBonus += eff.dodgeBonus;
+    agg.blockBonus += eff.blockBonus;
+    agg.counterBonus += eff.counterBonus;
+    agg.dualStrikeChance += eff.dualStrikeChance;
+    agg.critMultBonus += eff.critMultBonus;
+    agg.antiCrit += eff.antiCrit;
+    agg.reflectPct += eff.reflectPct;
+    agg.atkFlat += eff.atkFlat;
+    agg.defFlat += eff.defFlat;
+    agg.hpPct += eff.hpPct;
+    agg.mpCostPct += eff.mpCostPct;
+    agg.silence = agg.silence || eff.silence;
+    agg.stun = agg.stun || eff.stun;
+    agg.armorBreak += eff.armorBreak;
+    agg.atbDelta += eff.atbDelta;
+  }
+  return agg;
 }
 
 export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
@@ -515,21 +773,37 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
     spdPct: 0,
     critPct: 0,
     dodgePct: 0,
+    dodgeBonus: 0,
+    blockBonus: 0,
+    counterBonus: 0,
+    dualStrikeChance: 0,
+    critMultBonus: 0,
+    antiCrit: 0,
+    reflectPct: 0,
+    atkFlat: 0,
+    defFlat: 0,
+    hpPct: 0,
+    mpCostPct: 0,
+    silence: false,
+    stun: false,
+    armorBreak: 0,
     atbDelta: 0,
   };
   if (!raw) return out;
 
   const desc = raw.desc || '';
+  const nameAndDesc = `${raw.name || ''} ${desc}`;
   const sign = raw.positive === false ? -1 : 1;
+  const turns = Math.max(1, raw.lifeTime || 2);
 
   for (const entry of raw.inst ?? []) {
     const val = entry.v?.[0] ?? 0;
     const k = entry.k;
     const kl = k.toLowerCase();
     if (k === 'D_Hp' || kl === 'hp' || kl === 'sinh lực' || kl === 'sinh luc') out.healHp += val;
-    else if (k === 'D_Hp%' || kl === 'hp%' || kl === 'sinh lực%') out.healHpPct += val > 5 ? val / 100 : val * 0.2;
+    else if (k === 'D_Hp%' || kl === 'sinh lực%') out.healHpPct += Math.abs(val) > 5 ? val / 100 : val;
     else if (k === 'D_Ep' || kl === 'ep' || kl === 'mp' || kl === 'nội lực' || kl === 'noi luc') out.restoreMp += val;
-    else if (k === 'D_Ep%' || k === 'D_Ep%%' || kl === 'ep%' || kl === 'mp%' || kl === 'nội lực%') out.restoreMpPct += val > 5 ? val / 100 : val * 0.2;
+    else if (k === 'D_Ep%' || k === 'D_Ep%%' || kl === 'ep%' || kl === 'mp%' || kl === 'nội lực%') out.restoreMpPct += Math.abs(val) > 5 ? val / 100 : val;
     else if (k === 'B_ATB' || kl === 'b_atb' || kl === 'b_tập khí' || kl === 'tập khí' || kl === 'atb') out.atbDelta += val;
     else if (k === 'B_NegPoison') {
       if (val < 0) out.cures.push('poison');
@@ -546,6 +820,14 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
     } else if (k === 'B_NegSeal') {
       if (val < 0) out.cures.push('stun');
       else out.appliesBuffs.push({ id: 'stun', name: 'Phong Huyệt', turns: 1, value: 1 });
+    } else if (kl === 'atk_flat') {
+      out.atkFlat += val;
+    } else if (kl === 'def_flat') {
+      out.defFlat += val;
+    } else if (kl === 'hp%') {
+      out.hpPct += normalizeBuffPct(val);
+    } else if (kl === 'shield' || kl === 'shieldamount') {
+      out.shieldAmount += Math.max(0, val);
     }
   }
 
@@ -553,39 +835,114 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
     const val = entry.v?.[0] ?? 0;
     const k = entry.k;
     const kl = k.toLowerCase();
-    if (kl.startsWith('atk%') || kl.startsWith('talent_outer_dmg') || kl === 'extra_dmg_coef' || kl.startsWith('công kích%') || kl.startsWith('cong kich%') || kl.startsWith('thiên phú ngoại công') || kl === 'hệ số sát thương thêm' || k === 'atkPct') {
-      const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/(?:công kích|tổn thương)[^\d]*(\d+)%/i]) ?? 10) / 100;
-      out.atkPct += sign * Math.abs(pct);
-    } else if (kl.startsWith('def%') || kl.startsWith('talent_dmg_reduce') || kl.startsWith('phòng ngự%') || kl.startsWith('phong ngu%') || kl === 'thiên phú giảm sát thương' || k === 'defPct') {
-      const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/(?:phòng ngự|tổn thương giảm|giảm bớt)[^\d]*(\d+)%/i]) ?? 12) / 100;
-      out.defPct += sign * Math.abs(pct);
+    const resolveSignedContPct = (v: number, fallbackPct: number): number => {
+      if (v === 0) return sign * Math.abs(fallbackPct);
+      if (Math.abs(v) > 5 && Math.abs(v) < 900) return sign * Math.abs(normalizeBuffPct(v));
+      return normalizeBuffPct(v);
+    };
+    if (kl.startsWith('atk%') || kl.startsWith('talent_outer_dmg') || kl === 'extra_dmg_coef' || kl === 'skill_dmg%' || kl === 'stat_diff_dmg%' || kl.startsWith('công kích%') || kl.startsWith('cong kich%') || kl.startsWith('thiên phú ngoại công') || kl === 'hệ số sát thương thêm' || k === 'atkPct') {
+      const fb = (extractPercentFromDesc(desc, [/(?:công kích|tổn thương)[^\d]*(\d+)%/i]) ?? 10) / 100;
+      if (kl === 'skill_dmg%' || kl === 'stat_diff_dmg%') {
+        if (val !== 0) out.atkPct += resolveSignedContPct(val, fb);
+      } else {
+        out.atkPct += resolveSignedContPct(val, fb);
+      }
+    } else if (kl.startsWith('def%') || kl.startsWith('talent_dmg_reduce') || kl === 'dmg_reduce%' || kl.startsWith('phòng ngự%') || kl.startsWith('phong ngu%') || kl === 'thiên phú giảm sát thương' || k === 'defPct') {
+      const fb = (extractPercentFromDesc(desc, [/(?:phòng ngự|tổn thương giảm|giảm bớt)[^\d]*(\d+)%/i]) ?? 12) / 100;
+      out.defPct += resolveSignedContPct(val, fb);
     } else if (kl.startsWith('atb_speed') || kl.startsWith('tốc độ tập khí') || kl.startsWith('tập khí') || k === 'spdPct' || k === 'atbPct') {
-      const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/tập khí[^\d]*(\d+)%/i]) ?? 10) / 100;
-      out.spdPct += sign * Math.abs(pct);
+      const fb = (extractPercentFromDesc(desc, [/tập khí[^\d]*(\d+)%/i]) ?? 10) / 100;
+      out.spdPct += resolveSignedContPct(val, fb);
     } else if (kl === 'crit' || kl === 'bạo kích' || kl === 'bạo kích%' || k === 'critPct') {
-      const pct = val !== 0 ? val / 100 : (extractPercentFromDesc(desc, [/bạo kích[^\d]*(\d+)%/i]) ?? 8) / 100;
-      out.critPct += sign * Math.abs(pct);
+      const fb = (extractPercentFromDesc(desc, [/bạo kích(?!\s*tổn thương)[^\d]*(?:tăng|gia tăng|tăng lên|giảm bớt|\+)?\s*(\d+)%/i]) ?? 8) / 100;
+      out.critPct += resolveSignedContPct(val, fb);
+    } else if (kl === 'crit_dmg%') {
+      const fb = (extractPercentFromDesc(desc, [/bạo kích tổn thương[^\d]*(?:tăng|gia tăng|tăng lên|\+)?\s*(\d+)%/i]) ?? 25) / 100;
+      out.critMultBonus += val !== 0 ? normalizeBuffPct(val) : fb;
+    } else if (kl === 'anti_crit') {
+      out.antiCrit += val !== 0 ? val : (raw.positive === false ? -1 : 1);
+    } else if (kl === 'reflect') {
+      out.reflectPct += Math.abs(val !== 0 ? normalizeBuffPct(val) : 0.1);
+    } else if (kl === 'dual_strike') {
+      const fb = (extractPercentFromDesc(desc, [/liên kích[^\d]*(?:tăng|gia tăng|tăng lên|\+)?\s*(\d+)%/i]) ?? 25) / 100;
+      out.dualStrikeChance += val !== 0 ? Math.abs(normalizeBuffPct(val)) : fb;
+    } else if (kl === 'parry') {
+      out.blockBonus += resolveSignedContPct(val, 0.12);
+    } else if (kl === 'counter') {
+      out.counterBonus += resolveSignedContPct(val, 0.15);
+    } else if (kl === 'eva' || kl === 'dodge%' || kl === 'dodge' || kl === 'khinh công%' || kl === 'khinh công' || k === 'dodgePct') {
+      const delta = resolveSignedContPct(val, 0.1);
+      out.dodgePct += delta;
+      out.dodgeBonus += delta;
+    } else if (kl === 'silence') {
+      out.silence = true;
+      out.appliesBuffs.push({ id: 'silence', name: raw.name || 'Phong Chiêu', turns, value: 1 });
+    } else if (kl === 'stun' || kl === 'paralyze') {
+      out.stun = true;
+      out.appliesBuffs.push({ id: 'stun', name: raw.name || 'Choáng', turns: Math.max(1, Math.min(2, turns)), value: 1 });
+    } else if (kl === 'armor_break') {
+      const ab = Math.max(0.25, Math.abs(val !== 0 ? normalizeBuffPct(val) : 0.35));
+      out.armorBreak += ab;
+      out.appliesBuffs.push({ id: 'armor_break', name: raw.name || 'Phá Giáp', turns, value: ab });
+    } else if (kl === 'atk_flat') {
+      out.atkFlat += val;
+    } else if (kl === 'def_flat') {
+      out.defFlat += val;
+    } else if (kl === 'hp%') {
+      out.hpPct += normalizeBuffPct(val);
+    } else if (kl === 'mp_cost%') {
+      out.mpCostPct += normalizeBuffPct(val);
+    } else if (k === 'B_ATB' || kl === 'b_atb') {
+      out.atbDelta += val;
     } else if (kl === 'trúng đích' || kl === 'hit' || k === 'hitPct') {
       if (raw.positive === false) {
-        out.appliesBuffs.push({ id: 'blind', name: raw.name || 'Giảm Trúng Đích', turns: Math.max(1, raw.lifeTime || 2), value: 0.25 });
+        out.appliesBuffs.push({ id: 'blind', name: raw.name || 'Giảm Trúng Đích', turns, value: 0.25 });
       }
-    } else if (kl === 'dodge%' || kl === 'dodge' || kl === 'khinh công%' || kl === 'khinh công' || k === 'dodgePct') {
-      const pct = val !== 0 ? val / 100 : 0.1;
-      out.dodgePct += sign * Math.abs(pct);
+    } else if (kl === 'shield' || kl === 'shieldamount') {
+      out.shieldAmount += Math.max(0, val);
     }
   }
 
-  // Fallback description parsing when Unity Odin cont array stored [0]
+  // Fallback description parsing when Unity Odin cont array stored [0] or omitted cont
   if (desc && out.atkPct === 0 && out.defPct === 0 && out.spdPct === 0 && out.critPct === 0) {
     const dmgTakenReduce = extractPercentFromDesc(desc, [/nhận[^\d]*tổn thương[^\d]*giảm[^\d]*(\d+)%/i]);
-    const atkM = dmgTakenReduce ? null : extractPercentFromDesc(desc, [/công kích[^\d]*(?:tăng|gia tăng|giảm bớt)[^\d]*(\d+)%/i]);
-    const defM = dmgTakenReduce ?? extractPercentFromDesc(desc, [/phòng ngự[^\d]*(?:tăng|gia tăng|giảm bớt)[^\d]*(\d+)%/i]);
-    const spdM = extractPercentFromDesc(desc, [/tập khí[^\d]*(?:tăng|gia tăng|giảm bớt|giảm xuống)[^\d]*(\d+)%/i]);
-    const critM = extractPercentFromDesc(desc, [/bạo kích[^\d]*(?:tăng|gia tăng|giảm bớt)[^\d]*(\d+)%/i]);
+    const atkM = dmgTakenReduce ? null : extractPercentFromDesc(desc, [/công kích[^\d]*(?:tăng|gia tăng|tăng lên|giảm bớt)[^\d]*(\d+)%/i]);
+    const defM = dmgTakenReduce ?? extractPercentFromDesc(desc, [/phòng ngự[^\d]*(?:tăng|gia tăng|tăng lên|giảm bớt)[^\d]*(\d+)%/i]);
+    const spdM = extractPercentFromDesc(desc, [/tập khí[^\d]*(?:tăng|gia tăng|tăng lên|giảm bớt|giảm xuống)[^\d]*(\d+)%/i]);
+    const critM = extractPercentFromDesc(desc, [/bạo kích(?!\s*tổn thương)[^\d]*(?:tăng|gia tăng|tăng lên|giảm bớt|\+)\s*(\d+)%/i]);
     if (atkM) out.atkPct += (raw.positive === false || /giảm/i.test(desc) ? -1 : 1) * (atkM / 100);
     if (defM) out.defPct += (raw.positive === false ? -1 : 1) * (defM / 100);
     if (spdM) out.spdPct += (raw.positive === false || /giảm/i.test(desc) ? -1 : 1) * (spdM / 100);
     if (critM) out.critPct += (raw.positive === false || /giảm/i.test(desc) ? -1 : 1) * (critM / 100);
+  }
+  if (desc) {
+    if (out.critMultBonus === 0) {
+      const critDmgM = extractPercentFromDesc(desc, [/bạo kích tổn thương[^\d]*(?:tăng|gia tăng|tăng lên|\+)\s*(\d+)%/i]);
+      if (critDmgM) out.critMultBonus += critDmgM / 100;
+    }
+    if (out.mpCostPct === 0) {
+      const mpRed = extractPercentFromDesc(desc, [/nội lực tiêu hao[^\d]*giảm[^\d]*(\d+)%/i]);
+      const mpInc = mpRed ? null : extractPercentFromDesc(desc, [/nội lực tiêu hao[^\d]*(?:tăng|gia tăng)[^\d]*(\d+)%/i]);
+      if (mpRed) out.mpCostPct -= mpRed / 100;
+      else if (mpInc) out.mpCostPct += mpInc / 100;
+    }
+    if (out.antiCrit === 0 && /miễn dịch bạo kích/i.test(desc)) {
+      out.antiCrit += 1;
+    }
+    if (out.reflectPct === 0) {
+      const refM = extractPercentFromDesc(desc, [/(\d+)%[^\n.]*tổn thương[^\n.]*bắn ngược/i]);
+      if (refM) out.reflectPct += refM / 100;
+    }
+    if (out.hpPct === 0) {
+      const hpRed = extractPercentFromDesc(desc, [/giảm bớt\s*(\d+)%\s*sinh mệnh/i]);
+      if (hpRed) out.hpPct -= hpRed / 100;
+    }
+  }
+
+  // Populate shieldAmount when shield keys/tags appear
+  const hasShieldTag = (raw.clearTags ?? []).some((t) => /shield|hộ|giáp|khiên/i.test(t));
+  if (out.shieldAmount === 0 && (hasShieldTag || /hộ thuẫn|khiên|kim thân|hộ giáp/i.test(nameAndDesc))) {
+    out.shieldAmount = 35 + Math.max(0, raw.rarity ?? 0) * 15;
   }
 
   if (out.atkPct > 0) {
@@ -596,9 +953,66 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
   }
   if (out.spdPct > 0) {
     out.appliesBuffs.push({ id: 'spd_up', name: raw.name || 'Tăng Tốc', turns: Math.max(2, raw.lifeTime || 2), value: out.spdPct });
+  } else if (out.spdPct < 0) {
+    out.appliesBuffs.push({ id: 'spd_down', name: raw.name || 'Giảm Tốc', turns: Math.max(2, raw.lifeTime || 2), value: Math.abs(out.spdPct) });
+  }
+  if (out.reflectPct > 0) {
+    out.appliesBuffs.push({ id: 'reflect', name: raw.name || 'Phản Chấn', turns: Math.max(1, raw.lifeTime || 2), value: out.reflectPct });
+  }
+  if (out.antiCrit !== 0) {
+    out.appliesBuffs.push({ id: 'anti_crit', name: raw.name || 'Kháng Bạo', turns: Math.max(1, raw.lifeTime || 2), value: out.antiCrit });
   }
 
   return out;
+}
+
+export function resolvePassiveKungfuBonuses(
+  catalog: readonly (KungfuDef | KungfuRawEntry)[],
+  learntIds: Iterable<string>,
+  equippedInternalId?: string | null,
+): PassiveKungfuBonuses {
+  const byId = new Map<string, KungfuDef | KungfuRawEntry>();
+  for (const kf of catalog) {
+    byId.set(kf.id, kf);
+    if (kf.uid !== undefined) byId.set(String(kf.uid), kf);
+  }
+
+  const lookup = (id: string): KungfuDef | KungfuRawEntry | undefined =>
+    byId.get(id) ?? (catalog.length === 0 ? cache.kungfuById.get(id) : undefined);
+
+  const uids: number[] = [];
+  const seenLearnt = new Set<string>();
+  for (const id of learntIds) {
+    if (!id || seenLearnt.has(id)) continue;
+    seenLearnt.add(id);
+    const kf = lookup(id);
+    if (kf?.learntBuffUids?.length) {
+      for (const u of kf.learntBuffUids) {
+        if (typeof u === 'number' && Number.isFinite(u)) uids.push(u);
+      }
+    }
+  }
+
+  if (equippedInternalId) {
+    const eq = lookup(equippedInternalId);
+    if (eq?.activeInternalBuffUids?.length) {
+      for (const u of eq.activeInternalBuffUids) {
+        if (typeof u === 'number' && Number.isFinite(u)) uids.push(u);
+      }
+    }
+  }
+
+  const eff = resolveBuffEffectsByUids(uids);
+  return {
+    atkFlat: eff.atkFlat,
+    defFlat: eff.defFlat,
+    critBonus: eff.critPct,
+    critMultBonus: eff.critMultBonus,
+    dualStrikeChance: eff.dualStrikeChance,
+    antiCrit: eff.antiCrit,
+    reflectPct: eff.reflectPct,
+    mpCostPct: eff.mpCostPct,
+  };
 }
 
 export function resolveAurasForIds(auraIds: string[]): BattleAuraInstance[] {
@@ -669,6 +1083,7 @@ export interface ParsedItemCombatAction {
   healHp: number;
   restoreMp: number;
   shieldAmount: number;
+  atbDelta: number;
   cures: BuffId[];
   grantBuffs: BuffDef[];
   debuff?: BuffDef;
@@ -687,6 +1102,7 @@ export function parseItemCombatAction(item: BattleItemDef): ParsedItemCombatActi
   let healHp = 0;
   let restoreMp = 0;
   let shieldAmount = 0;
+  let atbDelta = 0;
   const cures: BuffId[] = [];
   const grantBuffs: BuffDef[] = [];
   let debuff: BuffDef | undefined;
@@ -696,9 +1112,10 @@ export function parseItemCombatAction(item: BattleItemDef): ParsedItemCombatActi
     healHp += parsed.healHp;
     restoreMp += parsed.restoreMp;
     shieldAmount += parsed.shieldAmount;
+    atbDelta += parsed.atbDelta;
     for (const c of parsed.cures) if (!cures.includes(c)) cures.push(c);
     for (const b of parsed.appliesBuffs) {
-      if (isHidWep || ['poison', 'bleed', 'stun', 'burn', 'freeze', 'internal_injury', 'blind', 'armor_break'].includes(b.id)) {
+      if (isHidWep || ['poison', 'bleed', 'stun', 'silence', 'burn', 'freeze', 'internal_injury', 'blind', 'armor_break'].includes(b.id)) {
         debuff = b;
       } else {
         grantBuffs.push(b);
@@ -726,6 +1143,7 @@ export function parseItemCombatAction(item: BattleItemDef): ParsedItemCombatActi
       healHp: 0,
       restoreMp: 0,
       shieldAmount: 0,
+      atbDelta,
       cures: [],
       grantBuffs: [],
       debuff,
@@ -738,7 +1156,7 @@ export function parseItemCombatAction(item: BattleItemDef): ParsedItemCombatActi
   }
 
   // Consumable fallback heuristics if consumeEffect wasn't found in buffs.json
-  if (healHp === 0 && restoreMp === 0 && cures.length === 0 && grantBuffs.length === 0) {
+  if (healHp === 0 && restoreMp === 0 && cures.length === 0 && grantBuffs.length === 0 && atbDelta === 0) {
     if (item.bonus?.maxHp) healHp += item.bonus.maxHp * 4;
     if (item.bonus?.maxMp) restoreMp += item.bonus.maxMp * 3;
     if (/giải độc|khư|bệnh|thanh tâm|linh đan/i.test(txt)) {
@@ -763,6 +1181,7 @@ export function parseItemCombatAction(item: BattleItemDef): ParsedItemCombatActi
     healHp,
     restoreMp,
     shieldAmount,
+    atbDelta,
     cures,
     grantBuffs,
     range: 1,
@@ -912,9 +1331,16 @@ function buildEnemyFromName(
   const spd = Math.max(9, Math.min(28, 10 + Math.floor(lv * 0.4) + Math.floor(dex * 0.6)));
   const spriteId = npc?.spriteId || (isBeast ? '317' : '103');
 
-  const displayName = npc?.name && !/^[\u4e00-\u9fff]+$/.test(npc.name)
+  const rawDisplay = npc?.name && !/^[\u4e00-\u9fff]+$/.test(npc.name)
     ? npc.name
     : enemyKey.replace(/^R\d+-\d+/, '').replace(/^(?:Tan)?Role\d+-\d+-/, '');
+  const pagodaMobMatch = rawDisplay.match(/^pagoda_mob_(\d+)$/i);
+  const pagodaBossMatch = rawDisplay.match(/^pagoda_boss_(\d+)$/i);
+  const displayName = pagodaMobMatch
+    ? `Hộ Tháp Võ Giả #${pagodaMobMatch[1]}`
+    : pagodaBossMatch
+      ? `Thủ Lĩnh Thông Thiên Tháp #${pagodaBossMatch[1]}`
+      : rawDisplay;
 
   return {
     id: `e_${index}_${enemyKey}`,
@@ -1080,12 +1506,27 @@ export function buildBattleSetupFromBattleFieldData(
       };
     });
 
-  const enemies: EnemyDef[] = (bf.enemies ?? [])
+  let enemies: EnemyDef[] = (bf.enemies ?? [])
     .filter((eKey) => !isPlaceholderActor(eKey) && !isHeroPlaceholder(eKey))
     .map((eKey, idx) => {
       const pos = enemySlots[idx % Math.max(1, enemySlots.length)] ?? [5, idx % 5];
       return buildEnemyFromName(eKey, idx, pos[0], pos[1], options.playerLevel);
     });
+
+  if (enemies.length === 0) {
+    const storyKeys = (options.storyEnemies ?? [])
+      .filter((eKey) => !isPlaceholderActor(eKey) && !isHeroPlaceholder(eKey))
+      .slice(0, 8);
+    if (storyKeys.length > 0) {
+      enemies = storyKeys.map((eKey, idx) => {
+        const pos = enemySlots[idx % Math.max(1, enemySlots.length)] ?? [5, idx % 5];
+        return buildEnemyFromName(eKey, idx, pos[0], pos[1], options.playerLevel);
+      });
+    } else {
+      const pos = enemySlots[0] ?? [5, 2];
+      enemies = [buildEnemyFromName(bf.id || 'Địch Thủ Giang Hồ', 0, pos[0], pos[1], options.playerLevel)];
+    }
+  }
 
   const obstacles: ReturnType<typeof deriveObstaclesForBattle> = [];
 
@@ -1166,13 +1607,28 @@ export function getEligibleSwornCombos(
   for (const cfg of cache.swornCombos) {
     const validActorIds = (cfg.actorIds ?? []).filter((id) => !isPlaceholderActor(id));
     if (validActorIds.length < 2) continue;
-    const u1 = playerAlive.find((u) => matchesActor(u, validActorIds[0]));
-    const u2 = playerAlive.find((u) => u.id !== u1?.id && matchesActor(u, validActorIds[1]));
-    if (!u1 || !u2) continue;
-    const dist = Math.abs(u1.gx - u2.gx) + Math.abs(u1.gy - u2.gy);
-    if (dist > maxPairDist) continue;
 
-    const pairKey = [u1.id, u2.id].sort().join('|');
+    const matchedUnits: CombatUnit[] = [];
+    const usedIds = new Set<string>();
+    let allMatched = true;
+    for (const actorKey of validActorIds) {
+      const unit = playerAlive.find((u) => !usedIds.has(u.id) && matchesActor(u, actorKey));
+      if (!unit) {
+        allMatched = false;
+        break;
+      }
+      matchedUnits.push(unit);
+      usedIds.add(unit.id);
+    }
+    if (!allMatched) continue;
+
+    const anchor = matchedUnits[0];
+    const inRange = matchedUnits.every(
+      (u) => Math.abs(anchor.gx - u.gx) + Math.abs(anchor.gy - u.gy) <= maxPairDist,
+    );
+    if (!inRange) continue;
+
+    const pairKey = matchedUnits.map((u) => u.id).sort().join('|');
     usedPairs.add(pairKey);
 
     const comboBuffNames: string[] = [];
@@ -1180,7 +1636,7 @@ export function getEligibleSwornCombos(
     for (const bId of cfg.comboBuffs ?? []) {
       const b = lookupRawBuff(bId);
       if (b) {
-        comboBuffNames.push(b.name || b.id);
+        comboBuffNames.push(b.name || b.id || String(b.uid));
         if (!desc && b.desc) desc = b.desc;
       }
     }
@@ -1188,10 +1644,10 @@ export function getEligibleSwornCombos(
     out.push({
       comboId: cfg.id,
       name: comboBuffNames[0] || cfg.name,
-      desc: desc || `Chiêu thức Hợp Kích giữa ${u1.name} và ${u2.name}!`,
-      actorIds: [u1.id, u2.id],
-      actorNames: [u1.name, u2.name],
-      power: 1.65,
+      desc: desc || `Chiêu thức Hợp Kích giữa ${matchedUnits.map((u) => u.name).join(', ')}!`,
+      actorIds: matchedUnits.map((u) => u.id),
+      actorNames: matchedUnits.map((u) => u.name),
+      power: matchedUnits.length >= 4 ? 1.85 : 1.65,
       mpCost: 22,
       range: 3,
       shape: 'cross',

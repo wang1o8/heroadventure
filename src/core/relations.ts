@@ -86,19 +86,19 @@ export class RelationStore {
     };
   }
 
-  restore(data: SavedRelationData): void {
-    this.favor = new Map(Object.entries(data.favor));
+  restore(data: Partial<SavedRelationData>): void {
+    this.favor = new Map(Object.entries(data?.favor ?? {}));
     this.factionFavor = new Map<number, number>();
     for (const [fid, val] of Object.entries(RelationStore.DEFAULT_HOSTILE_FACTIONS)) {
       this.factionFavor.set(Number(fid), val);
     }
-    if (data.factionFavor) {
+    if (data?.factionFavor) {
       for (const [k, v] of Object.entries(data.factionFavor)) {
         this.factionFavor.set(Number(k), v);
       }
     }
-    this.met = new Set(data.met);
-    this.flags = new Set(data.flags);
+    this.met = new Set(data?.met ?? []);
+    this.flags = new Set(data?.flags ?? []);
     this.save();
   }
 

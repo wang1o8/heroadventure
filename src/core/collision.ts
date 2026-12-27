@@ -57,19 +57,27 @@ export class CollisionGrid {
   private build(map: MapData): void {
     const { layers, refs, rows, blockers, gateways, doors } = map;
 
-    // 1. Collect explicit Unity _Block / _ShaftWay and Ground* first
+    // 1. Collect explicit Unity _Block / _ShaftWay, Ground*, and active vs inactive sprite cells
     const explicitBlocks = new Set<number>();
+    const activeNonGround = new Set<number>();
+    const inactiveNonGround = new Set<number>();
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      const label = layers[r[1]][0];
+      const layer = layers[r[1]];
+      const label = layer[0];
+      const active = Boolean(layer[1]);
       const [ga, gb] = worldToGrid(r[2], r[3]);
+      const k = cellKey(ga, gb);
 
       if (label.startsWith('Ground')) {
         this.addGround(ga, gb);
       } else if (label === '_Block' || label === '_ShaftWay') {
-        const k = cellKey(ga, gb);
         explicitBlocks.add(k);
         this.addBlock(ga, gb, BLOCK_TILEMAP);
+      } else if (active) {
+        activeNonGround.add(k);
+      } else {
+        inactiveNonGround.add(k);
       }
     }
 
@@ -81,31 +89,40 @@ export class CollisionGrid {
       }
     }
 
-    // 2. Add solid Wall* and Building* footprints (prevents walking through solid walls!)
-    // Skip open archway/moon-gate center slices that Unity explicitly left OUT of _Block.
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      const label = layers[r[1]][0];
-      const spriteName = refs[r[0]]?.[1] ?? '';
-      const [ga, gb] = worldToGrid(r[2], r[3]);
-      const k = cellKey(ga, gb);
+    // 2. Add solid Wall* and Building* footprints ONLY on maps that lack full _Block authoring (< 10 explicit _Block tiles).
+    // Maps with full _Block authoring (cities, passes, outdoors) already place _Block on solid walls and intentionally
+    // leave archways, courtyard gates, and cliff overhangs (e.g. yabi12) walkable.
+    if (explicitBlocks.size < 10) {
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const label = layers[r[1]][0];
+        const spriteName = refs[r[0]]?.[1] ?? '';
+        const [ga, gb] = worldToGrid(r[2], r[3]);
+        const k = cellKey(ga, gb);
 
-      if (/^Wall(\d*|Corner\d*|Thing)$/i.test(label)) {
-        const isOpenArch =
-          !explicitBlocks.has(k) &&
-          (/(door|men|gongmen|arch)/i.test(spriteName) || /qiang57\.10_chx_R_[234]/i.test(spriteName));
-        if (!isOpenArch) {
-          this.addBlock(ga, gb, BLOCK_WALL);
-        }
-      } else if (/^Building(Static)?$/i.test(label)) {
-        if (this.ground.has(k)) {
-          this.addBlock(ga, gb, BLOCK_BUILDING);
+        if (/^Wall(\d*|Corner\d*|Thing)$/i.test(label)) {
+          const isOpenArch =
+            !explicitBlocks.has(k) &&
+            (/(door|men|gongmen|arch|yabi)/i.test(spriteName) || /qiang57\.10_chx_R_[234]/i.test(spriteName));
+          if (!isOpenArch) {
+            this.addBlock(ga, gb, BLOCK_WALL);
+          }
+        } else if (/^Building(Static)?$/i.test(label)) {
+          if (this.ground.has(k)) {
+            this.addBlock(ga, gb, BLOCK_BUILDING);
+          }
         }
       }
     }
 
-    // 3. InteractiveObject blockers (from MonoBehaviour)
+    // 3. InteractiveObject blockers (from MonoBehaviour), skipping objects attached solely to inactive sprites
+    const isInactiveOnlyObject = (x: number, y: number): boolean => {
+      const k = cellKey(x, y);
+      return inactiveNonGround.has(k) && !activeNonGround.has(k) && !explicitBlocks.has(k);
+    };
+
     for (const obj of blockers) {
+      if (isInactiveOnlyObject(obj.x, obj.y)) continue;
       for (let dx = 0; dx < obj.w; dx++) {
         for (let dy = 0; dy < obj.h; dy++) {
           if (obj.passPos?.some((p) => p.x === dx && p.y === dy)) continue;
@@ -116,6 +133,7 @@ export class CollisionGrid {
 
     // Unity stores walkable offsets within arch and gate footprints.
     for (const obj of blockers) {
+      if (isInactiveOnlyObject(obj.x, obj.y)) continue;
       for (const p of obj.passPos ?? []) {
         const k = cellKey(obj.x + p.x, obj.y + p.y);
         if (this.ground.has(k) && !explicitBlocks.has(k) && !((this.blocks.get(k) ?? 0) & BLOCK_OBJECT)) {

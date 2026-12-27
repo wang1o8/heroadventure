@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { SHICHEN_NAMES } from '../core/timeSystem';
 
+const stealthActions = [
+  ['pickpocket','anqu','Ám thủ'], ['acupoint','dianxue','Điểm huyệt'],
+  ['poison','xiadu','Hạ độc'], ['ambush','tuxi','Đột kích'],
+] as const;
+
 export interface HudPromptTarget {
+  quickAction?: (action: typeof stealthActions[number][0]) => void;
   kind: 'npc' | 'object' | 'gateway' | 'story';
   id: string;
   label: string;
@@ -34,6 +40,7 @@ export interface HudOverlayProps {
   traits: HudTraitBadge[];
   silver: number;
   fame: number;
+  trackedGoals?: {storyId:string;title:string;hint:string}[];
   questTitle: string;
   questHint: string;
   timeInfo: {
@@ -90,7 +97,7 @@ export function HudOverlay({
   traits,
   silver,
   fame,
-  questTitle,
+  trackedGoals, questTitle,
   questHint,
   timeInfo,
   stance,
@@ -175,12 +182,13 @@ export function HudOverlay({
           onClick={() => onOpenMetaPanel('journal')}
           title="Mở Nhật Ký hành tẩu (J)"
         >
-          <span className="hud-quest-title">
-            <span className="hud-quest-diamond" aria-hidden="true">❖</span>
-            <span>{questTitle}</span>
-          </span>
-          {questHint && <span className="hud-quest-hint">{questHint}</span>}
-        </button>
+          {(trackedGoals ?? [{storyId:'main',title:questTitle,hint:questHint}]).map(goal =>
+            <span className="hud-goal" key={goal.storyId} title={goal.hint}>
+              <span className="hud-quest-title"><span className="hud-quest-diamond">❖</span>{goal.title}</span>
+              <span className="hud-quest-hint">{goal.hint}</span>
+            </span>)}
+            {trackedGoals?.length === 0 && <span className="hud-quest-title">☆ Ghim nhiệm vụ</span>}
+          </button>
 
         {isAdmin && onAdminAction && (
           <div className="hud-admin-wrap">
@@ -506,6 +514,16 @@ export function HudOverlay({
       {/* 6. Bottom-Right: Contextual Interact Button (visible ONLY when promptTarget !== null) */}
       {promptTarget && (
         <div className="hud-bottom-right">
+          {stance === 'stealth' && promptTarget.quickAction && (
+            <div className="stealth-actions" role="group" aria-label={promptTarget.label}>
+              {stealthActions.map(([id,icon,label]) => (
+                <button key={id} title={label} onClick={() => promptTarget.quickAction?.(id)}>
+                  <img alt="" src={`./assets/ui/menu/${icon}.png`} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="hud-interact-hint" title={promptTarget.subLabel || promptTarget.label}>
             <span className="hud-interact-label">{promptTarget.label}</span>
             <kbd>{promptTarget.hotkey || 'E'}</kbd>

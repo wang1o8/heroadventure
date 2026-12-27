@@ -5,6 +5,8 @@ import type { ScenarioVM } from '../story/scenarioVM';
 import type { MainStoryCategoryId, StoryEngine } from '../story/storyEngine';
 
 interface JournalModalProps {
+  goals: import('../story/storyEngine').StoryTrackerGoal[];
+  onPinsChanged: () => void;
   scenario: ScenarioVM;
   storyEngine: StoryEngine;
   currentMapId: string;
@@ -34,6 +36,7 @@ interface JournalModalProps {
 type NoteTab = 'chapters' | 'active' | 'quests' | 'bounty' | 'hearsay' | 'videos' | 'admin';
 
 export function JournalModal({
+  goals, onPinsChanged,
   scenario,
   storyEngine,
   currentMapId,
@@ -50,7 +53,8 @@ export function JournalModal({
   onClose,
 }: JournalModalProps) {
   const categories = useMemo(() => storyEngine.getCategories(), [storyEngine]);
-  const [tab, setTab] = useState<NoteTab>('chapters');
+  const [tab, setTab] = useState<NoteTab>('active');
+  const pins = storyEngine.pinnedGoals(goals);
   const [selectedCategoryId, setSelectedCategoryId] = useState<MainStoryCategoryId>(
     categories[0]?.id ?? 'main_court',
   );
@@ -67,8 +71,8 @@ export function JournalModal({
   const [adminQuery, setAdminQuery] = useState('');
 
   const totalStoriesCount = storyEngine.index?.totalMasterStories ?? 2113;
-  const totalScenariosCount = storyEngine.index?.totalScenarioGraphs ?? 17795;
-  const totalLinesCount = storyEngine.index?.totalDialogueLines ?? 58947;
+  const totalScenariosCount = storyEngine.index?.totalScenarioGraphs ?? 17850;
+  const totalLinesCount = storyEngine.index?.totalDialogueLines ?? 58975;
 
   const primaryGoal = useMemo(
     () => storyEngine.getPrimaryTracker(scenario.flags),
@@ -77,10 +81,6 @@ export function JournalModal({
   const mapEvents = useMemo(
     () => storyEngine.getProgressiveMapEvents(currentMapId),
     [storyEngine, currentMapId],
-  );
-  const activeRecords = useMemo(
-    () => [...storyEngine.activeStories.values()].filter((r) => !r.completed),
-    [storyEngine],
   );
   const completedCount = storyEngine.completedStories.size;
 
@@ -207,19 +207,22 @@ export function JournalModal({
 
               {tab === 'active' && (
                 <>
-                  <div className="orig-book-row active">
-                    <strong>★ {primaryGoal.title}</strong>
-                    <small>{primaryGoal.groupName} · Chính tuyến đang mở</small>
-                  </div>
-                  {activeRecords
-                    .filter((r) => r.id !== primaryGoal.storyId)
-                    .map((r) => (
-                      <div key={r.id} className="orig-book-row">
-                        <strong>○ {r.title}</strong>
-                        <small>{r.groupName} · Ngày {r.dayStarted}</small>
-                      </div>
-                    ))}
-                  {mapEvents.filter((e) => !e.done && e.id !== primaryGoal.storyId).slice(0, 8).map((ev) => (
+                  <div className="pin-summary">Đã ghim {pins.length}/3
+                  <button className="btn btn-sm" onClick={() => {storyEngine.automaticGoals();onPinsChanged();}}>Tự động</button>
+                </div>
+                {pins.length === 3 && <small>Bỏ ghim một mục để theo dõi nhiệm vụ khác.</small>}
+                {goals.map(goal => {
+                  const pinned = pins.some(p => p.storyId === goal.storyId);
+                  return <button type="button" key={goal.storyId} aria-pressed={pinned}
+                    className={'orig-book-row quest-pin' + (pinned ? ' active' : '')}
+                    disabled={!pinned && pins.length >= 3}
+                    onClick={() => {storyEngine.toggleGoal(goal.storyId,goals);onPinsChanged();}}>
+                    <strong>{pinned ? '★' : '☆'} {goal.title}</strong>
+                    <small>{goal.groupName} · {pinned ? 'Bỏ ghim' : 'Ghim'}</small>
+                    <small>{goal.hint}</small>
+                  </button>;
+                })}
+                {mapEvents.filter((e) => !e.done && e.id !== primaryGoal.storyId).slice(0, 8).map((ev) => (
                     <div key={ev.id} className="orig-book-row">
                       <strong>📍 {ev.title}</strong>
                       <small>{ev.groupName} · Gặp trực tiếp NPC/vật thể tại cảnh</small>
@@ -368,8 +371,12 @@ export function JournalModal({
                   <div className="r-stack">
                     {selectedChapter.stories.map((sid, idx) => {
                       const done = storyEngine.completedStories.has(sid);
-                      const isActive = storyEngine.activeStories.has(sid) && !done;
-                      const isNext = selectedChapterProgress?.nextStoryId === sid;
+                      const closedOrFailed =
+                        storyEngine.closedStories.has(sid) ||
+                        storyEngine.timedOutStories.has(sid) ||
+                        storyEngine.failedStories.has(sid);
+                      const isActive = storyEngine.activeStories.has(sid) && !done && !closedOrFailed;
+                      const isNext = !closedOrFailed && selectedChapterProgress?.nextStoryId === sid;
                       const canPlay = isAdmin || done || isActive || isNext;
                       const title = storyEngine.getStoryTitle(sid);
 
@@ -381,21 +388,23 @@ export function JournalModal({
                         >
                           <div>
                             <strong>
-                              {done ? '✓ ' : isNext ? '★ ' : canPlay ? '○ ' : '🔒 '}
+                              {done ? '✓ ' : closedOrFailed ? '✕ ' : isNext ? '★ ' : canPlay ? '○ ' : '🔒 '}
                               {idx + 1}. {title}
                             </strong>
                             <div className="r-muted" style={{ fontSize: 12 }}>
                               {done
                                 ? ' · Đã hoàn thành'
-                                : isNext
-                                  ? ' · Sự kiện kế tiếp trong chương'
-                                  : isActive
-                                    ? ' · Đang diễn tiến'
-                                    : ' · Chưa mở khóa'}
+                                : closedOrFailed
+                                  ? ' · Đã kết thúc / quá hạn'
+                                  : isNext
+                                    ? ' · Sự kiện kế tiếp trong chương'
+                                    : isActive
+                                      ? ' · Đang diễn tiến'
+                                      : ' · Chưa mở khóa'}
                             </div>
                           </div>
                           <span className="r-tag">
-                            {done ? '✓ Hoàn tất' : isNext ? '★ Kế tiếp' : isActive ? 'Đang mở' : '🔒 Khóa'}
+                            {done ? '✓ Hoàn tất' : closedOrFailed ? 'Đã đóng' : isNext ? '★ Kế tiếp' : isActive ? 'Đang mở' : '🔒 Khóa'}
                           </span>
                         </div>
                       );

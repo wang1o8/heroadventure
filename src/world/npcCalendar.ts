@@ -166,6 +166,8 @@ export function quarterLabel(q: number): string {
 
 export class NpcCalendar {
   private known = new Map<number, NpcDef>();
+  private directoryExtras = new Map<number, NpcDef>();
+  private primaryRouteByUid = new Map<number, { mapId: string; a: number; b: number; faction: number; auto: boolean }>();
   readonly characters: NpcDef[];
 
   private fullRecords: NpcFullRecord[] = [];
@@ -174,8 +176,24 @@ export class NpcCalendar {
   private fullByName = new Map<string, NpcFullRecord>();
   private profileCache = new Map<string, NpcProfile>();
   private itemResolver?: (idOrRawName: string) => ItemDef | undefined;
+  private locationOverrides = new Map<number, { mapId: string; a: number; b: number; dir?: number }>();
 
   constructor(readonly data: CalendarData, original: NpcDef[]) {
+    for (const [mapId, routes] of Object.entries(data.routes ?? {})) {
+      for (const r of routes) {
+        if (!r.uid || !r.points?.length) continue;
+        const prev = this.primaryRouteByUid.get(r.uid);
+        if (!prev || (!prev.auto && r.auto)) {
+          this.primaryRouteByUid.set(r.uid, {
+            mapId,
+            a: r.points[0].a,
+            b: r.points[0].b,
+            faction: r.faction,
+            auto: Boolean(r.auto),
+          });
+        }
+      }
+    }
     for (const n of original) if (n.uid) this.known.set(n.uid, n);
     this.characters = [...original];
     for (const id of Object.keys(data.slots).map(Number)) {
@@ -185,6 +203,19 @@ export class NpcCalendar {
         this.characters.push(def);
       }
     }
+    const ensureExtra = (uid: number) => {
+      if (!uid || !Number.isFinite(uid) || this.known.has(uid) || this.directoryExtras.has(uid)) return;
+      const routeMeta = this.primaryRouteByUid.get(uid);
+      const def = this.create(uid, 'npc_' + uid, routeMeta?.faction ?? 0);
+      if (routeMeta) {
+        def.mapId = routeMeta.mapId;
+        def.a = routeMeta.a;
+        def.b = routeMeta.b;
+      }
+      this.directoryExtras.set(uid, def);
+    };
+    for (const id of Object.keys(data.actors ?? {}).map(Number)) ensureExtra(id);
+    for (const uid of this.primaryRouteByUid.keys()) ensureExtra(uid);
   }
 
   setItemResolver(resolver: (idOrRawName: string) => ItemDef | undefined): void {
@@ -227,6 +258,25 @@ export class NpcCalendar {
       if (rec.id) this.fullByKey.set(rec.id, rec);
       if (rec.name && !this.fullByName.has(rec.name)) {
         this.fullByName.set(rec.name, rec);
+      }
+      if (rec.uid && !this.known.has(rec.uid)) {
+        const existing = this.directoryExtras.get(rec.uid);
+        if (!existing) {
+          const routeMeta = this.primaryRouteByUid.get(rec.uid);
+          const def = this.create(rec.uid, 'npc_' + rec.uid, routeMeta?.faction ?? 0);
+          if (routeMeta) {
+            def.mapId = routeMeta.mapId;
+            def.a = routeMeta.a;
+            def.b = routeMeta.b;
+          } else if (rec.mapId && Number(rec.mapId) > 0) {
+            def.mapId = rec.mapId;
+          }
+          this.directoryExtras.set(rec.uid, def);
+        } else if (rec.name && existing.name.startsWith('Giang hồ nhân ')) {
+          existing.name = rec.name;
+          existing.portraitId = rec.portrait || rec.spriteId || existing.portraitId;
+          existing.spriteId = rec.spriteId || existing.spriteId;
+        }
       }
     }
   }
@@ -305,25 +355,37 @@ export class NpcCalendar {
   storyValues?: ReadonlyMap<string, number>;
 
   getNpcProfile(idOrUname: string | number): NpcProfile | undefined {
-    const profile = this.baseProfile(idOrUname);
-    if (!profile || !this.storyValues) return profile;
+    const base = this.baseProfile(idOrUname);
+    if (!base) return undefined;
+    if (!this.storyValues) return base;
+    const profile: NpcProfile = {
+      ...base,
+      npcInventory: base.npcInventory.map((e) => ({ ...e })),
+    };
     const prefix = 'npc:' + profile.uid + ':';
     profile.silver = this.storyValues.get(prefix + 'silver') ?? profile.silver;
     profile.storyExp = this.storyValues.get(prefix + 'exp') ?? 0;
     const bag = prefix + 'item:';
-    for (const [key,qty] of this.storyValues) {
+    for (const [key, qty] of this.storyValues) {
       if (!key.startsWith(bag)) continue;
       const id = key.slice(bag.length);
       const item = this.itemResolver?.(id);
-      const existing = profile.npcInventory.find(e => e.itemId === id || e.rawName === id);
+      const existing = profile.npcInventory.find((e) => e.itemId === id || e.rawName === id);
       if (existing) existing.qty = qty;
-      else if (qty > 0) profile.npcInventory.push({
-        itemId: id, rawName: id, name: item?.name ?? id, qty,
-        rarityTier: item?.rarityTier ?? 0, price: item?.price ?? 35,
-        image: item?.image, desc: item?.desc,
-      });
+      else if (qty > 0) {
+        profile.npcInventory.push({
+          itemId: id,
+          rawName: id,
+          name: item?.name ?? id,
+          qty,
+          rarityTier: item?.rarityTier ?? 0,
+          price: item?.price ?? 35,
+          image: item?.image,
+          desc: item?.desc,
+        });
+      }
     }
-    profile.npcInventory = profile.npcInventory.filter(e => e.qty > 0);
+    profile.npcInventory = profile.npcInventory.filter((e) => e.qty > 0);
     return profile;
   }
 
@@ -332,8 +394,9 @@ export class NpcCalendar {
     if (!rec) {
       const fallbackNpc =
         typeof idOrUname === 'number'
-          ? this.known.get(idOrUname)
-          : this.characters.find((c) => c.id === idOrUname || c.name === idOrUname);
+          ? (this.known.get(idOrUname) ?? this.directoryExtras.get(idOrUname))
+          : (this.characters.find((c) => c.id === idOrUname || c.name === idOrUname) ??
+            [...this.directoryExtras.values()].find((c) => c.id === idOrUname || c.name === idOrUname));
       if (!fallbackNpc) return undefined;
       return {
         uid: fallbackNpc.uid ?? 0,
@@ -364,7 +427,7 @@ export class NpcCalendar {
     const cached = this.profileCache.get(cacheKey);
     if (cached) return cached;
 
-    const knownDef = rec.uid ? this.known.get(rec.uid) : undefined;
+    const knownDef = rec.uid ? (this.known.get(rec.uid) ?? this.directoryExtras.get(rec.uid)) : undefined;
     const profile: NpcProfile = {
       uid: rec.uid,
       id: knownDef?.id ?? (rec.uid ? `npc_${rec.uid}` : rec.id),
@@ -526,8 +589,72 @@ export class NpcCalendar {
     };
   }
 
+  setNpcDestination(uid: number, mapId: string, a = 0, b = 0): void {
+    if (!uid || !mapId) return;
+    this.locationOverrides.set(uid, { mapId, a, b });
+    const knownNpc = this.known.get(uid) ?? this.directoryExtras.get(uid);
+    if (knownNpc) {
+      knownNpc.mapId = mapId;
+      knownNpc.a = a;
+      knownNpc.b = b;
+    }
+  }
+
+  setNpcHome(uid: number, mapId: string, a = 0, b = 0, dir = 0): void {
+    if (!uid || !mapId) return;
+    this.locationOverrides.set(uid, { mapId, a, b, dir });
+    const knownNpc = this.known.get(uid) ?? this.directoryExtras.get(uid);
+    if (knownNpc) {
+      knownNpc.mapId = mapId;
+      knownNpc.a = a;
+      knownNpc.b = b;
+    }
+  }
+
+  clearLocationOverrides(): void {
+    this.locationOverrides.clear();
+  }
+
+  exportLocationOverrides(): Record<string, { mapId: string; a: number; b: number; dir?: number }> {
+    const out: Record<string, { mapId: string; a: number; b: number; dir?: number }> = {};
+    for (const [uid, loc] of this.locationOverrides.entries()) {
+      out[String(uid)] = { ...loc };
+    }
+    return out;
+  }
+
+  importLocationOverrides(
+    data?: Record<string, { mapId: string; a: number; b: number; dir?: number }>,
+  ): void {
+    this.locationOverrides.clear();
+    if (!data) return;
+    for (const [k, loc] of Object.entries(data)) {
+      const uid = Number(k);
+      if (Number.isFinite(uid) && uid > 0 && loc?.mapId) {
+        this.locationOverrides.set(uid, {
+          mapId: String(loc.mapId),
+          a: Number(loc.a) || 0,
+          b: Number(loc.b) || 0,
+          dir: loc.dir,
+        });
+      }
+    }
+  }
+
+  findNpcByUid(uid?: number): NpcDef | undefined {
+    if (!uid) return undefined;
+    const base = this.known.get(uid) ?? this.directoryExtras.get(uid);
+    if (!base) return undefined;
+    const ov = this.locationOverrides.get(uid);
+    return ov ? { ...base, mapId: ov.mapId, a: ov.a, b: ov.b } : base;
+  }
+
   directory(q: number): NpcDef[] {
-    return this.characters.map((n) => {
+    const scheduled = this.characters.map((n) => {
+      if (n.uid && this.locationOverrides.has(n.uid)) {
+        const ov = this.locationOverrides.get(n.uid)!;
+        return { ...n, mapId: ov.mapId, a: ov.a, b: ov.b };
+      }
       const slots = n.uid && this.data.slots[n.uid];
       if (!slots || !n.uid) return n;
       const slot = slotAt(slots, q);
@@ -536,6 +663,16 @@ export class NpcCalendar {
       const p = route.points[0];
       return { ...n, mapId: slot.mapId, a: p.a, b: p.b, factionId: n.factionId || route.faction || undefined };
     });
+    const extras: NpcDef[] = [];
+    for (const n of this.directoryExtras.values()) {
+      if (n.uid && this.locationOverrides.has(n.uid)) {
+        const ov = this.locationOverrides.get(n.uid)!;
+        extras.push({ ...n, mapId: ov.mapId, a: ov.a, b: ov.b });
+      } else {
+        extras.push(n);
+      }
+    }
+    return [...scheduled, ...extras];
   }
 
   residents(mapId: string, q: number, party: Set<string>, defeatedIds?: Set<string>): Resident[] {
@@ -570,9 +707,18 @@ export class NpcCalendar {
       });
     };
 
-    // 1) Scheduled & anchored named characters
+    // 1) Scheduled & anchored named characters (respecting story npc_dest / npc_home overrides first)
     for (const n of this.characters) {
       const uid = n.uid;
+      const ov = uid ? this.locationOverrides.get(uid) : undefined;
+      if (uid && ov) {
+        if (ov.mapId === mapId) {
+          add(n, this.stationary(uid, mapId, ov.a, ov.b));
+        } else {
+          spawnedUids.add(uid);
+        }
+        continue;
+      }
       const slots = uid && this.data.slots[uid];
       if (uid && slots) {
         const slot = slotAt(slots, q);
@@ -582,6 +728,16 @@ export class NpcCalendar {
           ? routes.find((r) => r.uid === uid && r.points.length && r.auto) ?? routes.find((r) => r.uid === uid && r.points.length)
           : undefined;
         add(n, route ?? this.stationary(uid ?? 0, mapId, n.a, n.b));
+      }
+    }
+    for (const [uid, ov] of this.locationOverrides) {
+      if (this.known.has(uid)) continue;
+      const extra = this.directoryExtras.get(uid);
+      if (!extra) continue;
+      if (ov.mapId === mapId) {
+        add(extra, this.stationary(uid, mapId, ov.a, ov.b));
+      } else {
+        spawnedUids.add(uid);
       }
     }
 

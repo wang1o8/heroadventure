@@ -136050,5 +136050,3007 @@
     ]
    }
   ]
+ },
+ "M1000-1-3": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1000,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1000,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 30
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20249
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "exitConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Đã biết Thiên hạ đệ nhất lôi"
+      }
+     ],
+     [
+      {
+       "c": "NpcDeadCondition",
+       "npcId": 20249
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M1000-1-1": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveFactionCondition",
+       "mode": 0,
+       "npcId": 0,
+       "faction": "None_1"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 20
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveFactionCondition",
+       "mode": 0,
+       "npcId": 0,
+       "faction": "None_1"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 20
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveFactionCondition",
+       "mode": 0,
+       "npcId": 0,
+       "faction": "None_1"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 20
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveFactionCondition",
+       "mode": 0,
+       "npcId": 0,
+       "faction": "None_1"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 20
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveFactionCondition",
+       "mode": 0,
+       "npcId": 0,
+       "faction": "None_1"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 20
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveFactionCondition",
+       "mode": 0,
+       "npcId": 0,
+       "faction": "None_1"
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "level",
+       "cmp": 1,
+       "val": 20
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ]
+    ]
+   }
+  ],
+  "exitConds": [
+   {
+    "c": "HaveFactionCondition",
+    "neg": 1,
+    "mode": 0,
+    "npcId": 0,
+    "faction": "None_1"
+   }
+  ]
+ },
+ "M1000-1-2": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveArraySpaceCondition",
+       "num": 5
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveArraySpaceCondition",
+       "num": 5
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveArraySpaceCondition",
+       "num": 5
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveArraySpaceCondition",
+       "num": 5
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveArraySpaceCondition",
+       "num": 5
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 10053
+      },
+      {
+       "c": "HaveArraySpaceCondition",
+       "num": 5
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đại Địa đồ Đặc thù Kế Thì"
+      }
+     ]
+    ]
+   }
+  ],
+  "exitConds": [
+   {
+    "c": "HaveArraySpaceCondition",
+    "neg": 1,
+    "num": 5
+   }
+  ]
+ },
+ "M20200-17": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20263,
+       "autoFunc": 1
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 20263,
+       "itemId": "17203",
+       "num": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20263
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "mode": 0,
+       "npcId": 20263,
+       "itemId": "17203",
+       "num": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20263,
+       "autoFunc": 1
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 20263,
+       "itemId": "17203",
+       "num": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20263
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "mode": 0,
+       "npcId": 20263,
+       "itemId": "17203",
+       "num": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "n32": [
+   {
+    "c": "TalkToNpcCondition",
+    "npcId": 20263,
+    "autoFunc": 1
+   },
+   {
+    "c": "HaveNpcBagItemCondition",
+    "neg": 1,
+    "mode": 0,
+    "npcId": 20263,
+    "itemId": "17203",
+    "num": 1
+   }
+  ],
+  "n33": [
+   {
+    "c": "TalkToNpcCondition",
+    "npcId": 20263
+   },
+   {
+    "c": "HaveNpcBagItemCondition",
+    "mode": 0,
+    "npcId": 20263,
+    "itemId": "17203",
+    "num": 1
+   }
+  ],
+  "n42": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Sở Tương Thành Chiến loạn"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Bảo hổ lột da"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "vững Hộ Sở Tương Thành Thành công"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Bảo hổ lột da"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Nản lòng thoái chí"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Bảo hổ lột da"
+      }
+     ]
+    ]
+   }
+  ],
+  "n43": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Sở Tương Thành Chiến loạn"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "vững Hộ Sở Tương Thành Thành công"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Nản lòng thoái chí"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Bảo hổ lột da"
+   },
+   {
+    "c": "GameDayPassCondition",
+    "neg": 1,
+    "num": 110
+   }
+  ],
+  "n61": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Bảo hổ lột da"
+      }
+     ],
+     [
+      {
+       "c": "GameDayPassCondition",
+       "num": 110
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "vững Hộ Sở Tương Thành Thành công"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Nản lòng thoái chí"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M1000-9": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1000,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1001,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1002,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1003,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1000,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1001,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1002,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 1003,
+       "totalMap": true
+      },
+      {
+       "c": "RelationCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 10053,
+       "val": 0,
+       "count": 0,
+       "noMeet": 1
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M20100-13": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20166,
+       "autoFunc": 1
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 20166,
+       "itemId": "17202",
+       "num": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20166
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "mode": 0,
+       "npcId": 20166,
+       "itemId": "17202",
+       "num": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20166,
+       "autoFunc": 1
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 20166,
+       "itemId": "17202",
+       "num": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20166
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "mode": 0,
+       "npcId": 20166,
+       "itemId": "17202",
+       "num": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "n38": [
+   {
+    "c": "TalkToNpcCondition",
+    "npcId": 20166,
+    "autoFunc": 1
+   },
+   {
+    "c": "HaveNpcBagItemCondition",
+    "neg": 1,
+    "mode": 0,
+    "npcId": 20166,
+    "itemId": "17202",
+    "num": 1
+   }
+  ],
+  "n39": [
+   {
+    "c": "TalkToNpcCondition",
+    "npcId": 20166
+   },
+   {
+    "c": "HaveNpcBagItemCondition",
+    "mode": 0,
+    "npcId": 20166,
+    "itemId": "17202",
+    "num": 1
+   }
+  ],
+  "n45": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Sở Tương Thành Chiến loạn"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "vững Hộ Sở Tương Thành Thành công"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Nản lòng thoái chí"
+      }
+     ]
+    ]
+   }
+  ],
+  "n46": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Sở Tương Thành Chiến loạn"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "vững Hộ Sở Tương Thành Thành công"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Nản lòng thoái chí"
+   }
+  ]
+ },
+ "Role4-7": {
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 10030,
+       "totalMap": true
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 10038,
+       "totalMap": true
+      }
+     ]
+    ]
+   }
+  ],
+  "n9": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "NpcSightInCondition",
+       "npcId": 33204
+      }
+     ],
+     [
+      {
+       "c": "NpcSightInCondition",
+       "npcId": 33203
+      }
+     ],
+     [
+      {
+       "c": "NpcSightInCondition",
+       "npcId": 33202
+      }
+     ],
+     [
+      {
+       "c": "NpcSightInCondition",
+       "npcId": 33201
+      }
+     ]
+    ]
+   }
+  ],
+  "n72": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Diệp Gia Quân tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Thích Pháp Tự tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Đạo Huyền Tông tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Cửu Lưu Môn tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Diệu Âm Phường tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Khang Vương Phủ tăng viện"
+      }
+     ]
+    ]
+   }
+  ],
+  "n73": [
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Khang Vương Phủ tăng viện"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Diệu Âm Phường tăng viện"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Cửu Lưu Môn tăng viện"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Đạo Huyền Tông tăng viện"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Thích Pháp Tự tăng viện"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Diệp Gia Quân tăng viện"
+   }
+  ],
+  "n81": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Diệp Gia Quân tăng viện"
+   },
+   {
+    "c": "FactionElimatedCondition",
+    "neg": 1,
+    "faction": "4200"
+   }
+  ],
+  "n82": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Diệp Gia Quân tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "FactionElimatedCondition",
+       "faction": "4200"
+      }
+     ]
+    ]
+   }
+  ],
+  "n86": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Thích Pháp Tự tăng viện"
+   },
+   {
+    "c": "FactionElimatedCondition",
+    "neg": 1,
+    "faction": "3300"
+   }
+  ],
+  "n87": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Thích Pháp Tự tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "FactionElimatedCondition",
+       "faction": "3300"
+      }
+     ]
+    ]
+   }
+  ],
+  "n92": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Đạo Huyền Tông tăng viện"
+   },
+   {
+    "c": "FactionElimatedCondition",
+    "neg": 1,
+    "faction": "3200"
+   }
+  ],
+  "n93": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Đạo Huyền Tông tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "FactionElimatedCondition",
+       "faction": "3200"
+      }
+     ]
+    ]
+   }
+  ],
+  "n98": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Cửu Lưu Môn tăng viện"
+   },
+   {
+    "c": "FactionElimatedCondition",
+    "neg": 1,
+    "faction": "3400"
+   }
+  ],
+  "n99": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Cửu Lưu Môn tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "FactionElimatedCondition",
+       "faction": "3400"
+      }
+     ]
+    ]
+   }
+  ],
+  "n104": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Diệu Âm Phường tăng viện"
+   },
+   {
+    "c": "FactionElimatedCondition",
+    "neg": 1,
+    "faction": "3500"
+   }
+  ],
+  "n105": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Diệu Âm Phường tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "FactionElimatedCondition",
+       "faction": "3500"
+      }
+     ]
+    ]
+   }
+  ],
+  "n110": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Khang Vương Phủ tăng viện"
+   },
+   {
+    "c": "FactionElimatedCondition",
+    "neg": 1,
+    "faction": "6300"
+   }
+  ],
+  "n111": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Khang Vương Phủ tăng viện"
+      }
+     ],
+     [
+      {
+       "c": "FactionElimatedCondition",
+       "faction": "6300"
+      }
+     ]
+    ]
+   }
+  ],
+  "n132": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Vùng ngoại ô Yến Quân Lương Thảo Bị Thiêu"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Cửu Giang Thủy Trại tăng viện"
+      }
+     ]
+    ]
+   }
+  ],
+  "n133": [
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Vùng ngoại ô Yến Quân Lương Thảo Bị Thiêu"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Cửu Giang Thủy Trại tăng viện"
+   }
+  ],
+  "n148": [
+   {
+    "c": "NpcDeadCondition",
+    "neg": 1,
+    "npcId": 10066
+   },
+   {
+    "c": "CheckStringCondition",
+    "tag": "Chiến loạn Sở Tương Thành Khôi phục Đầy tất"
+   }
+  ],
+  "n150": [
+   {
+    "c": "NpcDeadCondition",
+    "npcId": 10066
+   },
+   {
+    "c": "CheckStringCondition",
+    "tag": "Chiến loạn Sở Tương Thành Khôi phục Đầy tất"
+   }
+  ],
+  "n156": [
+   {
+    "c": "NpcDeadCondition",
+    "neg": 1,
+    "npcId": 10066
+   },
+   {
+    "c": "CheckStringCondition",
+    "tag": "Chiến loạn Sở Tương Thành Khôi phục Đầy tất"
+   }
+  ],
+  "n158": [
+   {
+    "c": "NpcDeadCondition",
+    "npcId": 10066
+   },
+   {
+    "c": "CheckStringCondition",
+    "tag": "Chiến loạn Sở Tương Thành Khôi phục Đầy tất"
+   }
+  ],
+  "n243": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Vùng ngoại ô Yến Quân Lương Thảo Bị Thiêu"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Cửu Giang Thủy Trại tăng viện"
+      }
+     ]
+    ]
+   }
+  ],
+  "n244": [
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Vùng ngoại ô Yến Quân Lương Thảo Bị Thiêu"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Cửu Giang Thủy Trại tăng viện"
+   }
+  ],
+  "n405": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CloseToNpcCondition",
+       "npcId": 10034,
+       "radius": 7
+      },
+      {
+       "c": "GameDayPassCondition",
+       "num": 104
+      }
+     ],
+     [
+      {
+       "c": "CloseToNpcCondition",
+       "npcId": 10035,
+       "radius": 7
+      },
+      {
+       "c": "GameDayPassCondition",
+       "num": 104
+      }
+     ],
+     [
+      {
+       "c": "CloseToNpcCondition",
+       "npcId": 10036,
+       "radius": 7
+      },
+      {
+       "c": "GameDayPassCondition",
+       "num": 104
+      }
+     ],
+     [
+      {
+       "c": "CloseToNpcCondition",
+       "npcId": 40152,
+       "radius": 7
+      },
+      {
+       "c": "GameDayPassCondition",
+       "num": 104
+      }
+     ],
+     [
+      {
+       "c": "CloseToNpcCondition",
+       "npcId": 10066,
+       "radius": 7
+      },
+      {
+       "c": "GameDayPassCondition",
+       "num": 104
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M1000-3": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1000,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1000,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1000,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1000,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "HaveMoneyCondition",
+       "type": 0,
+       "num": 100000
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "CharacterPropertyCondition",
+       "mode": 0,
+       "npcId": 0,
+       "prop": "fame_level",
+       "cmp": 1,
+       "val": 8
+      },
+      {
+       "c": "NpcDeadCondition",
+       "neg": 1,
+       "npcId": 20227
+      },
+      {
+       "c": "FactionFameCondition",
+       "faction": "7400",
+       "val": 0
+      },
+      {
+       "c": "RelationCondition",
+       "mode": 0,
+       "npcId": 20227,
+       "val": 0,
+       "count": 0
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M5014-1": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33417,
+       "autoFunc": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33418,
+       "autoFunc": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33417,
+       "autoFunc": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33418,
+       "autoFunc": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "n6": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33418,
+       "autoFunc": 1
+      },
+      {
+       "c": "CheckTagNumCondition",
+       "tag": "Trấn Tây Quan cấm Chỉ Thông hành",
+       "cmp": 2,
+       "val": 5
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33417,
+       "autoFunc": 1
+      },
+      {
+       "c": "CheckTagNumCondition",
+       "tag": "Trấn Tây Quan cấm Chỉ Thông hành",
+       "cmp": 2,
+       "val": 5
+      }
+     ]
+    ]
+   }
+  ],
+  "n14": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33418,
+       "autoFunc": 1
+      },
+      {
+       "c": "CheckTagNumCondition",
+       "tag": "Trấn Tây Quan cấm Chỉ Thông hành",
+       "cmp": 1,
+       "val": 5
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 33417,
+       "autoFunc": 1
+      },
+      {
+       "c": "CheckTagNumCondition",
+       "tag": "Trấn Tây Quan cấm Chỉ Thông hành",
+       "cmp": 1,
+       "val": 5
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M20300-2": {
+  "openConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20089,
+       "autoFunc": 1
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 20089,
+       "itemId": "17201",
+       "num": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20089
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "mode": 0,
+       "npcId": 20089,
+       "itemId": "17201",
+       "num": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20089,
+       "autoFunc": 1
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "neg": 1,
+       "mode": 0,
+       "npcId": 20089,
+       "itemId": "17201",
+       "num": 1
+      }
+     ],
+     [
+      {
+       "c": "TalkToNpcCondition",
+       "npcId": 20089
+      },
+      {
+       "c": "HaveNpcBagItemCondition",
+       "mode": 0,
+       "npcId": 20089,
+       "itemId": "17201",
+       "num": 1
+      }
+     ]
+    ]
+   }
+  ],
+  "n32": [
+   {
+    "c": "TalkToNpcCondition",
+    "npcId": 20089,
+    "autoFunc": 1
+   },
+   {
+    "c": "HaveNpcBagItemCondition",
+    "neg": 1,
+    "mode": 0,
+    "npcId": 20089,
+    "itemId": "17201",
+    "num": 1
+   }
+  ],
+  "n33": [
+   {
+    "c": "TalkToNpcCondition",
+    "npcId": 20089
+   },
+   {
+    "c": "HaveNpcBagItemCondition",
+    "mode": 0,
+    "npcId": 20089,
+    "itemId": "17201",
+    "num": 1
+   }
+  ],
+  "n42": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Sở Tương Thành Chiến loạn"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Bảo hổ lột da"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "vững Hộ Sở Tương Thành Thành công"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Bảo hổ lột da"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Nản lòng thoái chí"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Bảo hổ lột da"
+      }
+     ]
+    ]
+   }
+  ],
+  "n43": [
+   {
+    "c": "CheckStringCondition",
+    "tag": "Sở Tương Thành Chiến loạn"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "vững Hộ Sở Tương Thành Thành công"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Nản lòng thoái chí"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Bảo hổ lột da"
+   },
+   {
+    "c": "GameDayPassCondition",
+    "neg": 1,
+    "num": 110
+   }
+  ],
+  "n61": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Bảo hổ lột da"
+      }
+     ],
+     [
+      {
+       "c": "GameDayPassCondition",
+       "num": 110
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "vững Hộ Sở Tương Thành Thành công"
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Nản lòng thoái chí"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M20100": {
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20200,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20200-1001"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20200,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20200-1002"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20200,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20200-1003"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20200,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20200-1004"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20200,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20200-1005"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20200,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20200-1006"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20300,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20300-1001"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20300,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20300-1002"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20300,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20300-1003"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20300,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20300-1004"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20300,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20300-1005"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20300,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20300-1006"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20100,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20100-1003"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20100,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20100-1004"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20100,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20100-1002"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20100,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20100-1001"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20100,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20100-1005"
+      }
+     ],
+     [
+      {
+       "c": "EnterAreaCondition",
+       "mapId": 20100,
+       "totalMap": true
+      },
+      {
+       "c": "CheckStringCondition",
+       "neg": 1,
+       "tag": "Kích Hoạt M20100-1006"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "M1000-1": {
+  "playConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1001,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "GameDayPassCondition",
+       "neg": 1,
+       "num": 99
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1002,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "GameDayPassCondition",
+       "neg": 1,
+       "num": 99
+      }
+     ],
+     [
+      {
+       "c": "WorldMapAreaCondition",
+       "worldMapId": 1003,
+       "totalMap": true,
+       "area": ""
+      },
+      {
+       "c": "GameDayPassCondition",
+       "neg": 1,
+       "num": 99
+      }
+     ]
+    ]
+   }
+  ],
+  "n19": [
+   {
+    "c": "GameDayPassCondition",
+    "num": 99
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "vững Hộ Sở Tương Thành Thành công"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Bảo hổ lột da"
+   },
+   {
+    "c": "CheckStringCondition",
+    "neg": 1,
+    "tag": "Nản lòng thoái chí"
+   }
+  ],
+  "n27": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "vững Hộ Sở Tương Thành Thành công"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Bảo hổ lột da"
+      }
+     ],
+     [
+      {
+       "c": "CheckStringCondition",
+       "tag": "Nản lòng thoái chí"
+      }
+     ]
+    ]
+   }
+  ],
+  "exitConds": [
+   {
+    "c": "AnyBranch",
+    "branches": [
+     [
+      {
+       "c": "NpcDeadCondition",
+       "npcId": 10053
+      }
+     ],
+     [
+      {
+       "c": "GameDayPassCondition",
+       "num": 99
+      }
+     ]
+    ]
+   }
+  ]
  }
 }

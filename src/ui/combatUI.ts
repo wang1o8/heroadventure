@@ -3,17 +3,21 @@ import {
   loadAuxiliaryCombatCatalogs,
   loadCombatCatalogs,
   parseItemCombatAction,
+  resolveBuffEffectsByUid,
 } from '../combat/combatCatalogAdapter';
 import { CombatEngine, GRID_COLS, GRID_ROWS, manhattan } from '../combat/combatEngine';
 import type {
   BattleAuraInstance,
   BattleItemDef,
+  BuffId,
   CombatObstacle,
+  CombatResourcesProvider,
   CombatResult,
   CombatUnit,
   DamageEvent,
   EncounterDef,
   FacingDir,
+  PassiveKungfuBonuses,
   RosterMemberSpec,
   SkillDef,
   SummonSpec,
@@ -56,15 +60,26 @@ const OBSTACLE_ICON: Record<NonNullable<CombatObstacle['kind']>, string> = {
 
 export type CombatCloseReason = 'victory' | 'defeat' | 'flee' | 'manual';
 export type CombatActionTab = 'skills' | 'items' | 'hidwep' | 'summon' | 'combo';
+export type { CombatResourcesProvider } from '../combat/types';
 
-export interface CombatResourcesProvider {
-  getBagItems?: () => BattleItemDef[];
-  onConsumeItem?: (itemId: string, qty: number) => void;
-  getActivePet?: () => SummonSpec | null;
-  getSummonSpecs?: () => SummonSpec[];
-  getSwornIds?: () => string[];
-  getHiddenWeaponMastery?: () => number;
-  getHeroAuras?: () => BattleAuraInstance[];
+export interface PagodaOverrideOptions {
+  scaledEnemies?: Array<{
+    id: string;
+    uid?: number;
+    name: string;
+    rawName?: string;
+    isBoss?: boolean;
+    hp: number;
+    atk: number;
+    def: number;
+    spd: number;
+    spriteId?: string;
+  }>;
+  playerBuffs?: Array<
+    | { buffId: number; code?: string; target?: 'self' | 'enemy'; title?: string; desc?: string }
+    | { name: string; kind: string; val: number }
+  >;
+  enemyBuffs?: Array<number | { name: string; kind: string; val: number }>;
 }
 
 export class CombatUI {
@@ -104,7 +119,10 @@ export class CombatUI {
   private selectedHidWepId: string | null = null;
   private selectedComboId: string | null = null;
   private selectedFormationUnitId: string | null = null;
-  private pendingBattleEndCb?: (res: CombatResult | { status: CombatCloseReason }) => void;
+  private pendingBattleEndCb?: (
+    res: CombatResult | { status: CombatCloseReason },
+    meta?: { loots?: string[]; condIndex?: number; hidden?: boolean },
+  ) => void;
 
   private actionTabBar: HTMLElement | null = null;
   private formationPanelEl: HTMLElement | null = null;
@@ -199,6 +217,30 @@ export class CombatUI {
       });
       headActions.insertBefore(bAuto, this.btnMute);
       this.btnAuto = bAuto;
+      const speed = document.createElement('button');
+      speed.className = 'btn';
+      speed.id = 'cbt-speed';
+      speed.title = 'Tốc độ chuyển lượt';
+      speed.textContent = '×1';
+      speed.onclick = () => {
+        this.turnSpeed = this.turnSpeed === 1 ? 2 : 1;
+        speed.textContent = '×' + this.turnSpeed;
+        speed.setAttribute('aria-pressed', String(this.turnSpeed === 2));
+      };
+      headActions.insertBefore(speed, bAuto);
+      const report = this.overlay.querySelector<HTMLElement>('.combat-side');
+      if (report) {
+        const logToggle = document.createElement('button');
+        logToggle.className = 'btn';
+        logToggle.textContent = 'Chiến báo';
+        logToggle.setAttribute('aria-expanded', 'false');
+        report.hidden = true;
+        logToggle.onclick = () => {
+          report.hidden = !report.hidden;
+          logToggle.setAttribute('aria-expanded', String(!report.hidden));
+        };
+        headActions.insertBefore(logToggle, speed);
+      }
     }
 
     const footerActions = this.btnEndTurn.parentElement;
@@ -436,10 +478,15 @@ export class CombatUI {
       skipFormation?: boolean;
       playerLevel?: number;
       storyTitle?: string;
+      titleOverride?: string;
       storyEnemies?: string[];
       duel?: boolean;
       noRetreat?: boolean;
-      onBattleEnd?: (res: CombatResult | { status: CombatCloseReason }) => void;
+      pagodaOverride?: PagodaOverrideOptions;
+      onBattleEnd?: (
+        res: CombatResult | { status: CombatCloseReason },
+        meta?: { loots?: string[]; condIndex?: number; hidden?: boolean },
+      ) => void;
     } = {},
   ): Promise<void> {
     const gen = ++this.sessionGen;
@@ -493,6 +540,42 @@ export class CombatUI {
       heroSkills: this.skills,
     });
 
+    const passiveBonuses = this.resourcesProvider?.getHeroPassiveBonuses?.();
+    if (passiveBonuses) {
+      const heroSpec = setup.selectionPool.find((m) => m.isHero) ?? setup.selectionPool[0];
+      if (heroSpec) {
+        this.applyPassiveBonusesToTarget(heroSpec, passiveBonuses);
+      }
+    }
+
+    if (options.pagodaOverride?.scaledEnemies && options.pagodaOverride.scaledEnemies.length > 0) {
+      const defaultEnemySlots: Array<[number, number]> = [[5, 2], [5, 1], [5, 3], [6, 1], [6, 3], [6, 2], [5, 0], [5, 4]];
+      setup.encounter.enemies = options.pagodaOverride.scaledEnemies.map((se, idx) => {
+        const existing = setup.encounter.enemies[idx];
+        const slot = defaultEnemySlots[idx % defaultEnemySlots.length];
+        const sprite = se.spriteId
+          ? `./assets/sprites/Z${se.spriteId}_stand1_01.png`
+          : (existing?.sprite ?? `./assets/sprites/Z${se.isBoss ? '104' : '103'}_stand1_01.png`);
+        return {
+          ...(existing ?? {
+            id: se.id || `pagoda_e_${idx}`,
+            moveRange: 3,
+            attackRange: 1,
+            gx: slot[0],
+            gy: slot[1],
+          }),
+          id: existing?.id ?? se.id ?? `pagoda_e_${idx}`,
+          rawName: se.rawName ?? existing?.rawName ?? se.id,
+          name: se.name,
+          sprite,
+          maxHp: Math.max(1, Math.round(se.hp)),
+          atk: Math.max(1, Math.round(se.atk)),
+          def: Math.max(0, Math.round(se.def)),
+          spd: Math.max(4, Math.round(se.spd)),
+        };
+      });
+    }
+
     this.busy = false;
     this.outcomeReported = false;
     this.autoBattle = false;
@@ -504,7 +587,8 @@ export class CombatUI {
     this.actionTab = 'skills';
     this.selectedFormationUnitId = null;
     this.resultBanner.hidden = true;
-    if (options.storyTitle) setup.encounter.name = options.storyTitle;
+    const resolvedTitle = options.titleOverride || options.storyTitle || setup.titleOverride;
+    if (resolvedTitle) setup.encounter.name = resolvedTitle;
     if (options.noRetreat) setup.couldRetreat = setup.encounter.couldRetreat = false;
     this.pendingBattleEndCb = options.onBattleEnd;
 
@@ -515,6 +599,15 @@ export class CombatUI {
       enterFormation: options.skipFormation ? false : undefined,
       swornAllyIds: this.resourcesProvider?.getSwornIds?.() ?? [],
     });
+
+    if (passiveBonuses && !setup.selectionPool.some((m) => m.isHero)) {
+      const heroUnit = this.engine.units.find((u) => u.id === 'hero');
+      if (heroUnit) this.applyPassiveBonusesToTarget(heroUnit, passiveBonuses);
+    }
+
+    if (options.pagodaOverride) {
+      this.applyPagodaOverrideBuffs(options.pagodaOverride);
+    }
     this.engine.selectedSkillId = this.skills[0]?.id ?? 'basic_slash';
     this.titleEl.textContent = setup.encounter.name;
     this.overlay.hidden = false;
@@ -538,7 +631,13 @@ export class CombatUI {
     this.overlay.hidden = true;
     this.busy = false;
     if (reason === 'flee' || reason === 'manual' || reason === 'defeat') {
-      this.pendingBattleEndCb?.({ status: reason });
+      this.pendingBattleEndCb?.(
+        { status: reason },
+        {
+          condIndex: this.engine.outcomeConditionIndex,
+          hidden: this.engine.outcomeHidden,
+        },
+      );
       this.pendingBattleEndCb = undefined;
     }
     this.onClose(reason);
@@ -596,11 +695,17 @@ export class CombatUI {
     this.engine.swornAllyIds = this.resourcesProvider?.getSwornIds?.() ?? [];
     this.engine.start(enc, this.getHeroStats(), allies, ambush);
 
-    // Attach hero auras & active pet if provider exists
+    // Attach hero auras, passive kungfu bonuses & active pet if provider exists
     const hero = this.engine.units.find((u) => u.id === 'hero');
-    if (hero && this.resourcesProvider?.getHeroAuras) {
-      hero.auras = this.resourcesProvider.getHeroAuras();
-      this.engine.recomputeAuras();
+    if (hero) {
+      if (this.resourcesProvider?.getHeroAuras) {
+        hero.auras = this.resourcesProvider.getHeroAuras();
+        this.engine.recomputeAuras();
+      }
+      const passiveBonuses = this.resourcesProvider?.getHeroPassiveBonuses?.();
+      if (passiveBonuses) {
+        this.applyPassiveBonusesToTarget(hero, passiveBonuses);
+      }
     }
     const pet = this.resourcesProvider?.getActivePet?.();
     if (hero && pet) {
@@ -675,11 +780,157 @@ export class CombatUI {
     return out;
   }
 
+  private applyPassiveBonusesToTarget(
+    target: {
+      atkFlat?: number;
+      defFlat?: number;
+      critBonus?: number;
+      critMultBonus?: number;
+      dualStrikeChance?: number;
+      antiCrit?: number;
+      reflectPct?: number;
+      mpCostPct?: number;
+    },
+    bonuses: Partial<PassiveKungfuBonuses>,
+  ): void {
+    const addFinite = (cur: number | undefined, delta: number | undefined): number | undefined => {
+      if (typeof delta !== 'number' || !Number.isFinite(delta) || delta === 0) return cur;
+      return (cur ?? 0) + delta;
+    };
+    target.atkFlat = addFinite(target.atkFlat, bonuses.atkFlat);
+    target.defFlat = addFinite(target.defFlat, bonuses.defFlat);
+    target.critBonus = addFinite(target.critBonus, bonuses.critBonus);
+    target.critMultBonus = addFinite(target.critMultBonus, bonuses.critMultBonus);
+    target.dualStrikeChance = addFinite(target.dualStrikeChance, bonuses.dualStrikeChance);
+    target.antiCrit = addFinite(target.antiCrit, bonuses.antiCrit);
+    target.reflectPct = addFinite(target.reflectPct, bonuses.reflectPct);
+    target.mpCostPct = addFinite(target.mpCostPct, bonuses.mpCostPct);
+  }
+
+  private mapPagodaBuffKind(kind: string): BuffId {
+    const valid = new Set<BuffId>([
+      'armor_break', 'bleed', 'poison', 'stun', 'silence', 'burn', 'freeze', 'internal_injury',
+      'atk_up', 'def_up', 'spd_up', 'spd_down', 'blind', 'crit_up', 'reflect', 'anti_crit',
+    ]);
+    if (valid.has(kind as BuffId)) return kind as BuffId;
+    const kl = kind.toLowerCase();
+    if (kl.includes('def')) return 'def_up';
+    if (kl.includes('spd_down') || kl.includes('slow')) return 'spd_down';
+    if (kl.includes('spd')) return 'spd_up';
+    if (kl.includes('crit')) return 'crit_up';
+    if (kl.includes('reflect')) return 'reflect';
+    if (kl.includes('break')) return 'armor_break';
+    return 'atk_up';
+  }
+
+  private applyPagodaBuffUidToUnits(units: CombatUnit[], uid: number, fallbackName?: string): void {
+    const eff = resolveBuffEffectsByUid(uid);
+    for (const u of units) {
+      if (!u.alive) continue;
+      for (const b of eff.appliesBuffs) {
+        this.engine.applyBuff(u, { ...b, turns: Math.max(b.turns, 99) });
+      }
+      if (eff.atkFlat !== 0) u.atkFlat = (u.atkFlat ?? 0) + eff.atkFlat;
+      if (eff.defFlat !== 0) u.defFlat = (u.defFlat ?? 0) + eff.defFlat;
+      if (eff.critPct !== 0) u.critBonus = (u.critBonus ?? 0) + eff.critPct;
+      if (eff.critMultBonus !== 0) u.critMultBonus = (u.critMultBonus ?? 0) + eff.critMultBonus;
+      if (eff.dualStrikeChance !== 0 && eff.raw?.positive !== false) {
+        u.dualStrikeChance = (u.dualStrikeChance ?? 0) + eff.dualStrikeChance;
+      }
+      if (eff.antiCrit !== 0 && !eff.appliesBuffs.some((b) => b.id === 'anti_crit')) {
+        u.antiCrit = (u.antiCrit ?? 0) + eff.antiCrit;
+      }
+      if (eff.reflectPct !== 0 && !eff.appliesBuffs.some((b) => b.id === 'reflect')) {
+        u.reflectPct = (u.reflectPct ?? 0) + eff.reflectPct;
+      }
+      if (eff.mpCostPct !== 0) u.mpCostPct = (u.mpCostPct ?? 0) + eff.mpCostPct;
+      if (eff.atbDelta !== 0) {
+        u.atb = Math.max(-500, Math.min(1000, u.atb + eff.atbDelta));
+      }
+      if (eff.hpPct < 0) {
+        u.hp = Math.max(1, Math.round(u.hp * Math.max(0.1, 1 + eff.hpPct)));
+      }
+      if (eff.atkPct < 0) {
+        u.atk = Math.max(1, Math.round(u.atk * Math.max(0.25, 1 + eff.atkPct)));
+      }
+      if (eff.defPct < 0) {
+        this.engine.applyBuff(u, {
+          id: 'armor_break',
+          name: eff.raw?.name || fallbackName || 'Phá Giáp',
+          turns: 99,
+          value: Math.abs(eff.defPct),
+        });
+      }
+      const hadAnyEffect =
+        eff.appliesBuffs.length > 0 ||
+        eff.atkFlat !== 0 ||
+        eff.defFlat !== 0 ||
+        eff.critPct !== 0 ||
+        eff.critMultBonus !== 0 ||
+        eff.dualStrikeChance !== 0 ||
+        eff.antiCrit !== 0 ||
+        eff.reflectPct !== 0 ||
+        eff.mpCostPct !== 0 ||
+        eff.atbDelta !== 0 ||
+        eff.hpPct !== 0 ||
+        eff.atkPct !== 0 ||
+        eff.defPct !== 0;
+      if (!hadAnyEffect) {
+        this.engine.applyBuff(u, {
+          id: eff.raw?.positive === false ? 'spd_down' : 'atk_up',
+          name: eff.raw?.name || fallbackName || `Tháp Ấn #${uid}`,
+          turns: 99,
+          value: 0.08,
+        });
+      }
+    }
+  }
+
+  private applyPagodaOverrideBuffs(override: PagodaOverrideOptions): void {
+    const players = this.engine.units.filter((u) => u.alive && u.team === 'player');
+    const enemies = this.engine.units.filter((u) => u.alive && u.team === 'enemy');
+
+    for (const pb of override.playerBuffs ?? []) {
+      if ('buffId' in pb && typeof pb.buffId === 'number') {
+        const targets = pb.target === 'enemy' ? enemies : players;
+        this.applyPagodaBuffUidToUnits(targets, pb.buffId, pb.title);
+      } else if ('kind' in pb && 'name' in pb) {
+        const buffId = this.mapPagodaBuffKind(pb.kind);
+        for (const u of players) {
+          this.engine.applyBuff(u, { id: buffId, name: pb.name, turns: 99, value: pb.val });
+        }
+      }
+    }
+
+    for (const eb of override.enemyBuffs ?? []) {
+      if (typeof eb === 'number') {
+        this.applyPagodaBuffUidToUnits(enemies, eb);
+      } else if (eb && typeof eb === 'object') {
+        const buffId = this.mapPagodaBuffKind(eb.kind);
+        for (const u of enemies) {
+          this.engine.applyBuff(u, { id: buffId, name: eb.name, turns: 99, value: eb.val });
+        }
+      }
+    }
+  }
+
+  private getEffectiveMpCost(unit: CombatUnit | null | undefined, skill: SkillDef): number {
+    const rawCost = Math.max(0, Number.isFinite(skill.mpCost) ? skill.mpCost : 0);
+    return Math.max(0, Math.round(rawCost * Math.max(0.1, 1 + (unit?.mpCostPct ?? 0))));
+  }
+
+  private isSkillSilenced(unit: CombatUnit, skill: SkillDef): boolean {
+    if (skill.id === 'basic_slash' || skill.id === 'basic_strike') return false;
+    if (!unit.buffs.some((b) => b.id === 'silence')) return false;
+    return skill.mpCost > 0 || skill.cooldown > 0 || Boolean(skill.sourceKungfuId);
+  }
+
   private selectSkill(skillId: string): void {
     const hero = this.engine.activeUnit;
     const skill = this.skills.find((s) => s.id === skillId);
     if (!hero || hero.team !== 'player' || !skill) return;
-    if (hero.mp < skill.mpCost || (hero.cooldowns[skill.id] ?? 0) > 0) return;
+    if (this.isSkillSilenced(hero, skill)) return;
+    if (hero.mp < this.getEffectiveMpCost(hero, skill) || (hero.cooldowns[skill.id] ?? 0) > 0) return;
     this.actionTab = 'skills';
     this.engine.selectedSkillId = skillId;
     this.render();
@@ -788,12 +1039,12 @@ export class CombatUI {
 
     const skill = this.selectedSkill;
 
-    // 1. Self buff / heal skill
+    // 1. Self buff / heal / summon skill
     if (
       this.actionTab === 'skills' &&
       skill &&
       !this.engine.hasActed &&
-      (skill.type === 'buff' || skill.type === 'heal') &&
+      (skill.type === 'summon' || skill.type === 'heal' || (skill.type === 'buff' && (skill.atbDelta ?? 0) >= 0)) &&
       gx === active.gx &&
       gy === active.gy
     ) {
@@ -801,8 +1052,13 @@ export class CombatUI {
       return;
     }
 
-    // 2. Attack skill on valid target cell (including enemy or destructible obstacle!)
-    if (this.actionTab === 'skills' && skill && !this.engine.hasActed && skill.type === 'attack') {
+    // 2. Attack / repel skill on valid target cell (including enemy or destructible obstacle!)
+    if (
+      this.actionTab === 'skills' &&
+      skill &&
+      !this.engine.hasActed &&
+      (skill.type === 'attack' || (skill.type === 'buff' && (skill.atbDelta ?? 0) < 0))
+    ) {
       const targets = this.engine.getSkillTargetCells(active, skill);
       const inRange = targets.some(([tx, ty]) => tx === gx && ty === gy);
       const isArea = (skill.shape && skill.shape !== 'single') || skill.aoe > 0;
@@ -1050,7 +1306,11 @@ export class CombatUI {
 
           const unitSkills = unit.skills && unit.skills.length > 0 ? unit.skills : this.skills;
           const healSkill = unitSkills.find(
-            (s) => s.type === 'heal' && unit.mp >= s.mpCost && (unit.cooldowns[s.id] ?? 0) <= 0,
+            (s) =>
+              s.type === 'heal' &&
+              unit.mp >= this.getEffectiveMpCost(unit, s) &&
+              (unit.cooldowns[s.id] ?? 0) <= 0 &&
+              !this.isSkillSilenced(unit, s),
           );
           if (healSkill && unit.hp < unit.maxHp * 0.45 && !this.engine.hasActed) {
             this.busy = false;
@@ -1059,7 +1319,11 @@ export class CombatUI {
           }
 
           const usable = unitSkills.filter(
-            (s) => s.type === 'attack' && unit.mp >= s.mpCost && (unit.cooldowns[s.id] ?? 0) <= 0,
+            (s) =>
+              s.type === 'attack' &&
+              unit.mp >= this.getEffectiveMpCost(unit, s) &&
+              (unit.cooldowns[s.id] ?? 0) <= 0 &&
+              !this.isSkillSilenced(unit, s),
           );
           const bestSkill = usable.length > 0
             ? [...usable].sort((a, b) => b.power - a.power)[0]
@@ -1086,7 +1350,7 @@ export class CombatUI {
             bestSkill &&
             distAfter <= bestSkill.range &&
             !this.engine.hasActed &&
-            unit.mp >= bestSkill.mpCost &&
+            unit.mp >= this.getEffectiveMpCost(unit, bestSkill) &&
             (unit.cooldowns[bestSkill.id] ?? 0) <= 0
           ) {
             this.busy = false;
@@ -1182,6 +1446,17 @@ export class CombatUI {
     if (this.engine.outcome === 'victory') {
       this.audio.play('battleWin.wav', 0.65);
       const extraSilver = this.engine.brokenObstacleDrops.reduce((s, d) => s + (d.silver ?? 0), 0);
+      const rolledLoots: string[] = [...(enc.loots ?? [])];
+      if (enc.randomLoots && enc.randomLoots.length > 0 && (enc.randomLootChance ?? 0) > 0) {
+        if (Math.random() < (enc.randomLootChance ?? 0)) {
+          const picked = enc.randomLoots[Math.floor(Math.random() * enc.randomLoots.length)];
+          const itemId = typeof picked === 'string' ? picked : picked?.id;
+          const count = typeof picked === 'string' ? 1 : Math.max(1, picked?.count ?? 1);
+          for (let c = 0; c < count; c++) {
+            if (itemId) rolledLoots.push(itemId);
+          }
+        }
+      }
       this.resultTitle.textContent = 'ĐẠI THẮNG!';
       this.resultTitle.className = 'cbt-res-win';
       this.resultSub.textContent = `Nhận +${enc.rewardExp} Kinh nghiệm · +${enc.rewardSilver + extraSilver} Lượng bạc`;
@@ -1192,17 +1467,31 @@ export class CombatUI {
         rewardSilver: enc.rewardSilver + extraSilver,
         encounterName: enc.name,
         kfExpBonus: enc.kfExpBonus,
-        loots: enc.loots,
+        loots: rolledLoots,
+        condIndex: this.engine.outcomeConditionIndex,
+        hidden: this.engine.outcomeHidden,
         brokenObstacleDrops: [...this.engine.brokenObstacleDrops],
       };
       this.onVictory(result);
-      this.pendingBattleEndCb?.(result);
+      this.pendingBattleEndCb?.(result, {
+        loots: rolledLoots,
+        condIndex: this.engine.outcomeConditionIndex,
+        hidden: this.engine.outcomeHidden,
+      });
       this.pendingBattleEndCb = undefined;
     } else {
       this.audio.play('battleFailed.wav', 0.65);
       this.resultTitle.textContent = 'TRỌNG THƯƠNG BẠI TRẬN';
       this.resultTitle.className = 'cbt-res-lose';
       this.resultSub.textContent = 'Kết thúc trận để tiếp tục hành trình.';
+      this.pendingBattleEndCb?.(
+        { status: 'defeat' },
+        {
+          condIndex: this.engine.outcomeConditionIndex,
+          hidden: this.engine.outcomeHidden,
+        },
+      );
+      this.pendingBattleEndCb = undefined;
     }
   }
 
@@ -1422,15 +1711,21 @@ export class CombatUI {
         const btn = document.createElement('button');
         btn.className = 'skill-btn';
         const cd = active?.cooldowns[s.id] ?? 0;
-        const noMp = (active?.mp ?? 0) < s.mpCost;
+        const effCost = this.getEffectiveMpCost(active, s);
+        const noMp = (active?.mp ?? 0) < effCost;
+        const silenced = active ? this.isSkillSilenced(active, s) : false;
         if (s.id === skill?.id) btn.classList.add('selected');
-        btn.disabled = !isPlayerTurn || this.engine.hasActed || cd > 0 || noMp || this.busy;
-        btn.title = s.desc;
-        const shapeTxt = s.type === 'attack' ? SHAPE_LABEL[s.shape ?? (s.aoe > 0 ? 'diamond' : 'single')] : 'Bản thân';
+        btn.disabled = !isPlayerTurn || this.engine.hasActed || cd > 0 || noMp || silenced || this.busy;
+        btn.title = silenced ? `${s.desc} (Bị Phong Chiêu)` : s.desc;
+        const shapeTxt = s.type === 'attack' || (s.type === 'buff' && (s.atbDelta ?? 0) < 0)
+          ? SHAPE_LABEL[s.shape ?? (s.aoe > 0 ? 'diamond' : 'single')]
+          : s.type === 'summon'
+            ? 'Triệu hồi'
+            : 'Bản thân';
         btn.innerHTML = `
           <span class="sk-key">${idx + 1}</span>
           <strong>${escaped(s.name)}</strong>
-          <small>${shapeTxt} · ${s.mpCost > 0 ? `${s.mpCost} Nội lực` : 'Miễn phí'}${cd > 0 ? ` · Hồi ${cd}` : ''}</small>
+          <small>${shapeTxt} · ${effCost > 0 ? `${effCost} Nội lực` : 'Miễn phí'}${cd > 0 ? ` · Hồi ${cd}` : ''}</small>
         `;
         btn.addEventListener('click', () => this.selectSkill(s.id));
         this.skillBar.appendChild(btn);
@@ -1607,7 +1902,7 @@ export class CombatUI {
       const buffsHtml = hero.buffs
         .map(
           (b) =>
-            `<span class="buff-pill ${b.id === 'atk_up' || b.id === 'def_up' || b.id === 'spd_up' || b.id === 'crit_up' ? 'buff-good' : 'buff-bad'}">${b.name} (${b.remaining + 1})</span>`,
+            `<span class="buff-pill ${b.id === 'atk_up' || b.id === 'def_up' || b.id === 'spd_up' || b.id === 'crit_up' ? 'buff-good' : 'buff-bad'}">${escaped(b.name)} (${b.remaining})</span>`,
         )
         .join('');
       const mod = hero.auraModifiers;
@@ -1751,7 +2046,7 @@ export class CombatUI {
               this.engine.isBackstabPreview(active, x, y);
 
             const debuffs = unit.buffs
-              .map((b) => `<span class="mini-buff ${b.id === 'atk_up' || b.id === 'def_up' || b.id === 'spd_up' || b.id === 'crit_up' ? 'good' : 'bad'}">${b.name}</span>`)
+              .map((b) => `<span class="mini-buff ${b.id === 'atk_up' || b.id === 'def_up' || b.id === 'spd_up' || b.id === 'crit_up' ? 'good' : 'bad'}">${escaped(b.name)}</span>`)
               .join('');
 
             wrap.innerHTML = `
@@ -1800,7 +2095,9 @@ export class CombatUI {
     );
   }
 
+  private turnSpeed = 1;
+
   private delay(ms: number): Promise<void> {
-    return new Promise((resolve) => window.setTimeout(resolve, ms));
+    return new Promise((resolve) => window.setTimeout(resolve, ms / this.turnSpeed));
   }
 }

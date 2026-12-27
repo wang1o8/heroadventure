@@ -131,7 +131,7 @@ export class ModManager {
     } catch {
       return { ok: false, message: 'JSON không hợp lệ.' };
     }
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { ok: false, message: 'Mod JSON phải là một đối tượng.' };
     }
     const obj = parsed as Record<string, unknown>;
@@ -306,22 +306,26 @@ export class CloudSaveManager {
   importSnapshotJson(jsonText: string): { ok: boolean; snapshot?: LocalVaultSnapshot; message: string } {
     try {
       const parsed = JSON.parse(jsonText) as Partial<LocalVaultSnapshot> & Record<string, unknown>;
-      if (!parsed || typeof parsed !== 'object') {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return { ok: false, message: 'Dữ liệu JSON không hợp lệ.' };
       }
       if (typeof parsed.payloadJson === 'string' && parsed.heroName) {
         const snap: LocalVaultSnapshot = {
           id: `vault_${Date.now().toString(36)}`,
-          label: parsed.label ?? `${parsed.heroName} (Nhập)`,
-          savedAt: parsed.savedAt ?? new Date().toISOString(),
+          label: typeof parsed.label === 'string' && parsed.label ? parsed.label : `${parsed.heroName} (Nhập)`,
+          savedAt: typeof parsed.savedAt === 'string' && parsed.savedAt ? parsed.savedAt : new Date().toISOString(),
           heroName: String(parsed.heroName),
-          level: Number(parsed.level ?? 1),
+          level: Number(parsed.level ?? 1) || 1,
           mapName: String(parsed.mapName ?? 'Giang Hồ'),
           payloadJson: parsed.payloadJson,
         };
         this.snapshots.unshift(snap);
         this.persist();
         return { ok: true, snapshot: snap, message: `Đã nhập bản sao lưu [${snap.label}] vào kho lưu cục bộ.` };
+      }
+
+      if (!parsed.player || typeof parsed.player !== 'object' || Array.isArray(parsed.player) || typeof parsed.mapId !== 'string') {
+        return { ok: false, message: 'JSON thiếu thông tin nhân vật hoặc bản đồ hợp lệ.' };
       }
 
       // Raw FullSaveSlot JSON

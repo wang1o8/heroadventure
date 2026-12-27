@@ -1166,3 +1166,34 @@
     display: none;
   }
 }
+
+@media (max-height: 640px) {
+  .hud-clock-dial {
+    width: 92px;
+    height: 92px;
+  }
+  .hud-right-bar {
+    right: 8px;
+    gap: 4px;
+    transform: translateY(-48%);
+  }
+  .hud-right-btn {
+    width: 52px;
+  }
+  .hud-right-btn img {
+    width: 36px;
+    height: 36px;
+  }
+  .hud-right-btn span {
+    font-size: 10px;
+  }
+  .hud-bottom-right {
+    bottom: 12px;
+    right: 14px;
+  }
+  .hud-circle-btn,
+  .hud-interact-btn {
+    width: 54px;
+    height: 54px;
+  }
+}

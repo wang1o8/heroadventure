@@ -1,3 +1,4 @@
+import { confirmAction } from '../ui/confirmAction';
 import { useEffect, useMemo, useState } from 'react';
 import { RARITY_NAMES } from '../core/kungfuSystem';
 import type { InventoryEntry, ItemDef } from '../core/playerState';
@@ -16,6 +17,7 @@ import {
 } from '../systems/tradingSystem';
 
 export interface FactionTradeModalProps {
+  appraisalItemId?: string;
   initialTab?: 'faction' | 'faction_shop' | 'barter' | 'authenticate';
   silver: number;
   stamina: number;
@@ -40,6 +42,7 @@ export interface FactionTradeModalProps {
 }
 
 export function FactionTradeModal({
+  appraisalItemId,
   initialTab = 'faction',
   silver,
   stamina,
@@ -101,7 +104,7 @@ export function FactionTradeModal({
 
   const shopGoods: FactionGoodEntry[] = useMemo(() => {
     const target = joined?.id ?? activeFaction?.id ?? '';
-    return facShop.getGoodsForFaction(target, facMgr.getDataset().goods);
+    return facShop.getGoodsForFaction(target, facMgr.getDataset().goods, facMgr);
   }, [facMgr, facShop, joined, activeFaction, status]);
 
   const bagItems = useMemo(
@@ -133,7 +136,7 @@ export function FactionTradeModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="FactionTrade" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
@@ -313,7 +316,12 @@ export function FactionTradeModal({
                         setTick((t) => t + 1);
                       }}
                     >
-                      Đổi ({cost} {g.currencyType === 1 ? 'Cống hiến' : 'Bạc'})
+                      Đổi ({cost}{' '}
+                      {g.currencyType === 1
+                        ? 'Cống hiến'
+                        : g.currencyType === 2 && g.itemAsCurrency > 0
+                          ? `Vật phẩm #${g.itemAsCurrency}`
+                          : 'Bạc'})
                     </button>
                   </div>
                 );
@@ -411,12 +419,12 @@ export function FactionTradeModal({
         {tab === 'authenticate' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 14 }}>
             <div className="r-box">
-              <h3>UIAuthenticate — Giám Định Bảo Vật (Phí 30 Bạc)</h3>
+              <h3>Giám Định Bảo Vật (Phí 30 Bạc)</h3>
               <div style={{ maxHeight: 330, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {bagItems.slice(0, 40).map((b) => (
+                {[...bagItems].sort((a,b) => Number(b.item.id === appraisalItemId) - Number(a.item.id === appraisalItemId)).map((b) => (
                   <div key={b.item.id} className="r-row-card" style={{ padding: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                      <strong>{b.item.name}</strong>{' '}
+                      {b.item.image && <img src={b.item.image} className="guide-item" alt=""/>}<strong>{b.item.name}</strong>{' '}
                       <span className={`r-tag rar-badge-${b.item.rarityTier ?? 0}`}>
                         {RARITY_NAMES[b.item.rarityTier ?? 0]}
                       </span>
@@ -425,7 +433,7 @@ export function FactionTradeModal({
                       type="button"
                       className="btn btn-sm btn-accent"
                       disabled={silver < 30 || authMgr.isAppraised(b.item.id)}
-                      onClick={() => {
+                      onClick={() => confirmAction(`Dùng 30 bạc để giám định ${b.item.name}?`, () => {
                         const res = authMgr.appraiseItem(b.item, antiqueLevel, {
                           costSilver: 30,
                           getSilver: () => silver,
@@ -433,7 +441,7 @@ export function FactionTradeModal({
                         });
                         setStatus(res.message);
                         if (res.result) setLastAppraisal(res.result);
-                      }}
+                      })}
                     >
                       {authMgr.isAppraised(b.item.id) ? 'Đã giám định' : 'Giám định (30 Bạc)'}
                     </button>

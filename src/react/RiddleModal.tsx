@@ -88,7 +88,7 @@ export function RiddleModal({
   const curSummary = summary ?? mgr.getSummary();
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div data-guide="Riddle" className="modal-backdrop" onClick={onClose}>
       <div className="r-panel-card orig-menu-shell" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>

@@ -61,6 +61,51 @@ export interface PagodaRunState {
   isBossFloor: boolean;
 }
 
+export interface PagodaNpcLite {
+  uid?: number;
+  id?: string;
+  name: string;
+  hp?: number;
+  atk?: number;
+  def?: number;
+  spd?: number;
+  spriteId?: string;
+  stats?: {
+    con?: number;
+    str?: number;
+    int?: number;
+    dex?: number;
+    hpMult?: number;
+    atkMult?: number;
+    defMult?: number;
+  };
+}
+
+export interface PagodaScaledEnemy {
+  id: string;
+  uid?: number;
+  name: string;
+  rawName: string;
+  isBoss: boolean;
+  hp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  spriteId?: string;
+}
+
+export interface PagodaFloorEncounter {
+  floor: number;
+  difficulty: PagodaDifficulty;
+  battleId: string;
+  title: string;
+  isBossFloor: boolean;
+  storyEnemies: string[];
+  scaledEnemies: PagodaScaledEnemy[];
+  enemyBuffs: number[];
+  playerBuffs: PagodaBuffCard[];
+}
+
 export interface PagodaPersistentState {
   coins: number;
   bestStage: number;
@@ -203,6 +248,103 @@ export class PagodaManager {
     return { battleId, bossBuffIds, isBossFloor, bossName };
   }
 
+  buildFloorEncounter(
+    floor: number,
+    allNpcs?: PagodaNpcLite[],
+  ): PagodaFloorEncounter {
+    const safeFloor = Math.max(1, Math.trunc(floor));
+    const difficulty = this.run.difficulty;
+    const prep = this.prepareFloorEncounter(safeFloor, difficulty);
+    const battleId =
+      this.run.active && this.run.currentFloor === safeFloor && this.run.currentBattleId
+        ? this.run.currentBattleId
+        : prep.battleId;
+    const bossBuffIds =
+      this.run.active && this.run.currentFloor === safeFloor && this.run.currentBossBuffIds.length > 0
+        ? [...this.run.currentBossBuffIds]
+        : prep.bossBuffIds;
+
+    const npcLookup = new Map<string, PagodaNpcLite>();
+    for (const n of allNpcs ?? []) {
+      if (n.id) npcLookup.set(n.id, n);
+      if (n.name) npcLookup.set(n.name, n);
+      if (n.uid !== undefined) npcLookup.set(String(n.uid), n);
+    }
+
+    const diffMult = difficulty === 2 ? 1.55 : difficulty === 1 ? 1.25 : 1.0;
+    const floorScale = 1 + (safeFloor - 1) * 0.14;
+    const atkFloorScale = 1 + (safeFloor - 1) * 0.1;
+    const defFloorScale = 1 + (safeFloor - 1) * 0.08;
+
+    const formatEnemyName = (key: string, npc?: PagodaNpcLite, isBoss = false): string => {
+      if (npc?.name && !/^pagoda_/i.test(npc.name)) return npc.name;
+      const mBoss = key.match(/^pagoda_boss_(\d+)$/i);
+      if (mBoss) return `Thủ Lĩnh Thông Thiên Tháp #${mBoss[1]}`;
+      const mMob = key.match(/^pagoda_mob_(\d+)$/i);
+      if (mMob) return `Hộ Tháp Võ Giả #${mMob[1]}`;
+      return isBoss ? `Thủ Lĩnh Tầng ${safeFloor}` : (npc?.name || key);
+    };
+
+    const buildScaled = (key: string, isBoss: boolean): PagodaScaledEnemy => {
+      const npc = npcLookup.get(key);
+      const con = npc?.stats?.con ?? 5;
+      const str = npc?.stats?.str ?? 5;
+      const dex = npc?.stats?.dex ?? 5;
+      const hpMult = (npc?.stats?.hpMult ?? 100) / 100;
+      const atkMult = (npc?.stats?.atkMult ?? 100) / 100;
+      const defMult = (npc?.stats?.defMult ?? 100) / 100;
+
+      const baseHp = npc?.hp ?? Math.round((120 + con * 14) * hpMult);
+      const baseAtk = npc?.atk ?? Math.round((22 + str * 2.2) * atkMult);
+      const baseDef = npc?.def ?? Math.round((7 + con * 1.1) * defMult);
+      const baseSpd = npc?.spd ?? Math.max(10, 10 + Math.floor(dex * 0.6));
+
+      return {
+        id: key,
+        uid: npc?.uid,
+        name: formatEnemyName(key, npc, isBoss),
+        rawName: key,
+        isBoss,
+        hp: Math.round(baseHp * floorScale * diffMult * (isBoss ? 1.65 : 1)),
+        atk: Math.round(baseAtk * atkFloorScale * diffMult * (isBoss ? 1.3 : 1)),
+        def: Math.round(baseDef * defFloorScale * diffMult * (isBoss ? 1.25 : 1)),
+        spd: Math.min(38, Math.round(baseSpd + Math.floor(safeFloor * 0.35) + (isBoss ? 3 : 0))),
+        spriteId: npc?.spriteId,
+      };
+    };
+
+    const pot = this.config.entouragePot.length > 0 ? this.config.entouragePot : ['pagoda_mob_1'];
+    const waveCount = prep.isBossFloor ? 2 : Math.min(3, 1 + ((safeFloor - 1) % 3));
+    const scaledEnemies: PagodaScaledEnemy[] = [];
+    for (let i = 0; i < waveCount; i++) {
+      const idx = Math.floor(this.rng() * pot.length);
+      const mobKey = pot[idx] ?? pot[0];
+      scaledEnemies.push(buildScaled(mobKey, false));
+    }
+
+    if (prep.isBossFloor && prep.bossName) {
+      scaledEnemies.push(buildScaled(prep.bossName, true));
+    }
+
+    const enemyBuffs = [
+      ...bossBuffIds,
+      ...this.run.chosenBuffs.filter((b) => b.target === 'enemy').map((b) => b.buffId),
+    ];
+    const playerBuffs = this.run.chosenBuffs.filter((b) => b.target === 'self');
+
+    return {
+      floor: safeFloor,
+      difficulty,
+      battleId,
+      title: `Thông Thiên Tháp · Tầng ${safeFloor}`,
+      isBossFloor: prep.isBossFloor,
+      storyEnemies: scaledEnemies.map((e) => e.rawName),
+      scaledEnemies,
+      enemyBuffs,
+      playerBuffs,
+    };
+  }
+
   /**
    * Call when the battle for the current floor is won.
    */
@@ -212,8 +354,17 @@ export class PagodaManager {
     draftOptions: PagodaBuffCard[];
     reachedStageCap: boolean;
   } {
-    const floor = this.run.currentFloor;
     const sc = this.config.scoreConfig;
+    if (!this.run.active) {
+      return {
+        coinsEarned: 0,
+        scoreEarned: 0,
+        draftOptions: [],
+        reachedStageCap: this.run.currentFloor >= (sc.stageMax || 50),
+      };
+    }
+
+    const floor = this.run.currentFloor;
     const diffBase = this.run.difficulty === 2 ? sc.diff2 : this.run.difficulty === 1 ? sc.diff1 : sc.diff0;
     const floorScore = Math.round(diffBase + floor * sc.perFloor * 10);
     const coinsEarned = Math.max(5, Math.round((8 + floor * 2) * (1 + this.run.difficulty * 0.5)));
@@ -230,20 +381,28 @@ export class PagodaManager {
     const reachedStageCap = floor >= (sc.stageMax || 50);
     if (reachedStageCap) {
       this.run.active = false;
+    } else if (draftOptions.length === 0) {
+      // Defensive guard: never leave active run without draft cards and stuck on the same floor
+      this.run.currentFloor += 1;
+      const enc = this.prepareFloorEncounter(this.run.currentFloor, this.run.difficulty);
+      this.run.currentBattleId = enc.battleId;
+      this.run.currentBossBuffIds = enc.bossBuffIds;
+      this.run.isBossFloor = enc.isBossFloor;
     }
 
     return { coinsEarned, scoreEarned: floorScore, draftOptions, reachedStageCap };
   }
 
   private rollDraftBuffs(count: number): PagodaBuffCard[] {
-    const already = new Set(this.run.chosenBuffs.map((b) => b.buffId));
-    const candidates: PagodaBuffCard[] = [
+    const allCards: PagodaBuffCard[] = [
       ...this.config.playerBuffsSelf.map((id) => buffIdToCard(this.config, id, 'self')),
       ...this.config.playerBuffsEnemy.map((id) => buffIdToCard(this.config, id, 'enemy')),
-    ].filter((c) => !already.has(c.buffId));
+    ];
+    const already = new Set(this.run.chosenBuffs.map((b) => b.buffId));
+    const unseen = allCards.filter((c) => !already.has(c.buffId));
+    const pool = unseen.length > 0 ? [...unseen] : [...allCards];
 
     const out: PagodaBuffCard[] = [];
-    const pool = [...candidates];
     while (pool.length > 0 && out.length < count) {
       const idx = Math.floor(this.rng() * pool.length);
       out.push(pool.splice(idx, 1)[0]);

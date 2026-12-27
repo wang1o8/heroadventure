@@ -1,3 +1,4 @@
+import { dailyEncounters, type DailyEncounters } from './core/dailyEncounters';
 import { companionActions } from './story/companionActions';
 import { factionActions } from './story/factionActions';
 import { createStoryProperties } from './story/storyProperties';
@@ -7,6 +8,7 @@ import type { MotionSave } from './world/npcManager';
 import './styles.css';
 import './roaming.css';
 import './menus.css';
+import './tutorial-ui.css';
 import type { MapData, MapIndexEntry, NpcDef, OffsetMap, RoutesGraph } from './types';
 import type { EncounterDef, SkillDef, CombatResult } from './combat/types';
 import {
@@ -16,6 +18,7 @@ import {
   loadCombatCatalogs,
   parseItemCombatAction,
   resolveAurasForKungfuLoadout,
+  resolvePassiveKungfuBonuses,
 } from './combat/combatCatalogAdapter';
 import { AdminModeState, isAdminSecretName } from './core/adminMode';
 import { AudioManager, type BgmMapConfig } from './core/audio';
@@ -33,7 +36,7 @@ import { LifeSkillSystem, type GatheringKind, type GatheringResult, type Gatheri
 import { PlayerState, type ItemDef, type QuestDef } from './core/playerState';
 import { setPortraitIndex } from './core/portraitResolver';
 import { RelationStore } from './core/relations';
-import { migrateSaveSlot, putSaveSlot, type FullSaveSlot, type FullSaveSlotV2 } from './core/saveDB';
+import { migrateSaveSlot, parseAndValidateSaveJson, putSaveSlot, type FullSaveSlot, type FullSaveSlotV2 } from './core/saveDB';
 import { ForgeSystem } from './core/shopSystem';
 import { TimeSystem } from './core/timeSystem';
 import { WorldDiscovery } from './core/worldDiscovery';
@@ -48,9 +51,15 @@ import { BondType, SwornManager, UIBonds, loadBondsConfig } from './systems/bond
 import { BountyHunterManager } from './systems/bountySystem';
 import { DynamicKungfuManager } from './systems/craftAdvancedSystem';
 import { FactionManager, loadFactionsDataset } from './systems/factionSystem';
-import { PagodaManager, loadPagodaConfig } from './systems/pagodaSystem';
+import {
+  PagodaManager,
+  loadPagodaConfig,
+  type PagodaBuffCard,
+  type PagodaScaledEnemy,
+} from './systems/pagodaSystem';
+import { syncUnlockedAchievements, type AchievementSnapshot } from './systems/achievementTracker';
 import { CloudSaveManager, ModManager, TutorialManager, loadTutorials } from './systems/platformSystems';
-import type { Handbook } from './react/ArchiveModal';
+import type { Achievement, Handbook } from './react/ArchiveModal';
 import { UNLOCKED_ACH_STORAGE_KEY } from './react/CharacterCreate';
 import { persistUnlockedEnding } from './react/GameEndingModal';
 import type { ModalOpenContext, ReactOverlay } from './react/GameShell';
@@ -136,9 +145,15 @@ const worldMutations: FullSaveSlotV2['worldMutations'] = {
   movedBuildings: {},
   renamedNpcs: {},
 };
-let pendingBattleOutcomeCb: ((outcome: 'win' | 'lose' | 'escape', result?: CombatResult) => void) | null = null;
+let pendingBattleOutcomeCb: ((
+  outcome: 'win' | 'lose' | 'escape',
+  result?: CombatResult,
+  meta?: { condIndex?: number; hidden?: boolean },
+) => void) | null = null;
 let lastBattleVictoryResult: CombatResult | null = null;
 let lastBattleEnemyNames: string[] = [];
+let handbookAchievements: Achievement[] = [];
+let activeCustomDiffScore = 0;
 let lastTickQuarter = -1;
 let lastTickDay = -1;
 let sitAccumSec = 0;
@@ -149,6 +164,24 @@ let hostileAggroCooldown = 0;
 let activeBattleNpc: NpcDef | null = null;
 const subduedToday = new Set<string>();
 const defeatedEnemiesToday = new Set<string>();
+
+function captureEncounters(): DailyEncounters {
+  return dailyEncounters(timeSystem.day, { day: defeatedEnemyDay,
+    subdued: [...subduedToday], defeated: [...defeatedEnemiesToday], cooldown: hostileAggroCooldown });
+}
+
+function restoreEncounters(day: number, data?: DailyEncounters) {
+  const state = dailyEncounters(day, data);
+  defeatedEnemyDay = day;
+  subduedToday.clear();
+  defeatedEnemiesToday.clear();
+  for (const id of state.subdued) subduedToday.add(id);
+  for (const id of state.defeated) defeatedEnemiesToday.add(id);
+  hostileAggroCooldown = state.cooldown;
+  activeBattleNpc = null;
+  lastBattleResultCode = null;
+  lastSchedule = '';
+}
 let defeatedEnemyDay = 1;
 let killStanceActive = false;
 let currentTalkingNpcUid: number | null = null;
@@ -174,10 +207,13 @@ const { requestCourtCheck, runHeadlessGraphsForCandidates, runPendingHeadlessChe
   checkAndTriggerMapStories, handleExpiredStoryTimers } = storyScheduler;
 let lastStoryTileKey = '';
 let lastStoryNearestNpcId = '';
-let heroGender = 0;
+let heroGender = 1;
 let heroCurrentHp = 220;
 let heroCurrentMp = 100;
 const heroActiveBuffs = new Set<string>();
+let activeCustomDiffIds: string[] = [];
+let savedTailoredItems: unknown[] = [];
+const npcSexByUid = new Map<number, number>();
 let lastHudPromptSignature = '';
 const DISCOVERY_STORAGE_KEY = 'wuxia_discovery_v1';
 
@@ -248,7 +284,7 @@ function buildStoryEvalContext(): StoryEvaluationContext {
     timedOutStories: storyEngine.timedOutStories,
     currentMapId: currentMap?.id,
     currentWorldMapId: worldMapUI.isRegionOpen ? worldMapUI.regionId : currentMap ? worldMapUI.findRegionForMap(currentMap.id) : undefined,
-    onWorldMap: worldMapUI.isOpen,
+    onWorldMap: worldMapUI.isRegionOpen,
     heroPos: { a: hero.a, b: hero.b },
     day: timeSystem.day,
     quarter: quarterOfDay(timeSystem.hour),
@@ -282,14 +318,8 @@ function buildStoryEvalContext(): StoryEvaluationContext {
     eliminatedFactions: factionManager.eliminatedIds,
     lastBattleResult: storyEngine.lastBattleResult ?? lastBattleResultCode,
     talkingNpcUid: currentTalkingNpcUid,
-    isDlcMaskEnabled: (mask) => {
-      if ((mask & 2) && !dlcSystem.isEnabled('dlc1')) return false;
-      if ((mask & 4) && !dlcSystem.isEnabled('dlc2')) return false;
-      if ((mask & 8) && !dlcSystem.isEnabled('dlc3')) return false;
-      if ((mask & 16) && !dlcSystem.isEnabled('dlc4')) return false;
-      if ((mask & 32) && !dlcSystem.isEnabled('dlc5')) return false;
-      return true;
-    },
+    getNpcSex: (uid) => npcSexByUid.get(uid) ?? calendar?.getAllNpcRecords().find((r) => r.uid === uid)?.sex,
+    isDlcMaskEnabled: (mask) => dlcSystem.isDlcMaskEnabled(mask),
     isWorldMapCityVisible: (mapId) => worldDiscovery.isLocationVisible(mapId, currentMap?.id),
     isBuildingBroken: (saveId) => worldMutations.destroyedBuildings.includes(`${currentMap?.id ?? ''}:${saveId}`),
     getNpcRelation: (npcUid) => {
@@ -453,22 +483,12 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks & Required<Pick<
       }
     },
     onNpcDestination: (npcUid, mapId, x, y) => {
-      const found = findNpcByUid(npcUid);
-      if (found) {
-        found.mapId = mapId;
-        found.a = x;
-        found.b = y;
-        syncResidents(true);
-      }
+      calendar.setNpcDestination(npcUid, mapId, x, y);
+      syncResidents(true);
     },
-    onNpcHome: (npcUid, mapId, x, y) => {
-      const found = findNpcByUid(npcUid);
-      if (found) {
-        found.mapId = mapId;
-        found.a = x;
-        found.b = y;
-        syncResidents(true);
-      }
+    onNpcHome: (npcUid, mapId, x, y, dir) => {
+      calendar.setNpcHome(npcUid, mapId, x, y, dir);
+      syncResidents(true);
     },
     ...factionActions({
       factionManager, scenario, relations, findNpcByUid, syncDiscovery, notifyReact, showToast,
@@ -531,8 +551,8 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks & Required<Pick<
     onFightRequest: () => {},
     onFight: (battleName, req) => {
       const bid = req?.battleId || battleName;
-      launchBattle(bid, undefined, (outcome) => {
-        const resumed = storyEngine.resumeAfterFight(outcome);
+      launchBattle(bid, undefined, (outcome, _res, meta) => {
+        const resumed = storyEngine.resumeAfterFight(outcome, meta, buildStoryEvalContext());
         if (resumed) {
           if (resumed.nextNodeId) {
             void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
@@ -558,6 +578,7 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks & Required<Pick<
     onEnding: (endingId) => {
       scenario.unlockEnding(endingId);
       persistUnlockedEnding(endingId);
+      syncAchievementsNow();
       window.dispatchEvent(new CustomEvent('wuxia-open-ending', { detail: { endingId } }));
     },
   };
@@ -765,8 +786,8 @@ function toggleMeditationMode(): void {
     audio.playUi('consume');
     showToast(
       hasInternal
-        ? '🧘 Bắt đầu Tọa Thiền vận công (hồi Sinh lực, Nội lực, Thể lực)... Di chuyển hoặc bấm [Z] để dừng.'
-        : '🪑 Ngồi nghỉ điều tức hồi Thể lực & Sinh lực... Di chuyển hoặc bấm [Z] để dừng.',
+        ? '🧘 Bắt đầu Tọa Thiền vận công (hồi Sinh lực, Nội lực, Thể lực · tua nhanh thời gian x5)... Di chuyển hoặc bấm [Z] để dừng.'
+        : '🪑 Ngồi nghỉ điều tức hồi Thể lực & Sinh lực (tua nhanh thời gian x5)... Di chuyển hoặc bấm [Z] để dừng.',
       3000,
     );
   }
@@ -843,6 +864,14 @@ function getHudPromptTarget(): HudPromptTarget | null {
           : `Nói chuyện · ${n.name}`;
     return {
       kind: 'npc',
+      quickAction: hero.stealth && !n.isWildBeast && !relations.isHostile(n.id) && !captive(n.uid)
+        && !(currentMap?.id === '5006' && !storyEngine.completedStories.has('Role1-1'))
+        && !(currentMap?.id === '1301' && !storyEngine.completedStories.has('Role1-2'))
+        ? action => {
+          if (hero.stealth && !loadingMap && !isModalOpen() && npcManager.nearestNpc?.def.id === n.id && !captive(n.uid)) {
+            dialogueUI.quickAction(n, action);
+          }
+        } : undefined,
       id: n.id,
       label,
       subLabel: n.title || undefined,
@@ -868,150 +897,9 @@ function getHudPromptTarget(): HudPromptTarget | null {
 }
 
 function buildDynamicCombatSkills(): SkillDef[] {
-  const catalogSkills = KungfuSkillAdapter.buildSkillsForLoadout(
-    kungfu.equippedExternals,
-    kungfu.equippedInternal,
-    kungfu.levels,
+  return KungfuSkillAdapter.buildSkillsForLoadout(
+    kungfu.equippedExternals, kungfu.equippedInternal, kungfu.levels,
   );
-  if (catalogSkills.length > 0) return catalogSkills;
-  const out: SkillDef[] = [];
-  const learnedExt = kungfu.equippedExternals
-    .map((id) => kungfu.getKungfu(id))
-    .filter((k): k is NonNullable<typeof k> => Boolean(k));
-  const fallbackExt = kungfu.getLearnedList().filter((k) => k.category !== 'internal').slice(0, 4);
-  const picks = learnedExt.length > 0 ? learnedExt : fallbackExt;
-
-  const pickVfxAndShape = (
-    name: string,
-    outerType: string,
-    idx: number,
-    rarity: number,
-  ): {
-    vfx: SkillDef['vfx'];
-    shape: SkillDef['shape'];
-    debuff?: SkillDef['applyDebuff'];
-  } => {
-    const low = `${name} ${outerType}`.toLowerCase();
-    if (/độc|xà|hạt|cổ/.test(low)) {
-      return { vfx: 'poison', shape: 'fan', debuff: { id: 'poison', name: 'Trúng Độc', turns: 2, value: 14 + rarity * 4 } };
-    }
-    if (/hỏa|viêm|dương|liệt|phần/.test(low)) {
-      return { vfx: 'fire', shape: 'cross', debuff: { id: 'bleed', name: 'Chảy Máu', turns: 2, value: 15 + rarity * 4 } };
-    }
-    if (/lôi|điện|chấn/.test(low)) {
-      return { vfx: 'thunder', shape: 'cross', debuff: { id: 'stun', name: 'Choáng', turns: 1, value: 1 } };
-    }
-    if (/băng|hàn|tuyết|sương/.test(low)) {
-      return { vfx: 'ice', shape: 'line', debuff: { id: 'internal_injury', name: 'Nội Thương', turns: 2, value: 8 } };
-    }
-    if (/phật|kim cang|như lai|đại bi|la hán/.test(low)) {
-      return { vfx: 'gold', shape: 'diamond', debuff: { id: 'armor_break', name: 'Phá Giáp', turns: 2, value: 0.35 } };
-    }
-    if (/thương|trường|côn|bút/.test(low)) {
-      return { vfx: 'pierce', shape: 'line', debuff: idx > 0 ? { id: 'armor_break', name: 'Phá Giáp', turns: 2, value: 0.35 } : undefined };
-    }
-    if (/đao|phủ/.test(low)) {
-      return { vfx: idx === 0 ? 'slash' : 'heavy_slash', shape: idx === 0 ? 'single' : 'fan', debuff: idx > 0 ? { id: 'bleed', name: 'Chảy Máu', turns: 2, value: 12 + rarity * 4 } : undefined };
-    }
-    if (/kiếm/.test(low)) {
-      return { vfx: idx === 0 ? 'slash' : idx === 1 ? 'qi_wave' : 'crimson', shape: idx === 0 ? 'single' : idx === 1 ? 'line' : 'cross', debuff: idx === 1 ? { id: 'armor_break', name: 'Phá Giáp', turns: 2, value: 0.35 } : undefined };
-    }
-    if (/chưởng|quyền|chỉ/.test(low)) {
-      return { vfx: idx === 0 ? 'palm' : 'gold', shape: idx === 0 ? 'single' : 'fan', debuff: idx === 1 ? { id: 'stun', name: 'Điểm Huyệt', turns: 1, value: 1 } : undefined };
-    }
-    if (/âm|cầm|tiêu|địch|quạt/.test(low)) {
-      return { vfx: 'dark', shape: 'diamond', debuff: { id: 'internal_injury', name: 'Nội Thương', turns: 2, value: 8 } };
-    }
-    const cycle: Array<{ vfx: SkillDef['vfx']; shape: SkillDef['shape'] }> = [
-      { vfx: 'slash', shape: 'single' },
-      { vfx: 'pierce', shape: 'line' },
-      { vfx: 'heavy_slash', shape: 'fan' },
-      { vfx: 'qi_wave', shape: 'cross' },
-    ];
-    return { ...cycle[idx % cycle.length], debuff: idx === 1 ? { id: 'armor_break', name: 'Phá Giáp', turns: 2, value: 0.35 } : undefined };
-  };
-
-  for (let i = 0; i < Math.min(4, picks.length); i++) {
-    const kf = picks[i];
-    const lv = Math.max(1, kungfu.levels[kf.id] ?? 1);
-    const style = pickVfxAndShape(kf.name, kf.outerType || '', i, kf.rarity);
-    const isAoe = style.shape !== 'single';
-    out.push({
-      id: `kf_${kf.id}`,
-      name: `${kf.name} (T.${lv})`,
-      type: 'attack',
-      desc: kf.desc || `Chiêu thức ${kf.name} tầng ${lv}`,
-      mpCost: i === 0 ? 0 : Math.min(35, 10 + kf.rarity * 6),
-      cooldown: i === 0 ? 0 : Math.min(3, 1 + Math.floor(kf.rarity / 2)),
-      range: kf.outerType === 'Trường binh' || kf.outerType === 'Âm luật' ? 2 : isAoe ? 2 : 1,
-      aoe: style.shape === 'diamond' || style.shape === 'cross' ? 1 : 0,
-      shape: style.shape,
-      power: Number((1.05 + lv * 0.08 + kf.rarity * 0.16).toFixed(2)),
-      critBonus: 8 + kf.rarity * 5,
-      sfx: i === 0 ? 'skill101.wav' : 'skill102.wav',
-      vfx: style.vfx,
-      anim: i === 0 ? 'attack' : 'skill',
-      applyDebuff: style.debuff,
-    });
-  }
-  if (out.length === 0) {
-    out.push(
-      {
-        id: 'basic_strike',
-        name: 'Phá Phong Quyền',
-        type: 'attack',
-        desc: 'Đòn đánh cơ bản không tốn Nội lực.',
-        mpCost: 0,
-        cooldown: 0,
-        range: 1,
-        aoe: 0,
-        shape: 'single',
-        power: 1.05,
-        critBonus: 8,
-        sfx: 'skill101.wav',
-        vfx: 'palm',
-        anim: 'attack',
-      },
-      {
-        id: 'basic_cleave',
-        name: 'Hoành Tảo Thiên Quân',
-        type: 'attack',
-        desc: 'Quét ngang hình quạt 3 ô, gây Chảy Máu.',
-        mpCost: 14,
-        cooldown: 1,
-        range: 1,
-        aoe: 0,
-        shape: 'fan',
-        power: 1.25,
-        critBonus: 12,
-        sfx: 'skill102.wav',
-        vfx: 'heavy_slash',
-        anim: 'skill',
-        applyDebuff: { id: 'bleed', name: 'Chảy Máu', turns: 2, value: 14 },
-      },
-    );
-  }
-  const mainInt = kungfu.equippedInternal ? kungfu.getKungfu(kungfu.equippedInternal) : undefined;
-  const intLv = mainInt ? Math.max(1, kungfu.levels[mainInt.id] ?? 1) : 1;
-  out.push({
-    id: 'qi_recover',
-    name: mainInt ? `${mainInt.name} · Điều Tức` : 'Điều Tức Hồi Khí',
-    type: 'heal',
-    desc: 'Vận nội công hồi phục Sinh lực và tạo hộ thuẫn chân khí.',
-    mpCost: 12,
-    cooldown: 2,
-    range: 0,
-    aoe: 0,
-    shape: 'single',
-    power: 0,
-    critBonus: 0,
-    sfx: 'skill103.wav',
-    vfx: 'heal',
-    anim: 'skill',
-    healAmount: 48 + intLv * 14,
-    shieldAmount: 28 + intLv * 6,
-  });
-  return out;
 }
 
 function enterMapCombatVisuals(extraNpcIds: Iterable<string> = []): void {
@@ -1040,8 +928,23 @@ function enterMapCombatVisuals(extraNpcIds: Iterable<string> = []): void {
 
 function launchBattle(
   battleId: string,
-  options?: { ambush?: boolean; skipFormation?: boolean; enemyNames?: string[] },
-  onComplete?: (outcome: 'win' | 'lose' | 'escape', result?: CombatResult) => void,
+  options?: {
+    ambush?: boolean;
+    skipFormation?: boolean;
+    enemyNames?: string[];
+    storyEnemies?: string[];
+    titleOverride?: string;
+    pagodaOverride?: {
+      scaledEnemies: PagodaScaledEnemy[];
+      playerBuffs: PagodaBuffCard[];
+      enemyBuffs: number[];
+    };
+  },
+  onComplete?: (
+    outcome: 'win' | 'lose' | 'escape',
+    result?: CombatResult,
+    meta?: { condIndex?: number; hidden?: boolean },
+  ) => void,
 ): void {
   dialogueUI.close();
   worldMapUI.close();
@@ -1070,18 +973,21 @@ function launchBattle(
   );
   if (inBattlefields || !allEncounters.some((e) => e.id === battleId)) {
     const courtBattle = pendingReq && storyEngine.isDirectedStory(pendingReq.storyId) ? pendingReq : null;
-    const enemies = courtBattle?.npcUid ? [String(courtBattle.npcUid)] :
+    const defaultEnemies = courtBattle?.npcUid ? [String(courtBattle.npcUid)] :
       courtBattle?.mode === 'instant' && courtBattle.factionId
         ? npcManager.spawned.filter(n => String(n.def.factionId) === courtBattle.factionId &&
             !heroProfile.partyIds.has(n.def.id)).slice(0, 8).map(n => String(n.def.uid ?? n.def.name)) : [];
+    const enemies = options?.storyEnemies ?? defaultEnemies;
     void combatUI.openBattleField(battleId, undefined, {
       storyTitle: courtBattle ? storyEngine.getStoryTitle(courtBattle.storyId) : undefined,
+      titleOverride: options?.titleOverride,
       storyEnemies: enemies,
       duel: courtBattle?.mode === 'duel',
       noRetreat: courtBattle?.noRetreat,
       playerLevel: player.level,
       ambush: options?.ambush,
       skipFormation: courtBattle?.mode === 'duel' || options?.skipFormation,
+      pagodaOverride: options?.pagodaOverride,
     }).then(() => {
       if (combatUI.isOpen) enterMapCombatVisuals(preHide);
     });
@@ -1482,7 +1388,7 @@ const dialogueUI = new DialogueUI(relations, {
   isMerchant: (npc) => isMerchantNpc(npc),
   isCarriageDriver: (npc) => isCarriageDriverNpc(npc),
   canBarter: (npc) => !npc.id.startsWith('resident_') && !npc.isWildBeast,
-  canBond: (npc) => !npc.id.startsWith('resident_') && relations.getFavor(npc.id) >= 40,
+  canBond: (npc) => !npc.id.startsWith('resident_') && relations.getFavor(npc.id, npc.initialFavor) >= 40,
   isFactionRep: (npc) =>
     Boolean(npc.factionId && npc.factionId > 0) ||
     /chưởng môn|bang chủ|tông chủ|môn chủ|trưởng lão|tổng quản|đại sư/i.test(`${npc.name} ${npc.title}`),
@@ -1893,6 +1799,7 @@ const manuals = { ...books, learn(itemId: string) {
   showToast('Đã lĩnh ngộ ' + skill.name + ' · Tầng 1');
 }};
 const characterUI = new CharacterUI(player, {
+  appraise: itemId => openReactPanel('faction', { factionTab:'authenticate', appraisalItemId:itemId }),
   manuals,
   stats: getTotalHeroStats,
   profile: heroProfile,
@@ -1921,6 +1828,8 @@ const characterUI = new CharacterUI(player, {
     kungfu.reset();
     forge.reset();
     timeSystem.day = 1;
+    storyEngine.reset();
+    restoreEncounters(1);
     timeSystem.hour = 4;
     void hero.setAppearance(player.charId);
     lastSchedule = '';
@@ -1952,6 +1861,8 @@ function saveProgress(): void {
   try {
     localStorage.setItem(progressKey, JSON.stringify({
       npcMotion: npcManager.snapshot(),
+      encounters: captureEncounters(),
+      scenarioState: scenario.serialize(),
       flags: [...scenario.flags],
       endings: [...scenario.endings],
       day: timeSystem.day,
@@ -1973,7 +1884,14 @@ function saveProgress(): void {
       points: [...kungfu.unlockedAcupoints],
       forge: forge.levels,
       fiefUnlocked: dlcSystem.fiefUnlocked,
+      bountyState: bountyManager.exportSnapshot(),
       storySnapshot: storyEngine.exportSnapshot(),
+      npcLocationOverrides: calendar?.exportLocationOverrides(),
+      difficultyId: dlcSystem.difficultyId,
+      customDiffIds: [...activeCustomDiffIds],
+      customDiffScore: activeCustomDiffScore,
+      consumedCategoryCounts: { ...player.consumedCategoryCounts },
+      hiddenWeaponUses: player.hiddenWeaponUses,
     }));
   } catch { /* Browser storage can be unavailable. */ }
 }
@@ -1984,16 +1902,36 @@ function loadProgress(): void {
     if (!raw) return;
     const data = JSON.parse(raw);
     resumeMotion = data.npcMotion ?? {};
-    scenario.flags = new Set(data.flags ?? []);
-    scenario.endings = new Set(data.endings ?? []);
+    calendar?.clearLocationOverrides();
+    if (data.npcLocationOverrides && typeof data.npcLocationOverrides === 'object') {
+      calendar?.importLocationOverrides(data.npcLocationOverrides);
+    }
+    scenario.hydrate(data.scenarioState ?? { flags: data.flags, endings: data.endings });
     if (typeof data.day === 'number') timeSystem.day = data.day;
     if (typeof data.hour === 'number') timeSystem.hour = data.hour;
+    restoreEncounters(timeSystem.day, data.encounters);
     if (data.profile) {
       Object.assign(heroProfile, data.profile, {
         partyIds: new Set(data.profile.partyIds ?? []),
         ownedPets: new Set(data.profile.ownedPets ?? []),
         completedBounties: new Set(data.profile.completedBounties ?? []),
       });
+    }
+    if (typeof data.difficultyId === 'string') dlcSystem.difficultyId = data.difficultyId;
+    if (Array.isArray(data.customDiffIds)) activeCustomDiffIds = data.customDiffIds.map(String);
+    if (typeof data.customDiffScore === 'number' && Number.isFinite(data.customDiffScore)) {
+      activeCustomDiffScore = data.customDiffScore;
+    }
+    if (data.consumedCategoryCounts && typeof data.consumedCategoryCounts === 'object') {
+      const cc = data.consumedCategoryCounts as { food?: number; poison?: number; wine?: number };
+      player.consumedCategoryCounts = {
+        food: typeof cc.food === 'number' && Number.isFinite(cc.food) ? Math.max(0, Math.floor(cc.food)) : player.consumedCategoryCounts.food,
+        poison: typeof cc.poison === 'number' && Number.isFinite(cc.poison) ? Math.max(0, Math.floor(cc.poison)) : player.consumedCategoryCounts.poison,
+        wine: typeof cc.wine === 'number' && Number.isFinite(cc.wine) ? Math.max(0, Math.floor(cc.wine)) : player.consumedCategoryCounts.wine,
+      };
+    }
+    if (typeof data.hiddenWeaponUses === 'number' && Number.isFinite(data.hiddenWeaponUses)) {
+      player.hiddenWeaponUses = Math.max(0, Math.floor(data.hiddenWeaponUses));
     }
     if (data.lifeXp) lifeSkills.xp = data.lifeXp;
     if (data.lifeCounts) lifeSkills.counts = data.lifeCounts;
@@ -2006,6 +1944,8 @@ function loadProgress(): void {
     if (Array.isArray(data.points)) kungfu.unlockedAcupoints = new Set(data.points);
     if (data.forge) forge.levels = data.forge;
     if (typeof data.fiefUnlocked === 'boolean') dlcSystem.fiefUnlocked = data.fiefUnlocked;
+    bountyManager.reset();
+    if (data.bountyState) bountyManager.importSnapshot(data.bountyState);
     if (data.storySnapshot) {
       storyEngine.importSnapshot(data.storySnapshot);
     } else {
@@ -2015,8 +1955,73 @@ function loadProgress(): void {
   } catch { /* Continue with the player record if the companion save is corrupt. */ }
 }
 
+function buildAchievementSnapshot(): AchievementSnapshot {
+  const eff = getTotalHeroStats();
+  const kfSpd = kungfu.getTotalBonus().spd;
+  const partyUids = new Set<string | number>();
+  for (const id of heroProfile.partyIds) {
+    partyUids.add(id);
+    if (id.startsWith('npc_')) partyUids.add(id.slice(4));
+    const npc = allNpcs.find((n) => n.id === id);
+    if (npc?.uid) partyUids.add(npc.uid);
+  }
+  const bondedNpcUids = new Set<string | number>();
+  for (const b of uiBonds.bonds) {
+    bondedNpcUids.add(b.npcId);
+    if (b.npcId.startsWith('npc_')) bondedNpcUids.add(b.npcId.slice(4));
+    const npc = allNpcs.find((n) => n.id === b.npcId);
+    if (npc?.uid) bondedNpcUids.add(npc.uid);
+  }
+  const relSnap = relations.snapshot();
+  const npcFavors = Object.values(relSnap.favor ?? {});
+  return {
+    day: timeSystem.day,
+    level: player.level,
+    fame: heroProfile.fame,
+    silver: player.silver,
+    attrs: heroProfile.attrs,
+    weaponMasteries: heroProfile.weaponMasteries,
+    lifeSkills: {
+      medicine: lifeSkills.getLevel('ls_medicine'),
+      poison: lifeSkills.getLevel('ls_poison'),
+      ambush: lifeSkills.getLevel('ls_ambush'),
+    },
+    totalSpd: eff.spd,
+    kungfuSpd: kfSpd,
+    hiddenWeaponUses: player.hiddenWeaponUses,
+    flags: scenario.flags,
+    endings: new Set<string>(scenario.endings),
+    npcFavors,
+    partyUids,
+    difficultyId: dlcSystem.difficultyId,
+    difficultyScore: activeCustomDiffScore,
+    customDiffCount: activeCustomDiffIds.length,
+    consumedCategoryCounts: player.consumedCategoryCounts,
+    bondedNpcUids,
+    pagodaBestScore: pagodaManager.bestScore,
+    swornCount: swornManager.sworn?.memberIds?.length ?? 0,
+  };
+}
+
+function syncAchievementsNow(): void {
+  if (!currentMap || handbookAchievements.length === 0) return;
+  const { newlyUnlocked } = syncUnlockedAchievements(
+    handbookAchievements,
+    buildAchievementSnapshot(),
+  );
+  if (newlyUnlocked.length > 0 && !adminMode.enabled) {
+    const names = newlyUnlocked.map((a) => a.name).filter(Boolean).slice(0, 2).join(', ');
+    if (names) {
+      showToast(`🏆 Đạt thành tựu mới: ${names}${newlyUnlocked.length > 2 ? ` (+${newlyUnlocked.length - 2})` : ''}!`, 3200);
+    }
+  }
+}
+
 function notifyReact(): void {
-  if (currentMap) saveProgress();
+  if (currentMap) {
+    syncAchievementsNow();
+    saveProgress();
+  }
   window.dispatchEvent(new CustomEvent('wuxia-state-updated'));
 }
 
@@ -2034,6 +2039,10 @@ function buildFullSaveSlotV2(slotId: number): FullSaveSlotV2 {
     day: timeSystem.day,
     shichenIndex: timeSystem.hour,
     npcMotion: npcManager.snapshot(),
+    encounters: captureEncounters(),
+    suspendedNodes: scenario.getAllSuspendedNodes(),
+    lifeCounts: { ...lifeSkills.counts },
+    fiefUnlocked: dlcSystem.fiefUnlocked,
     player: {
       name: player.name,
       charId: player.charId,
@@ -2049,6 +2058,8 @@ function buildFullSaveSlotV2(slotId: number): FullSaveSlotV2 {
       lastMapId: currentMap?.id ?? player.lastMapId,
       lastA: Math.round(hero.a),
       lastB: Math.round(hero.b),
+      consumedCategoryCounts: { ...player.consumedCategoryCounts },
+      hiddenWeaponUses: player.hiddenWeaponUses,
     },
     relations: relations.snapshot(),
     profile: {
@@ -2056,6 +2067,17 @@ function buildFullSaveSlotV2(slotId: number): FullSaveSlotV2 {
       partyIds: [...heroProfile.partyIds],
       ownedPets: [...heroProfile.ownedPets],
       completedBounties: [...heroProfile.completedBounties],
+      gender: heroGender,
+      isAdmin: adminMode.enabled,
+      customDiffIds: [...activeCustomDiffIds],
+      customDiffScore: activeCustomDiffScore,
+      consumedCategoryCounts: { ...player.consumedCategoryCounts },
+      hiddenWeaponUses: player.hiddenWeaponUses,
+      difficultyId: dlcSystem.difficultyId,
+      difficultyName: dlcSystem.difficultyName,
+      expMult: dlcSystem.expMult,
+      enemyMult: dlcSystem.enemyMult,
+      fiefShared: dlcSystem.fiefShared,
     },
     lifeXp: { ...lifeSkills.xp },
     kungfu: { ...kungfu.levels },
@@ -2076,8 +2098,11 @@ function buildFullSaveSlotV2(slotId: number): FullSaveSlotV2 {
     sworn: (swornManager.sworn ? { ...swornManager.sworn } : {}) as Record<string, unknown>,
     factions: factionManager.exportState() as unknown as Record<string, unknown>,
     customKungfu: structuredClone(dynamicKungfuManager.customKungfus) as unknown as unknown[],
-    tailoredItems: [],
-    platformSettings: { mods: modManager.mods },
+    tailoredItems: structuredClone(savedTailoredItems),
+    platformSettings: {
+      mods: modManager.mods,
+      npcLocationOverrides: calendar?.exportLocationOverrides() ?? {},
+    },
     petStates: structuredClone(heroProfile.petStates) as Record<string, unknown>,
     fiefGarrison: { garrison: fiefSharedData.garrison, caretakers: fiefSharedData.caretakers } as Record<string, unknown>,
     bountyState: bountyManager.exportSnapshot() as unknown as Record<string, unknown>,
@@ -2085,9 +2110,261 @@ function buildFullSaveSlotV2(slotId: number): FullSaveSlotV2 {
     discovery: worldDiscovery.exportSnapshot() as unknown as Record<string, unknown>,
     fowRevealed: fowManager.exportState(),
     dlcEnabled: { ...dlcSystem.enabled },
+    fiefLevels: { ...dlcSystem.fiefLevels },
     completedBounties: [...heroProfile.completedBounties],
     weather: { kind: weatherManager.weather, ticksLeft: 0 },
   };
+}
+
+function resetAllRunSubsystems(isAdmin = false): void {
+  storyDirector.cleanup();
+  keys.clear();
+  playedCityVideos.clear();
+  storyScheduler.pending = false;
+  dynamicNewsLogs.length = 0;
+  heroActiveBuffs.clear();
+  killStanceActive = false;
+  currentTalkingNpcUid = null;
+  lastBattleResultCode = null;
+  lastBattleVictoryResult = null;
+  lastBattleEnemyNames = [];
+  pendingBattleOutcomeCb = null;
+  activeMiningInteractable = null;
+  pendingInteractNode = null;
+  pendingTalkNpc = null;
+  sitManager.stopSit();
+  meditationManager.stopMeditation();
+  sitAccumSec = 0;
+  hero.setStealth(false);
+  fowManager.clear();
+  weatherManager.setWeather('none', 0.8);
+  worldMutations.blockedDoors = [];
+  worldMutations.openedGateways = [];
+  worldMutations.hiddenMisc = [];
+  worldMutations.destroyedBuildings = [];
+  worldMutations.movedBuildings = {};
+  worldMutations.renamedNpcs = {};
+  pagodaManager.coins = 0;
+  pagodaManager.bestStage = 0;
+  pagodaManager.bestScore = 0;
+  pagodaManager.run = {
+    active: false,
+    difficulty: 0,
+    currentFloor: 1,
+    maxFloorCleared: 0,
+    score: 0,
+    chosenBuffs: [],
+    pendingDraft: [],
+    currentBattleId: null,
+    currentBossBuffIds: [],
+    isBossFloor: false,
+  };
+  pagodaManager.abandonRun();
+  uiBonds.bonds = [];
+  swornManager.sworn = null;
+  factionManager.importState({});
+  dynamicKungfuManager.customKungfus = [];
+  kungfu.catalog = kungfu.catalog.filter((k) => !k.id.startsWith('custom_kf_'));
+  savedTailoredItems = [];
+  activeCustomDiffIds = [];
+  activeCustomDiffScore = 0;
+  heroGender = 1;
+  adminMode.setEnabled(isAdmin);
+  npcManager.resetPerception();
+  calendar?.clearLocationOverrides();
+}
+
+function restoreFullSaveSlot(rawSlot: FullSaveSlot, sourceLabel?: string): void {
+  const slot = migrateSaveSlot(rawSlot);
+  resetAllRunSubsystems(false);
+  if (calendar) allNpcs = calendar.directory(quarterOfDay(slot.shichenIndex));
+  relations.reset(allNpcs);
+
+  if (slot.player.name) player.name = slot.player.name;
+  player.charId = !slot.player.charId || slot.player.charId === '126' ? '100' : slot.player.charId;
+  player.traitName = slot.player.traitName ?? '';
+  player.level = slot.player.level;
+  player.exp = slot.player.exp;
+  player.silver = slot.player.silver;
+  player.baseStats = { ...slot.player.baseStats };
+  player.equipment = { ...slot.player.equipment };
+  player.inventory = structuredClone(slot.player.inventory);
+  player.completedConditions = new Set(slot.player.completedConditions);
+  player.claimedQuests = new Set(slot.player.claimedQuests);
+  player.consumedCategoryCounts = { food: 0, poison: 0, wine: 0 };
+  player.hiddenWeaponUses = 0;
+
+  relations.restore(slot.relations);
+
+  heroProfile.reset();
+  let savedAdmin = false;
+  if (slot.profile && typeof slot.profile === 'object') {
+    const p = slot.profile as Record<string, unknown>;
+    const {
+      gender: savedGender,
+      isAdmin: savedIsAdmin,
+      customDiffIds: savedDiffIds,
+      customDiffScore: savedDiffScore,
+      consumedCategoryCounts: savedConsumedCounts,
+      hiddenWeaponUses: savedHiddenWeaponUses,
+      difficultyId: savedDiffId,
+      difficultyName: savedDiffName,
+      expMult: savedExpMult,
+      enemyMult: savedEnemyMult,
+      fiefShared: savedFiefShared,
+      ...cleanProfile
+    } = p;
+    if (typeof savedGender === 'number' && Number.isFinite(savedGender)) heroGender = savedGender;
+    savedAdmin = Boolean(savedIsAdmin);
+    if (Array.isArray(savedDiffIds)) activeCustomDiffIds = savedDiffIds.map(String);
+    if (typeof savedDiffScore === 'number' && Number.isFinite(savedDiffScore)) activeCustomDiffScore = savedDiffScore;
+    if (savedConsumedCounts && typeof savedConsumedCounts === 'object') {
+      const cc = savedConsumedCounts as { food?: number; poison?: number; wine?: number };
+      player.consumedCategoryCounts = {
+        food: typeof cc.food === 'number' && Number.isFinite(cc.food) ? Math.max(0, Math.floor(cc.food)) : 0,
+        poison: typeof cc.poison === 'number' && Number.isFinite(cc.poison) ? Math.max(0, Math.floor(cc.poison)) : 0,
+        wine: typeof cc.wine === 'number' && Number.isFinite(cc.wine) ? Math.max(0, Math.floor(cc.wine)) : 0,
+      };
+    }
+    if (typeof savedHiddenWeaponUses === 'number' && Number.isFinite(savedHiddenWeaponUses)) {
+      player.hiddenWeaponUses = Math.max(0, Math.floor(savedHiddenWeaponUses));
+    }
+    if (typeof savedDiffId === 'string') dlcSystem.difficultyId = savedDiffId;
+    if (typeof savedDiffName === 'string') dlcSystem.difficultyName = savedDiffName;
+    if (typeof savedExpMult === 'number' && Number.isFinite(savedExpMult)) dlcSystem.expMult = savedExpMult;
+    if (typeof savedEnemyMult === 'number' && Number.isFinite(savedEnemyMult)) dlcSystem.enemyMult = savedEnemyMult;
+    if (typeof savedFiefShared === 'boolean') dlcSystem.fiefShared = savedFiefShared;
+
+    Object.assign(heroProfile, structuredClone(cleanProfile), {
+      partyIds: new Set((p.partyIds as string[] | undefined) ?? []),
+      ownedPets: new Set((p.ownedPets as string[] | undefined) ?? []),
+      completedBounties: new Set((p.completedBounties as string[] | undefined) ?? []),
+    });
+  }
+  heroProfile.setPetCatalog(catalogs.pets);
+  if (slot.petStates && typeof slot.petStates === 'object') {
+    Object.assign(heroProfile.petStates, structuredClone(slot.petStates));
+  }
+  if (Array.isArray(slot.completedBounties)) {
+    for (const bid of slot.completedBounties) heroProfile.completedBounties.add(bid);
+  }
+  adminMode.setEnabled(savedAdmin);
+
+  lifeSkills.reset();
+  if (slot.lifeXp) lifeSkills.xp = { ...slot.lifeXp };
+  if (slot.lifeCounts) lifeSkills.counts = { ...slot.lifeCounts };
+
+  dlcSystem.fiefUnlocked = slot.fiefUnlocked ?? false;
+  dlcSystem.fiefLevels =
+    slot.fiefLevels && Object.keys(slot.fiefLevels).length > 0 ? { ...slot.fiefLevels } : { fief_1: 1 };
+  dlcSystem.lastHarvestDay = 0;
+  if (slot.dlcEnabled) Object.assign(dlcSystem.enabled, slot.dlcEnabled);
+
+  if (Array.isArray(slot.customKungfu)) {
+    dynamicKungfuManager.customKungfus = structuredClone(
+      slot.customKungfu,
+    ) as typeof dynamicKungfuManager.customKungfus;
+    for (const rec of dynamicKungfuManager.customKungfus) {
+      if (rec && typeof rec.id === 'string' && !kungfu.catalog.some((k) => k.id === rec.id)) {
+        const srcA = kungfu.getKungfu(rec.templateIds?.[0] ?? '');
+        const srcB = kungfu.getKungfu(rec.templateIds?.[1] ?? '');
+        kungfu.catalog.push({
+          id: rec.id,
+          name: rec.name,
+          category: rec.category ?? 'external',
+          rarity: Math.min(4, Math.max(srcA?.rarity ?? 1, srcB?.rarity ?? 1) + 1),
+          desc: rec.desc ?? '',
+          maxLevel: 10,
+          baseCost: 120,
+          outerType: srcA?.outerType || srcB?.outerType || 'Tự sáng',
+          bonusPerLevel: rec.bonus ?? {},
+        });
+      }
+    }
+  }
+  kungfu.levels = { ...slot.kungfu };
+  kungfu.kfExp = { ...slot.kfExp };
+  kungfu.martialExp = slot.martialExp ?? 0;
+  kungfu.activeCultivateId = slot.activeCultivateId ?? slot.equippedInternal ?? '';
+  kungfu.equippedInternal = slot.equippedInternal ?? '';
+  kungfu.equippedExternals = [...(slot.equippedExternals ?? [])];
+  kungfu.unlockedAcupoints = new Set(slot.acupoints);
+  forge.levels = { ...slot.forgeLevels };
+  savedTailoredItems = Array.isArray(slot.tailoredItems) ? structuredClone(slot.tailoredItems) : [];
+
+  scenario.hydrate({
+    flags: slot.storyFlags,
+    endings: slot.endings,
+    tagNums: slot.tagNums,
+    activeTimers: slot.activeTimers as unknown as ReturnType<typeof scenario.serialize>['activeTimers'],
+    suspendedNodes: slot.suspendedNodes,
+  });
+
+  if (slot.worldMutations) Object.assign(worldMutations, structuredClone(slot.worldMutations));
+  if (slot.pagoda) pagodaManager.importState(slot.pagoda as unknown as Record<string, unknown>);
+  if (Array.isArray(slot.bonds)) {
+    uiBonds.importState(slot.bonds as Array<{ npcId: string; bondType: number; day: number }>);
+  }
+  swornManager.sworn =
+    slot.sworn && 'groupName' in slot.sworn
+      ? (structuredClone(slot.sworn) as unknown as typeof swornManager.sworn)
+      : null;
+
+  const station = (slot.fiefGarrison ?? {}) as Partial<Pick<FiefSharedData, 'garrison' | 'caretakers'>>;
+  fiefSharedData.garrison = structuredClone(station.garrison ?? {});
+  fiefSharedData.caretakers = structuredClone(station.caretakers ?? {});
+  factionManager.importState((slot.factions as Record<string, unknown>) ?? {});
+
+  bountyManager.reset();
+  if (slot.bountyState && 'activeTasks' in slot.bountyState) {
+    bountyManager.importSnapshot(
+      slot.bountyState as unknown as Parameters<typeof bountyManager.importSnapshot>[0],
+    );
+  }
+  worldMapUI.walker.reset();
+  restoreEncounters(slot.day, slot.encounters);
+
+  storyEngine.reset();
+  if (slot.storySnapshot) {
+    storyEngine.importSnapshot(slot.storySnapshot as Parameters<typeof storyEngine.importSnapshot>[0]);
+  }
+  if (slot.fowRevealed) fowManager.importState(slot.fowRevealed);
+  worldDiscovery.reset();
+  if (slot.discovery) {
+    worldDiscovery.importSnapshot(slot.discovery as unknown as Parameters<typeof worldDiscovery.importSnapshot>[0]);
+  }
+
+  const wKind = slot.weather?.kind;
+  weatherManager.setWeather(
+    wKind === 'rain' || wKind === 'snow' || wKind === 'mist' ? wKind : 'none',
+    0.75,
+  );
+
+  timeSystem.day = slot.day;
+  timeSystem.hour = slot.shichenIndex;
+  const ps = slot.platformSettings as Record<string, unknown> | undefined;
+  if (calendar && ps && typeof ps.npcLocationOverrides === 'object' && ps.npcLocationOverrides && !Array.isArray(ps.npcLocationOverrides)) {
+    calendar.importLocationOverrides(
+      ps.npcLocationOverrides as Record<string, { mapId: string; a: number; b: number; dir?: number }>,
+    );
+  }
+  if (calendar) allNpcs = calendar.directory(quarterOfDay(timeSystem.hour));
+  resumeMotion = slot.npcMotion ?? {};
+
+  const restoredEff = getTotalHeroStats();
+  heroCurrentHp = restoredEff.maxHp;
+  heroCurrentMp = restoredEff.maxMp;
+
+  syncDiscovery();
+  refreshPlayerBadge();
+  notifyReact();
+  void hero
+    .setAppearance(player.charId)
+    .then(() => openMap(slot.mapId, [slot.player.lastA ?? 65, slot.player.lastB ?? 65]));
+  showToast(
+    sourceLabel ? `Đã tải từ ${sourceLabel}: ${slot.heroName}` : `Đã tải Ô #${slot.slotId}: ${slot.heroName}`,
+    2800,
+  );
 }
 
 async function saveToIndexedSlot(slotId: number): Promise<void> {
@@ -2166,7 +2443,9 @@ const combatUI = new CombatUI(
     hero.container.visible = true;
     npcManager.setCombatHiddenNpcs(new Set());
     lastBattleResultCode = reason === 'victory' ? 0 : reason === 'defeat' ? 1 : 3;
+    if (activeBattleNpc && (reason === 'defeat' || reason === 'flee' || reason === 'manual')) subduedToday.add(activeBattleNpc.id);
     activeBattleNpc = null;
+    storyEngine.lastBattleResult = lastBattleResultCode;
     hostileAggroCooldown = 6;
     npcManager.setAggroGrace(5.5);
     const cb = pendingBattleOutcomeCb;
@@ -2193,8 +2472,13 @@ const combatUI = new CombatUI(
     if (cb) {
       const outcome: 'win' | 'lose' | 'escape' =
         reason === 'victory' ? 'win' : reason === 'defeat' ? 'lose' : 'escape';
-      cb(outcome, victoryRes ?? undefined);
+      const meta = {
+        condIndex: combatUI.engine.outcomeConditionIndex,
+        hidden: combatUI.engine.outcomeHidden,
+      };
+      cb(outcome, victoryRes ?? undefined, meta);
     }
+    saveProgress();
   },
 );
 
@@ -2636,12 +2920,15 @@ function interact(): void {
 }
 
 function bindEvents(): void {
-  let wasOnRegion = false;
+  let wasOnRegion = '';
   const observer = new MutationObserver(() => {
-    const regionOpen = worldMapUI.isRegionOpen;
-    if (regionOpen && !wasOnRegion) {
-      void runPendingHeadlessChecks(true);
-      void checkAndTriggerMapStories({ trigger: 'worldmap', onWorldMap: true });
+    const regionOpen = worldMapUI.isRegionOpen ? worldMapUI.regionId : '';
+    if (regionOpen && regionOpen !== wasOnRegion) {
+      keys.clear();
+      void runPendingHeadlessChecks(true).then(() => {
+        if (worldMapUI.isRegionOpen && worldMapUI.regionId === regionOpen)
+          return checkAndTriggerMapStories({ trigger: 'worldmap', onWorldMap: true });
+      });
     }
     wasOnRegion = regionOpen;
     notifyReact();
@@ -2653,6 +2940,10 @@ function bindEvents(): void {
 
   document.getElementById('minimap-expand')?.addEventListener('click', () => {
     if (currentMap) worldMapUI.open(currentMap.id, 'area');
+  });
+
+  window.addEventListener('wuxia-story-ui-active', () => {
+    if (worldMapUI.isOpen) worldMapUI.close();
   });
 
   window.addEventListener('resize', () => {
@@ -2884,6 +3175,7 @@ async function bootstrap(): Promise<void> {
     const animClips = (await clipsRes.json()) as AnimationClipsMap;
     const portByName = (await portIdxRes.json()) as Record<string, string[]>;
     const bookData = (await bookRes.json()) as Handbook;
+    handbookAchievements = bookData.achievements ?? [];
 
     catalogs = {
       kungfu: await kfFullRes.json(),
@@ -2937,12 +3229,21 @@ async function bootstrap(): Promise<void> {
       loadPagodaConfig().then((cfg) => pagodaManager.setConfig(cfg)).catch(() => {}),
       loadAuctionConfigs().then((venues) => auctionManager.setVenues(venues)).catch(() => {}),
       loadTutorials().then((entries) => tutorialManager.setEntries(entries)).catch(() => {}),
-      fetch('./data/fief_extended.json')
+      fetch('./data/systems/fief_extended.json')
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d) fiefExtended = d as FiefExtendedConfig; })
         .catch(() => {}),
     ]);
     await calendar.loadFullNpcs('./data/npcs_full.json', (id) => player.getItem(id));
+    allNpcs = calendar.directory(quarterOfDay(timeSystem.hour));
+    relations.init(allNpcs);
+    relationsUI.setCalendar(calendar, () => quarterOfDay(timeSystem.hour), () => heroProfile.partyIds);
+    npcSexByUid.clear();
+    for (const rec of calendar.getAllNpcRecords()) {
+      if (rec.uid && typeof rec.sex === 'number') {
+        npcSexByUid.set(rec.uid, rec.sex);
+      }
+    }
     renderer.setAtmosphere(weatherManager, flockManager);
 
     worldInteractables.setHooks({
@@ -3051,6 +3352,7 @@ async function bootstrap(): Promise<void> {
         const endingId = texts[0] || pics[0] || 'end001';
         scenario.unlockEnding(endingId);
         persistUnlockedEnding(endingId);
+        syncAchievementsNow();
         window.dispatchEvent(new CustomEvent('wuxia-open-ending', { detail: { endingId } }));
       },
       onCameraScale: (ratio, fast) => {
@@ -3099,7 +3401,10 @@ async function bootstrap(): Promise<void> {
       }
       syncDiscovery();
     }
-    player.onSaved = saveProgress;
+    player.onSaved = () => {
+    bountyManager.syncDeliverProgress(player.inventory, id => player.getItem(id));
+    saveProgress();
+  };
     window.addEventListener('pagehide', () => {
       if (currentMap && player.hasSavedGame()) player.save(currentMap.id, hero.a, hero.b);
     });
@@ -3144,6 +3449,7 @@ async function bootstrap(): Promise<void> {
           })
           .filter((x): x is NonNullable<typeof x> => Boolean(x)),
       onConsumeItem: (itemId, qty) => {
+        player.recordConsumedItem(itemId, qty);
         player.removeItem(itemId, qty);
         refreshPlayerBadge();
         notifyReact();
@@ -3212,6 +3518,12 @@ async function bootstrap(): Promise<void> {
             (id): id is string => Boolean(id),
           ),
         ),
+      getHeroPassiveBonuses: () =>
+        resolvePassiveKungfuBonuses(
+          kungfu.catalog,
+          Object.keys(kungfu.levels),
+          kungfu.equippedInternal,
+        ),
     });
 
     window.addEventListener('wuxia-screen-change', (ev) => {
@@ -3254,14 +3566,40 @@ async function bootstrap(): Promise<void> {
         return { favor, label: rank.label, color: rank.color };
       },
       onSleepHours: (hours) => {
+        const prevDay = timeSystem.day;
         timeSystem.advanceShichen(hours);
+        const dayChanged = timeSystem.day !== prevDay;
+        const qNow = quarterOfDay(timeSystem.hour);
+        worldInteractables.onDayChanged(timeSystem.day);
         heroProfile.stamina = Math.min(heroProfile.maxStamina, heroProfile.stamina + hours * 22);
         heroProfile.mood = Math.min(heroProfile.maxMood, heroProfile.mood + hours * 6);
         audio.playUi('consume');
         syncResidents();
+        if (dayChanged) syncAchievementsNow();
         refreshPlayerBadge();
         notifyReact();
         showToast(`🛏 Ngủ ${hours} canh giờ: Thể lực ${heroProfile.stamina}/${heroProfile.maxStamina} · Tâm tình ${heroProfile.mood}/${heroProfile.maxMood}!`, 3200);
+        // Repair old saves where Role1-3 is stuck in the wait hub (n4/n7/n21) with a missing activeTimer
+        if (!storyEngine.isStoryEnded('Role1-3')) {
+          const r13Susp = storyEngine.getSuspendedNodeIds('Role1-3', scenario);
+          if (r13Susp.some((id) => id === 'n4' || id === 'n7' || id === 'n21') && !scenario.getTimer('Role1-3')) {
+            if (hours >= 3) {
+              storyEngine.suspendStory('Role1-3', ['n13'], scenario);
+            } else {
+              scenario.registerTimer('Role1-3', 'n13', Math.max(1, 24 - hours * 8), 0, timeSystem.day, qNow, false);
+            }
+          }
+        }
+        // Reset tick watermark so the next unblocked frame re-checks even if SleepModal is closing asynchronously
+        lastTickQuarter = -1;
+        lastTickDay = -1;
+        const expiredTimers = scenario.checkExpiredTimers(timeSystem.day, qNow);
+        if (expiredTimers.length > 0) {
+          void handleExpiredStoryTimers(expiredTimers);
+        } else {
+          void runPendingHeadlessChecks(false);
+          void checkAndTriggerMapStories({ trigger: 'shichen_tick', onWorldMap: false });
+        }
       },
       onLockpickResult: (chest, success) => {
         if (!adminMode.enabled) heroProfile.spendStamina(chest.staminaCost);
@@ -3355,27 +3693,37 @@ async function bootstrap(): Promise<void> {
       },
       onStartNewGame: (profile) => {
         const isAdmin = Boolean(profile.isAdmin || isAdminSecretName(profile.name));
-        adminMode.setEnabled(isAdmin);
-        playedCityVideos.clear();
-        storyScheduler.pending = false;
+        resetAllRunSubsystems(isAdmin);
+        activeCustomDiffIds = [...(profile.customDiffIds ?? [])];
+        activeCustomDiffScore =
+          typeof profile.customDiffScore === 'number'
+            ? profile.customDiffScore
+            : activeCustomDiffIds.length > 0
+              ? Math.round(Math.max(0, (profile.customDiffMult ?? 1) - 1) * 200)
+              : 0;
         storyEngine.reset();
+        bountyManager.reset();
+        worldMapUI.walker.reset();
+        restoreEncounters(1);
         storyEngine.markVideoWatched('AfterCreatePlayer');
-        player.reset();
-        relations.reset(allNpcs);
-        kungfu.reset();
-        kungfu.ensureStarterKungfu(profile.weaponFocus);
-        forge.reset();
-        scenario.reset();
         timeSystem.day = 1;
         timeSystem.hour = 4;
         resumeMotion = {};
+        if (calendar) allNpcs = calendar.directory(quarterOfDay(timeSystem.hour));
+        player.reset();
+        relations.reset(allNpcs);
+        kungfu.reset(profile.weaponFocus);
+        forge.reset();
+        scenario.reset();
         heroProfile.reset();
         lifeSkills.reset();
-        killStanceActive = false;
-        currentTalkingNpcUid = null;
-        lastBattleResultCode = null;
-        activeMiningInteractable = null;
-        heroActiveBuffs.clear();
+        fiefSharedData.garrison = {};
+        fiefSharedData.caretakers = {};
+        if (!profile.fiefShared) {
+          fiefSharedData.clear();
+        } else {
+          fiefSharedData.save();
+        }
         dlcSystem.difficultyId = profile.difficultyId;
         dlcSystem.difficultyName = profile.difficultyName;
         dlcSystem.expMult = profile.expMult;
@@ -3570,8 +3918,49 @@ async function bootstrap(): Promise<void> {
         }
       },
       onCraftRecipe: (rec, skillId) => {
-        if (player.silver < rec.costSilver) return;
+        if (player.silver < rec.costSilver) {
+          showToast(`Không đủ ${rec.costSilver} Bạc để chế tạo 【${rec.name}】!`, 2600);
+          return;
+        }
+        const requiredByKey = new Map<string, { name: string; qty: number; rawId: string }>();
+        for (const ing of rec.ingredients ?? []) {
+          if (!ing || ing.qty <= 0) continue;
+          const resolved = player.getItem(ing.id) ?? (ing.name ? player.getItemByRawName(ing.name) : undefined);
+          const key = resolved?.id ?? ing.id;
+          const prev = requiredByKey.get(key);
+          requiredByKey.set(key, {
+            name: resolved?.name ?? ing.name ?? key,
+            qty: (prev?.qty ?? 0) + ing.qty,
+            rawId: ing.id,
+          });
+        }
+        const missing: string[] = [];
+        for (const [key, req] of requiredByKey.entries()) {
+          const have =
+            key !== req.rawId
+              ? player.getItemQty(key) + player.getItemQty(req.rawId)
+              : player.getItemQty(key);
+          if (have < req.qty) {
+            missing.push(`${req.name} (${have}/${req.qty})`);
+          }
+        }
+        if (missing.length > 0) {
+          showToast(`Thiếu nguyên liệu chế tạo 【${rec.name}】: ${missing.join(', ')}`, 3200);
+          return;
+        }
         player.addSilver(-rec.costSilver);
+        for (const [key, req] of requiredByKey.entries()) {
+          let rem = req.qty;
+          const primaryQty = player.getItemQty(key);
+          const takePrimary = Math.min(rem, primaryQty);
+          if (takePrimary > 0) {
+            player.removeItem(key, takePrimary);
+            rem -= takePrimary;
+          }
+          if (rem > 0 && req.rawId !== key) {
+            player.removeItem(req.rawId, rem);
+          }
+        }
         player.addItem(rec.itemId, 1);
         const res = lifeSkills.recordActivity(skillId, 65);
         audio.playUi('forge');
@@ -3683,7 +4072,14 @@ async function bootstrap(): Promise<void> {
       },
       onStoryClosed: (closedId) => {
         storyDirector.cleanup();
-        if (storyEngine.completedStories.has(closedId)) scenario.cancelTimer(closedId);
+        if (storyEngine.completedStories.has(closedId)) {
+          scenario.cancelTimer(closedId);
+          const completedBounties = bountyManager.onStoryCompleted(closedId);
+          if (completedBounties.length > 0) {
+            const title = bountyManager.getTaskDef(completedBounties[0].taskId)?.title ?? completedBounties[0].taskId;
+            showToast(`📜 Nhiệm vụ treo thưởng 【${title}】 đã hoàn thành — hãy về Nha Môn nộp thưởng!`, 3400);
+          }
+        }
         if (storyEngine.isDirectedStory(closedId) && storyEngine.completedStories.has(closedId)
             && !scenario.hasEnding(closedId)) storyScheduler.pending = true;
         if (closedId === 'Role1-1' && storyEngine.getSuspendedNodeIds(closedId, scenario).includes('n198')) {
@@ -3810,8 +4206,8 @@ async function bootstrap(): Promise<void> {
         },
         onFight: (battleName, req) => {
           const bid = req?.battleId || battleName;
-          launchBattle(bid, undefined, (outcome) => {
-            const resumed = storyEngine.resumeAfterFight(outcome);
+          launchBattle(bid, undefined, (outcome, _res, meta) => {
+            const resumed = storyEngine.resumeAfterFight(outcome, meta, buildStoryEvalContext());
             if (resumed) {
               if (resumed.nextNodeId) {
                 void storyEngine.getStoryGraph(resumed.storyId).then((g) => {
@@ -3853,6 +4249,7 @@ async function bootstrap(): Promise<void> {
         onEnding: (endingId) => {
           scenario.unlockEnding(endingId);
           persistUnlockedEnding(endingId);
+          syncAchievementsNow();
           notifyReact();
           window.dispatchEvent(new CustomEvent('wuxia-open-ending', { detail: { endingId } }));
         },
@@ -3941,73 +4338,13 @@ async function bootstrap(): Promise<void> {
           await saveToIndexedSlot(slotId);
           audio.playUi('click');
           showToast(`Đã lưu vào Ô #${slotId}!`);
-        } catch {
+        } catch (err) {
           showToast('Không thể lưu. Hãy kiểm tra dung lượng trình duyệt.');
+          throw err;
         }
       },
       onLoadSlot: (rawSlot) => {
-        const slot = migrateSaveSlot(rawSlot);
-        if (slot.player.name) player.name = slot.player.name;
-        player.charId = !slot.player.charId || slot.player.charId === '126' ? '100' : slot.player.charId;
-        player.level = slot.player.level;
-        player.exp = slot.player.exp;
-        player.silver = slot.player.silver;
-        player.baseStats = { ...slot.player.baseStats };
-        player.equipment = { ...slot.player.equipment };
-        player.inventory = structuredClone(slot.player.inventory);
-        player.completedConditions = new Set(slot.player.completedConditions);
-        player.claimedQuests = new Set(slot.player.claimedQuests);
-        relations.restore(slot.relations);
-        heroProfile.reset();
-        if (slot.profile) {
-          const p = slot.profile as Record<string, unknown>;
-          Object.assign(heroProfile, structuredClone(p), {
-            partyIds: new Set((p.partyIds as string[] | undefined) ?? []),
-            ownedPets: new Set((p.ownedPets as string[] | undefined) ?? []),
-            completedBounties: new Set((p.completedBounties as string[] | undefined) ?? []),
-          });
-        }
-        if (slot.lifeXp) lifeSkills.xp = { ...slot.lifeXp };
-        player.traitName = slot.player.traitName ?? '';
-        kungfu.levels = { ...slot.kungfu };
-        kungfu.kfExp = { ...slot.kfExp };
-      kungfu.martialExp = slot.martialExp ?? 0;
-      kungfu.activeCultivateId = slot.activeCultivateId ?? slot.equippedInternal ?? '';
-      kungfu.equippedInternal = slot.equippedInternal ?? '';
-        if (slot.equippedExternals) kungfu.equippedExternals = [...slot.equippedExternals];
-        kungfu.unlockedAcupoints = new Set(slot.acupoints);
-        forge.levels = { ...slot.forgeLevels };
-        scenario.flags = new Set(slot.storyFlags);
-        scenario.endings = new Set(slot.endings);
-        scenario.tagNums = new Map(Object.entries(slot.tagNums ?? {}));
-        if (slot.worldMutations) Object.assign(worldMutations, structuredClone(slot.worldMutations));
-        if (slot.pagoda) pagodaManager.importState(slot.pagoda as unknown as Record<string, unknown>);
-        if (Array.isArray(slot.bonds)) uiBonds.importState(slot.bonds as Array<{ npcId: string; bondType: number; day: number }>);
-        if (slot.sworn && 'groupName' in slot.sworn) swornManager.sworn = slot.sworn as unknown as typeof swornManager.sworn;
-        if (slot.factions) factionManager.importState(slot.factions as Record<string, unknown>);
-        if (Array.isArray(slot.customKungfu)) dynamicKungfuManager.customKungfus = slot.customKungfu as typeof dynamicKungfuManager.customKungfus;
-        if (slot.petStates && typeof slot.petStates === 'object') {
-          Object.assign(heroProfile.petStates, structuredClone(slot.petStates));
-        }
-        if (slot.bountyState && 'activeTasks' in slot.bountyState) {
-          bountyManager.importSnapshot(slot.bountyState as unknown as Parameters<typeof bountyManager.importSnapshot>[0]);
-        }
-        if (slot.storySnapshot) {
-          storyEngine.importSnapshot(slot.storySnapshot as Parameters<typeof storyEngine.importSnapshot>[0]);
-        }
-        if (slot.fowRevealed) fowManager.importState(slot.fowRevealed);
-        if (slot.dlcEnabled) Object.assign(dlcSystem.enabled, slot.dlcEnabled);
-        if (slot.discovery) worldDiscovery.importSnapshot(slot.discovery as unknown as Parameters<typeof worldDiscovery.importSnapshot>[0]);
-        timeSystem.day = slot.day;
-        timeSystem.hour = slot.shichenIndex;
-        resumeMotion = slot.npcMotion ?? {};
-        syncDiscovery();
-        refreshPlayerBadge();
-        notifyReact();
-        void hero
-          .setAppearance(player.charId)
-          .then(() => openMap(slot.mapId, [slot.player.lastA ?? 65, slot.player.lastB ?? 65]));
-        showToast(`Đã tải Ô #${slot.slotId}: ${slot.heroName}`);
+        restoreFullSaveSlot(rawSlot);
       },
       onToggleMute: () => {
         audio.toggleMute();
@@ -4073,12 +4410,27 @@ async function bootstrap(): Promise<void> {
       isMeditating: () => meditationManager.meditating || sitManager.sitting,
       onToggleMeditate: () => toggleMeditationMode(),
       onPagodaBattle: (payload) => {
+        const npcsForPagoda = calendar?.getAllNpcRecords()?.length
+          ? calendar.getAllNpcRecords()
+          : allNpcs;
+        const enc = pagodaManager.buildFloorEncounter(payload.floor, npcsForPagoda);
         launchBattle(
-          payload.battleId,
-          { enemyNames: [`Thông Thiên Tháp Tầng ${payload.floor}`] },
+          enc.battleId,
+          {
+            storyEnemies: enc.storyEnemies,
+            titleOverride: enc.title,
+            enemyNames: enc.scaledEnemies.map((e) => e.name),
+            pagodaOverride: {
+              scaledEnemies: enc.scaledEnemies,
+              playerBuffs: enc.playerBuffs,
+              enemyBuffs: enc.enemyBuffs,
+            },
+          },
           (outcome) => {
             const won = outcome === 'win';
             payload.onBattleComplete(won);
+            syncAchievementsNow();
+            notifyReact();
             openReactPanel('pagoda');
           },
         );
@@ -4131,6 +4483,7 @@ async function bootstrap(): Promise<void> {
       },
       onApplyPoison: (target, payload) => {
         if (!adminMode.enabled) heroProfile.spendStamina(6);
+        player.recordConsumedItem(payload.item.id, 1);
         player.removeItem(payload.item.id, 1);
         npcManager.poisonNpc(target.id);
         lifeSkills.recordActivity('ls_poison', 50);
@@ -4139,6 +4492,7 @@ async function bootstrap(): Promise<void> {
         npcManager.refreshRelationColors(relations);
         refreshPlayerBadge();
         notifyReact();
+        syncAchievementsNow();
         showToast(`☠ Đã hạ độc ${target.name} bằng 【${payload.item.name}】!`, 3000);
       },
       onGamblingCheatCaught: (bankerName) => {
@@ -4283,11 +4637,13 @@ async function bootstrap(): Promise<void> {
         showToast(`${desc} (+${amount} Bạc)`, 2800);
       },
       onBountyAccepted: (task) => {
+        saveProgress();
         showToast(`📜 Đã nhận treo thưởng 【${task.title}】!`, 2400);
       },
       onBountyTurnedIn: (task, res) => {
         if (res.ok) {
           heroProfile.completedBounties.add(task.id);
+          saveProgress();
           audio.playUi('win');
           refreshPlayerBadge();
           notifyReact();
@@ -4333,16 +4689,8 @@ async function bootstrap(): Promise<void> {
       getFullSavePayload: () => buildFullSaveSlotV2(0),
       onRestoreSnapshotPayload: (json) => {
         try {
-          const parsed = migrateSaveSlot(JSON.parse(json) as FullSaveSlot);
-          window.setTimeout(() => {
-            if (parsed.player) {
-              player.name = parsed.player.name || player.name;
-              player.silver = parsed.player.silver;
-              player.level = parsed.player.level;
-              if (parsed.mapId) void openMap(parsed.mapId, [parsed.player.lastA ?? 12, parsed.player.lastB ?? 12]);
-            }
-          }, 50);
-          showToast('Đã khôi phục bản lưu từ Cloud Vault cục bộ!', 2800);
+          const parsed = parseAndValidateSaveJson(json);
+          restoreFullSaveSlot(parsed, 'Cloud Vault cục bộ');
         } catch (err) {
           showToast(`Lỗi khôi phục JSON: ${String(err)}`);
         }
@@ -4400,12 +4748,15 @@ async function bootstrap(): Promise<void> {
       const dt = Math.min(0.05, ticker.deltaMS / 1000);
 
       if (!isModalOpen()) {
-        timeSystem.tick(dt);
+        const isRecovering = sitManager.sitting || meditationManager.meditating;
+        timeSystem.tick(isRecovering ? dt * 5 : dt);
         worldInteractables.onDayChanged(timeSystem.day);
         const qNow = quarterOfDay(timeSystem.hour);
         if (qNow !== lastTickQuarter || timeSystem.day !== lastTickDay) {
+          const dayChanged = timeSystem.day !== lastTickDay;
           lastTickQuarter = qNow;
           lastTickDay = timeSystem.day;
+          if (dayChanged) syncAchievementsNow();
           const expiredTimers = scenario.checkExpiredTimers(timeSystem.day, qNow);
           if (expiredTimers.length > 0) {
             void handleExpiredStoryTimers(expiredTimers);
@@ -4454,6 +4805,7 @@ async function bootstrap(): Promise<void> {
       hero.setMountedPet(mount ?? null, mount && (calendar.getNpcProfile(mount.uid)?.spriteId || mount.portraitId));
     }
     hero.setMountSpeedBonus(mount ? heroProfile.getMountSpeedBonus() : 0);
+        hero.setRestState(sitManager.sitting, meditationManager.meditating);
         const visibleGates = getVisibleGateways(currentMap);
         hero.update(dt, dx, dy, keys.has('shift') || pad.pressed.sprint, collision, visibleGates);
         worldInteractables.update(hero.a, hero.b);
@@ -4536,7 +4888,7 @@ async function bootstrap(): Promise<void> {
       // Keep React HudOverlay contextual interaction badge synchronized with nearest NPC / node / gateway
       const nextPrompt = getHudPromptTarget();
       const nextSig = nextPrompt
-        ? `${nextPrompt.kind}:${nextPrompt.id}:${nextPrompt.label}:${nextPrompt.subLabel ?? ''}`
+        ? `${!!nextPrompt.quickAction}:${nextPrompt.kind}:${nextPrompt.id}:${nextPrompt.label}:${nextPrompt.subLabel ?? ''}`
         : '';
       if (nextSig !== lastHudPromptSignature) {
         lastHudPromptSignature = nextSig;

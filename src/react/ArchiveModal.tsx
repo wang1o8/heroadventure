@@ -3,7 +3,15 @@ import { RARITY_NAMES } from '../core/kungfuSystem';
 import type { RawFullItem } from '../core/playerState';
 import { getPortraitUrl } from '../core/portraitResolver';
 import type { NpcFullRecord } from '../world/npcCalendar';
-import { APPEARANCES } from './CharacterCreate';
+import {
+  evaluateAchievement,
+  getAchievementProgress,
+  getAchievementPropertyValues,
+  syncUnlockedAchievements,
+  type AchievementSnapshot,
+} from '../systems/achievementTracker';
+import { APPEARANCES, loadUnlockedAchievements } from './CharacterCreate';
+import { loadSavedUnlockedEndings } from './GameEndingModal';
 import type { GameShellBridge } from './GameShell';
 
 type Page = 'appearance' | 'achievements' | 'handbook';
@@ -95,24 +103,123 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
 
   const attr = bridge.heroProfile.attrs;
   const wm = bridge.heroProfile.weaponMasteries;
-  const values: Record<string, number> = {
-    'Tý Lực': attr.strength,
-    'Thể Chất': attr.constitution,
-    'Mẫn Tiệp': attr.agility,
-    'Ngộ Tính': attr.intelligence,
-    'Phúc Duyên': attr.luck,
-    'Y thuật': bridge.lifeSkills.getLevel('ls_medicine') * 40,
-    'Độc thuật': bridge.lifeSkills.getLevel('ls_poison') * 40,
-    'Ám khí': bridge.lifeSkills.getLevel('ls_steal') * 40,
-    'Khinh công': attr.agility * 10,
-    'Quyền chưởng': wm.fist,
-    'Ngự kiếm': wm.sword,
-    'Sái đao': wm.blade,
-    'Trường binh': wm.spear,
-    'Đoản binh': wm.short,
-    'Âm luật': wm.music,
-    'Cấp độ': bridge.getLevel(),
-    'Danh vọng': bridge.heroProfile.fame,
+  const savedAch = useMemo(() => loadUnlockedAchievements(), [page]);
+  const savedEndings = useMemo(() => new Set(loadSavedUnlockedEndings()), [page, section]);
+  const timeInfo = bridge.getTimeLabel?.();
+  const silverNow = bridge.getSilver();
+
+  const achSnapshot = useMemo<AchievementSnapshot>(() => {
+    const allEndings = new Set<string>(bridge.scenario.endings);
+    for (const e of savedEndings) allEndings.add(e);
+
+    const npcById = new Map<string, number>();
+    const npcFavors: number[] = [];
+    const seenNpcIds = new Set<string>();
+    const pushNpc = (n: { id: string; uid?: number }) => {
+      if (n.uid) npcById.set(n.id, n.uid);
+      if (seenNpcIds.has(n.id)) return;
+      seenNpcIds.add(n.id);
+      if (bridge.getNpcFavor) {
+        npcFavors.push(bridge.getNpcFavor(n.id).favor);
+      }
+    };
+    for (const n of bridge.calendar?.characters ?? []) pushNpc(n);
+    const quarterNow = timeInfo ? Math.floor(timeInfo.hour * 8) % 96 : 0;
+    for (const n of bridge.calendar?.directory?.(quarterNow) ?? []) pushNpc(n);
+    for (const rec of fullNpcs) {
+      if (rec.uid) npcById.set(`npc_${rec.uid}`, rec.uid);
+    }
+
+    const partyUids = new Set<string | number>();
+    for (const id of bridge.heroProfile.partyIds) {
+      partyUids.add(id);
+      if (id.startsWith('npc_')) partyUids.add(id.slice(4));
+      const uid = npcById.get(id);
+      if (uid) partyUids.add(uid);
+    }
+
+    const bondedNpcUids = new Set<string | number>();
+    for (const b of bridge.uiBonds?.bonds ?? []) {
+      bondedNpcUids.add(b.npcId);
+      if (b.npcId.startsWith('npc_')) bondedNpcUids.add(b.npcId.slice(4));
+      const uid = npcById.get(b.npcId);
+      if (uid) bondedNpcUids.add(uid);
+    }
+
+    const kungfuSpd = bridge.kungfu?.getTotalBonus?.()?.spd ?? 0;
+    const totalSpd =
+      (bridge.playerState?.getEffectiveStats?.()?.spd ?? 14) +
+      kungfuSpd +
+      (bridge.forge?.getTotalBonus?.()?.spd ?? 0) +
+      (bridge.heroProfile.getCombatBonus?.()?.spd ?? 0) +
+      (bridge.dlcSystem?.getTotalFiefBonus?.()?.spd ?? 0);
+
+    return {
+      day: timeInfo?.day ?? 1,
+      level: bridge.getLevel(),
+      fame: bridge.heroProfile.fame,
+      silver: silverNow,
+      attrs: attr,
+      weaponMasteries: wm,
+      lifeSkills: {
+        medicine: bridge.lifeSkills.getLevel('ls_medicine'),
+        poison: bridge.lifeSkills.getLevel('ls_poison'),
+        ambush: bridge.lifeSkills.getLevel('ls_ambush'),
+      },
+      totalSpd,
+      kungfuSpd,
+      hiddenWeaponUses: bridge.playerState?.hiddenWeaponUses ?? 0,
+      flags: bridge.scenario.flags,
+      endings: allEndings,
+      npcFavors,
+      partyUids,
+      difficultyId: bridge.dlcSystem?.difficultyId,
+      difficultyScore: Math.round(Math.max(0, ((bridge.dlcSystem?.enemyMult ?? 1) - 1) * 200)),
+      consumedCategoryCounts: bridge.playerState?.consumedCategoryCounts ?? { food: 0, poison: 0, wine: 0 },
+      bondedNpcUids,
+      pagodaBestScore: bridge.pagodaManager?.bestScore ?? 0,
+      swornCount: bridge.swornManager?.sworn?.memberIds?.length ?? 0,
+    };
+  }, [
+    page,
+    savedEndings,
+    timeInfo?.day,
+    timeInfo?.hour,
+    silverNow,
+    attr.strength,
+    attr.constitution,
+    attr.agility,
+    attr.intelligence,
+    attr.luck,
+    wm.fist,
+    wm.sword,
+    wm.blade,
+    wm.spear,
+    wm.short,
+    wm.music,
+    bridge.heroProfile.fame,
+    bridge.heroProfile.partyIds.size,
+    bridge.getLevel(),
+    bridge.pagodaManager?.bestScore,
+    bridge.swornManager?.sworn?.memberIds?.length,
+    bridge.uiBonds?.bonds?.length,
+    bridge.playerState?.consumedCategoryCounts?.food,
+    bridge.playerState?.consumedCategoryCounts?.poison,
+    bridge.playerState?.consumedCategoryCounts?.wine,
+    bridge.playerState?.hiddenWeaponUses,
+    fullNpcs.length,
+  ]);
+
+  const achProps = useMemo(() => getAchievementPropertyValues(achSnapshot), [achSnapshot]);
+
+  useEffect(() => {
+    if (page !== 'achievements') return;
+    syncUnlockedAchievements(bridge.book.achievements, achSnapshot);
+  }, [page, bridge.book.achievements, achSnapshot]);
+
+  const isAchUnlocked = (a: Achievement): boolean => {
+    if (savedAch.has(String(a.id))) return true;
+    return evaluateAchievement(a, achSnapshot, achProps);
   };
 
   const achSummary = useMemo(() => {
@@ -121,14 +228,13 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
     let totalPts = 0;
     for (const a of bridge.book.achievements) {
       totalPts += a.points || 0;
-      const val = a.type === 6 ? values[a.params[1]] : undefined;
-      if (val !== undefined && val >= Number(a.params[2])) {
+      if (isAchUnlocked(a)) {
         unlocked++;
         pts += a.points || 0;
       }
     }
     return { unlocked, total: bridge.book.achievements.length, pts, totalPts };
-  }, [bridge.book.achievements, attr.strength, attr.constitution, attr.agility, attr.intelligence, attr.luck, bridge.getLevel(), bridge.heroProfile.fame]);
+  }, [bridge.book.achievements, savedAch, achSnapshot, achProps]);
 
   const needle = fold(query.trim());
   const matches = (name: string, id: number | string) => !needle || fold(`${name} ${id}`).includes(needle);
@@ -161,8 +267,7 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
   const filteredData = useMemo(() => {
     if (page === 'achievements') {
       return bridge.book.achievements.filter((a) => {
-        const val = a.type === 6 ? values[a.params[1]] : undefined;
-        const done = val !== undefined && val >= Number(a.params[2]);
+        const done = isAchUnlocked(a);
         if (achFilter === 'done' && !done) return false;
         if (achFilter === 'todo' && (done || a.secret)) return false;
         if (achFilter === 'secret' && !a.secret) return false;
@@ -235,11 +340,10 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
   const renderPageCards = () => {
     if (page === 'achievements') {
       return (pageSlice as Achievement[]).map((a) => {
-        const val = a.type === 6 ? values[a.params[1]] : undefined;
-        const target = Number(a.params[2]) || 1;
-        const done = val !== undefined && val >= target;
+        const prog = getAchievementProgress(a, achSnapshot, achProps);
+        const done = isAchUnlocked(a);
         const hidden = a.secret && !done;
-        const pct = val !== undefined ? Math.min(100, Math.round((val / target) * 100)) : (done ? 100 : 0);
+        const pct = prog ? Math.min(100, Math.round((prog.current / prog.target) * 100)) : (done ? 100 : 0);
         return (
           <section key={a.id} className={`r-box orig-ach-card ${done ? 'complete' : ''}`}>
             <div className="orig-ach-head">
@@ -247,13 +351,13 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
               <span className="r-tag">{a.points} điểm</span>
             </div>
             <p>{hidden ? 'Chưa tiết lộ điều kiện kích hoạt.' : a.tip}</p>
-            {val !== undefined && (
+            {prog && (
               <div className="favor-bar" style={{ marginTop: 6 }}>
                 <div className="favor-fill" style={{ width: `${pct}%`, background: done ? '#74cf8e' : '#e0b861' }} />
               </div>
             )}
             <small>
-              {val === undefined ? 'Sự kiện giang hồ' : done ? '✓ Đã đạt' : `Tiến độ: ${val} / ${target}`}
+              {!prog ? (done ? '✓ Đã đạt' : 'Sự kiện giang hồ') : done ? '✓ Đã đạt' : `Tiến độ: ${prog.current} / ${prog.target}`}
             </small>
           </section>
         );
@@ -351,7 +455,7 @@ export function ArchiveModal({ page, bridge, close }: { page: Page; bridge: Game
     }
 
     return (pageSlice as typeof bridge.catalogs.endings).map((e) => {
-      const unlocked = bridge.scenario.endings.has(e.id) || (e.uid === 1 && bridge.scenario.endings.size > 0);
+      const unlocked = bridge.scenario.endings.has(e.id) || savedEndings.has(e.id);
       const niceDesc = e.desc.replace(/\{PlayerName\}/g, heroName);
       return (
         <section className={`r-box orig-ending-card ${unlocked ? 'complete' : ''}`} key={e.id}>

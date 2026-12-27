@@ -127,6 +127,11 @@ export class FactionManager {
     return this.dataset.factions.find((f) => f.id === key || String(f.uid) === key);
   }
 
+  resolveFactionKey(idOrUid: string | number): string {
+    const key = String(idOrUid);
+    return this.getFaction(key)?.id ?? key;
+  }
+
   getJoinedFaction(): FactionDataEntry | undefined {
     return this.joinedFactionId ? this.getFaction(this.joinedFactionId) : undefined;
   }
@@ -136,12 +141,14 @@ export class FactionManager {
   }
 
   getFame(factionId: string): number {
-    return this.fameByFaction[factionId] ?? 0;
+    const key = this.resolveFactionKey(factionId);
+    return this.fameByFaction[key] ?? this.fameByFaction[factionId] ?? 0;
   }
 
   addFame(factionId: string, delta: number): number {
-    const next = Math.max(-100, Math.min(100, this.getFame(factionId) + delta));
-    this.fameByFaction[factionId] = next;
+    const key = this.resolveFactionKey(factionId);
+    const next = Math.max(-100, Math.min(100, this.getFame(key) + delta));
+    this.fameByFaction[key] = next;
     return next;
   }
 
@@ -305,6 +312,25 @@ export class FactionManager {
     };
   }
 
+  leaveFaction(betray = false): { ok: boolean; message: string } {
+    const fac = this.getJoinedFaction();
+    if (!fac) return { ok: false, message: 'Hiện không ở trong môn phái nào.' };
+    this.joinedFactionId = null;
+    this.rank = 0;
+    if (betray) {
+      this.tribute = 0;
+      this.addFame(fac.id, -40);
+      return {
+        ok: true,
+        message: `Bạn đã bội phản rời khỏi [${fac.name}]! Danh tiếng với sư môn giảm mạnh.`,
+      };
+    }
+    return {
+      ok: true,
+      message: `Bạn đã thoái môn rời khỏi [${fac.name}].`,
+    };
+  }
+
   destroyFaction(factionId: string): { ok: boolean; message: string } {
     const fac = this.getFaction(factionId);
     if (!fac) return { ok: false, message: 'Không tìm thấy thế lực.' };
@@ -348,8 +374,25 @@ export class FactionManager {
 export class TradingWithFactionManager {
   private stockLeft = new Map<string, number>();
 
-  getGoodsForFaction(factionId: string, allGoods: FactionGoodEntry[]): FactionGoodEntry[] {
-    return allGoods.filter((g) => g.faction === factionId);
+  getGoodsForFaction(
+    factionId: string,
+    allGoods: FactionGoodEntry[],
+    factionMgr?: FactionManager,
+  ): FactionGoodEntry[] {
+    const resolved = factionMgr ? factionMgr.resolveFactionKey(factionId) : factionId;
+    return allGoods.filter((g) => g.faction === resolved || g.faction === factionId);
+  }
+
+  exportState(): Record<string, number> {
+    return Object.fromEntries(this.stockLeft.entries());
+  }
+
+  importState(data?: Record<string, number>): void {
+    this.stockLeft.clear();
+    if (!data) return;
+    for (const [k, v] of Object.entries(data)) {
+      if (typeof v === 'number' && Number.isFinite(v)) this.stockLeft.set(k, v);
+    }
   }
 
   getStock(good: FactionGoodEntry): number {
@@ -404,7 +447,12 @@ export class TradingWithFactionManager {
     const grantId = item?.id ?? good.good;
     callbacks.grantItem(grantId, 1);
 
-    const unit = good.currencyType === 1 ? 'Cống hiến' : 'Bạc';
+    const unit =
+      good.currencyType === 1
+        ? 'Cống hiến'
+        : good.currencyType === 2
+          ? 'Vật phẩm'
+          : 'Bạc';
     return { ok: true, message: `Đã đổi [${item?.name ?? good.good}] (-${cost} ${unit}).` };
   }
 }

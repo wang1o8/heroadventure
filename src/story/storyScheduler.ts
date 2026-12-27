@@ -45,6 +45,7 @@ function hasTimeOrFollowupTrigger(graph: MasterStoryGraph): boolean {
   const conds = [...(graph.openConds ?? []), ...(graph.playConds ?? [])];
   return conds.flatMap(c => c.branches?.flat() ?? [c]).some(
     (c) =>
+      c.c === 'ForestWaitElapsed' ||
       c.c === 'BetweenClockCondition' ||
       c.c === 'LunarCalendarCondition' ||
       c.c === 'GameDayPassCondition' ||
@@ -55,6 +56,12 @@ function hasTimeOrFollowupTrigger(graph: MasterStoryGraph): boolean {
 export function createStoryScheduler(runtime: StoryRuntime) {
   const { storyEngine, scenario, mapIdNow, blocked, buildStoryEvalContext,
     buildHeadlessStoryCallbacks, startScene } = runtime;
+  const running = new Set<string>();
+  function encounterKey(g: MasterStoryGraph, node?: string|null, world = false) {
+    if (/^Role1-/.test(g.id)) return '';
+    if (!world && !g.repeat && !Object.values(g.nodes).some(n => n.t === 'fight')) return '';
+    return g.id + ':' + (node ?? g.start);
+  }
   const nonHeadlessStoryIds = new Set<string>();
   let storyCheckInFlight = false;
   let pendingCourtCheck = false;
@@ -71,25 +78,30 @@ export function createStoryScheduler(runtime: StoryRuntime) {
     if (!storyEngine.index || candidateIds.length === 0) return;
     const ctx: StoryEvaluationContext = {
       ...buildStoryEvalContext(),
-      onWorldMap: onWorldMap || runtime.worldMapUI.isOpen,
+      onWorldMap: onWorldMap || runtime.worldMapUI.isRegionOpen,
     };
     const cb = buildHeadlessStoryCallbacks();
     for (const sid of new Set(candidateIds)) {
       if (nonHeadlessStoryIds.has(sid)) continue;
-      if (
-        storyEngine.completedStories.has(sid) ||
-        storyEngine.closedStories.has(sid) ||
-        storyEngine.timedOutStories.has(sid)
-      ) {
+      if (storyEngine.isStoryEnded(sid)) {
         continue;
       }
       const g = await storyEngine.getStoryGraph(sid);
+      if (onWorldMap && (!runtime.worldMapUI.isRegionOpen ||
+          buildStoryEvalContext().currentWorldMapId !== ctx.currentWorldMapId)) return;
       if (!g) continue;
       if (!g.headless) {
         nonHeadlessStoryIds.add(sid);
         continue;
       }
-      await storyEngine.executeHeadlessGraph(g, ctx, cb);
+      if (running.has(sid) || storyEngine.pendingFight) continue;
+      const key = encounterKey(g, storyEngine.resolveResumableNodeId(g,ctx));
+      if (key && storyEngine.encounterDays.get(key) === (ctx.day ?? 1)) continue;
+      running.add(sid);
+      try {
+        const ran = await storyEngine.executeHeadlessGraph(g, ctx, cb);
+        if (ran && key) storyEngine.encounterDays.set(key, ctx.day ?? 1);
+      } finally { running.delete(sid); }
     }
   }
 
@@ -99,7 +111,8 @@ export function createStoryScheduler(runtime: StoryRuntime) {
       ...Object.keys(storyEngine.suspendedNodes),
       ...scenario.suspendedNodes.keys(),
     ];
-    const mapIds = storyEngine.getMapStoryIds(mapIdNow());
+    const region = onWorldMap ? buildStoryEvalContext().currentWorldMapId : undefined;
+    const mapIds = storyEngine.getMapStoryIds(region || mapIdNow());
     const candidates = [
       ...suspended,
       ...mapIds,
@@ -116,7 +129,7 @@ export function createStoryScheduler(runtime: StoryRuntime) {
     const mapId = mapIdNow();
     const onWm = Boolean(options.onWorldMap || runtime.worldMapUI.isRegionOpen);
     if (!mapId && !onWm) return;
-    if (blocked() || storyCheckInFlight) return;
+    if (blocked() || storyCheckInFlight || storyEngine.pendingFight) return;
     if (!onWm && runtime.worldMapUI.isOpen) return;
 
     storyCheckInFlight = true;
@@ -125,9 +138,12 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         ...buildStoryEvalContext(),
         onWorldMap: onWm,
       };
-      const pending = await storyEngine.getPendingMapStories(mapId, ctx);
+      const areaId = onWm ? ctx.currentWorldMapId || mapId : mapId;
+      const pending = await storyEngine.getPendingMapStories(areaId, ctx);
       const match = pending.find((entry) => {
         const g = entry.graph;
+        const key = encounterKey(g,entry.initialNodeId,onWm);
+        if (key && storyEngine.encounterDays.get(key) === (ctx.day ?? 1)) return false;
         if (isDevTemplateStory(g.id) && !storyEngine.isDirectedStory(g.id)) return false;
         if (options.trigger === 'court_followup' && !storyEngine.isDirectedStory(g.id)) return false;
         if (!onWm && isWorldMapOnlyStory(g)) return false;
@@ -141,8 +157,10 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         return true;
       });
       if (!match) return;
-      if (blocked() || (onWm && !runtime.worldMapUI.isRegionOpen) || mapIdNow() !== mapId) return;
-      if (onWm && runtime.worldMapUI.isOpen) runtime.worldMapUI.close();
+      if (blocked() || storyEngine.pendingFight || onWm !== runtime.worldMapUI.isRegionOpen || mapIdNow() !== mapId) return;
+      if (onWm && buildStoryEvalContext().currentWorldMapId !== ctx.currentWorldMapId) return;
+      const key = encounterKey(match.graph,match.initialNodeId,onWm);
+      if (key) storyEngine.encounterDays.set(key,ctx.day ?? 1);
       startScene(match.graph, match.initialNodeId);
     } finally {
       storyCheckInFlight = false;
@@ -154,8 +172,7 @@ export function createStoryScheduler(runtime: StoryRuntime) {
     expiredTimers: ReturnType<ScenarioVM['checkExpiredTimers']>,
   ): Promise<void> {
     for (const rec of expiredTimers) {
-      if (storyEngine.completedStories.has(rec.storyId) || storyEngine.closedStories.has(rec.storyId) ||
-          storyEngine.timedOutStories.has(rec.storyId)) continue;
+      if (storyEngine.isStoryEnded(rec.storyId)) continue;
       if (rec.timeoutNodeId) {
         const g = await storyEngine.getStoryGraph(rec.storyId);
         if (g && g.nodes[rec.timeoutNodeId]) {
@@ -166,10 +183,10 @@ export function createStoryScheduler(runtime: StoryRuntime) {
       scenario.setFlag(`timeout_${rec.storyId}`);
       storyEngine.markTimedOut(rec.storyId);
     }
-    await runPendingHeadlessChecks(runtime.worldMapUI.isOpen);
+    await runPendingHeadlessChecks(runtime.worldMapUI.isRegionOpen);
     await checkAndTriggerMapStories({
       trigger: 'shichen_tick',
-      onWorldMap: runtime.worldMapUI.isOpen,
+      onWorldMap: runtime.worldMapUI.isRegionOpen,
     });
   }
 
