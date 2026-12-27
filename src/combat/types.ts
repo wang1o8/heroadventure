@@ -22,6 +22,7 @@ export type BuffId =
   | 'anti_crit';
 
 export interface BuffDef {
+  stackable?: boolean;
   id: BuffId;
   name: string;
   turns: number;
@@ -146,6 +147,7 @@ export interface CombatResourcesProvider {
   getSwornIds?: () => string[];
   getHiddenWeaponMastery?: () => number;
   getHeroAuras?: () => BattleAuraInstance[];
+  getMeridianBonuses?: () => Pick<PassiveKungfuBonuses, 'damageSharePct' | 'splashPct'>;
   getHeroPassiveBonuses?: () => Partial<PassiveKungfuBonuses>;
 }
 

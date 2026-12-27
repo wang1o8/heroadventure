@@ -47,3 +47,15 @@ it('consumes one guard before shield and allows a subsequent ranged counter', ()
   expect(result.events.find(e=>e.isCounter)?.sourceUnitId).toBe(two.id);
   expect(one.hp).toBe(one.maxHp);
 });
+
+it('keeps independent speed stacks only for CouldDuplicate buffs', () => {
+  setCombatCatalogsData({buffs: JSON.parse(readFileSync('public/data/combat/buffs.json','utf8'))});
+  const {engine, two} = battle();
+  const buff = resolveBuffEffectsByUid(3897).appliesBuffs.find(b => b.id === 'spd_up')!;
+  expect(buff.turns).toBe(1);
+  engine.applyBuff(two, buff);
+  const first = engine['getEffectiveUnitStats'](two).spd;
+  engine.applyBuff(two, buff);
+  expect(engine['getEffectiveUnitStats'](two).spd).toBeGreaterThan(first);
+  expect(two.buffs).toHaveLength(2);
+});

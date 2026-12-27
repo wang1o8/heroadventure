@@ -542,7 +542,7 @@ export class CombatUI {
       heroSkills: this.skills,
     });
 
-    const passiveBonuses = this.resourcesProvider?.getHeroPassiveBonuses?.();
+    const passiveBonuses = this.heroBonuses();
     if (passiveBonuses) {
       const heroSpec = setup.selectionPool.find((m) => m.isHero) ?? setup.selectionPool[0];
       if (heroSpec) {
@@ -596,7 +596,7 @@ export class CombatUI {
 
     const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
     this.engine.setTerrainBlockedCells(anchor.blockedCells);
-    this.restoreMusic = this.audio.beginBattleMusic(options.battleMusic ?? setup.bgm);
+    this.restoreMusic = this.audio.beginBattleMusic?.(options.battleMusic ?? setup.bgm);
     this.engine.startBattleSetup(setup, {
       ambush: options.ambush,
       enterFormation: options.skipFormation ? false : undefined,
@@ -698,7 +698,7 @@ export class CombatUI {
     const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
     this.engine.setTerrainBlockedCells(anchor.blockedCells);
     this.engine.swornAllyIds = this.resourcesProvider?.getSwornIds?.() ?? [];
-    this.restoreMusic = this.audio.beginBattleMusic();
+    this.restoreMusic = this.audio.beginBattleMusic?.();
     this.engine.start(enc, this.getHeroStats(), allies, ambush);
 
     // Attach hero auras, passive kungfu bonuses & active pet if provider exists
@@ -708,7 +708,7 @@ export class CombatUI {
         hero.auras = this.resourcesProvider.getHeroAuras();
         this.engine.recomputeAuras();
       }
-      const passiveBonuses = this.resourcesProvider?.getHeroPassiveBonuses?.();
+      const passiveBonuses = this.heroBonuses();
       if (passiveBonuses) {
         this.applyPassiveBonusesToTarget(hero, passiveBonuses);
       }
@@ -784,6 +784,17 @@ export class CombatUI {
       });
     }
     return out;
+  }
+
+  private heroBonuses(): Partial<PassiveKungfuBonuses> | undefined {
+    const base = this.resourcesProvider?.getHeroPassiveBonuses?.();
+    const meridians = this.resourcesProvider?.getMeridianBonuses?.();
+    if (!meridians) return base;
+    return {
+      ...base,
+      splashPct: Math.max(base?.splashPct ?? 0, meridians.splashPct ?? 0),
+      damageSharePct: Math.max(base?.damageSharePct ?? 0, meridians.damageSharePct ?? 0),
+    };
   }
 
   private applyPassiveBonusesToTarget(

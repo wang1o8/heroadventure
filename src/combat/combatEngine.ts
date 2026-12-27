@@ -774,11 +774,11 @@ export class CombatEngine {
 
   private getEffectiveUnitStats(u: CombatUnit): { atk: number; def: number; spd: number; critBonus: number; dodgeChance: number } {
     const mod = u.auraModifiers ?? emptyAuraMods();
-    const atkBuff = u.buffs.find((b) => b.id === 'atk_up')?.value ?? 0;
-    const defBuff = u.buffs.find((b) => b.id === 'def_up')?.value ?? 0;
-    const spdBuff = u.buffs.find((b) => b.id === 'spd_up')?.value ?? 0;
-    const spdDown = u.buffs.find((b) => b.id === 'spd_down')?.value ?? 0;
-    const critBuff = u.buffs.find((b) => b.id === 'crit_up')?.value ?? 0;
+    const atkBuff = u.buffs.reduce((sum, b) => b.id === 'atk_up' ? sum + b.value : sum, 0);
+    const defBuff = u.buffs.reduce((sum, b) => b.id === 'def_up' ? sum + b.value : sum, 0);
+    const spdBuff = u.buffs.reduce((sum, b) => b.id === 'spd_up' ? sum + b.value : sum, 0);
+    const spdDown = u.buffs.reduce((sum, b) => b.id === 'spd_down' ? sum + b.value : sum, 0);
+    const critBuff = u.buffs.reduce((sum, b) => b.id === 'crit_up' ? sum + b.value : sum, 0);
     const poisoned = u.buffs.some((b) => b.id === 'poison');
     const frozen = u.buffs.some((b) => b.id === 'freeze');
     const burned = u.buffs.some((b) => b.id === 'burn');
@@ -2041,7 +2041,7 @@ export class CombatEngine {
     const turns = Math.max(1, Math.round(finiteNum(def.turns, 1)));
     const value = def.id === 'anti_crit' || def.id === 'counter' ? finiteNum(def.value, 0) : Math.max(0, finiteNum(def.value, 0));
     const rem = unit.id === this.activeUnitId ? turns + 1 : turns;
-    const existing = unit.buffs.find((b) => b.id === def.id);
+    const existing = def.stackable ? undefined : unit.buffs.find(b => b.id === def.id && !b.stackable);
     if (existing) {
       existing.remaining = Math.max(1, finiteNum(existing.remaining, 1), rem);
       existing.turns = Math.max(1, finiteNum(existing.turns, 1), turns);

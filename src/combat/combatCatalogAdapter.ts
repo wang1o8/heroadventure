@@ -689,6 +689,9 @@ function extractPercentFromDesc(desc: string, patterns: RegExp[]): number | null
   return null;
 }
 
+// BuffData.CouldDuplicate from the original Odin records.
+const duplicateBuffs = new Set([36, 3897, 6625, 6626, 6627, 6628, 9135, 9681, 9745, 9746, 14042, 18520, 18524, 23801, 23802, 23803, 23804, 23805, 23806, 40201, 40202, 40203, 40204, 40205, 40206, 40207, 40208, 40209, 40210, 40211, 40301, 40351, 50081]);
+
 export function resolveBuffEffectsByUid(uid: number | string): ParsedBuffEffect {
   return resolveBuffEffects(uid);
 }
@@ -974,6 +977,14 @@ export function resolveBuffEffects(buffKey: string | number): ParsedBuffEffect {
     out.appliesBuffs.push({ id: 'anti_crit', name: raw.name || 'Kháng Bạo', turns: Math.max(1, raw.lifeTime || 2), value: out.antiCrit });
   }
 
+  if (duplicateBuffs.has(raw.uid)) {
+    for (const effect of out.appliesBuffs) {
+      if (['atk_up','def_up','spd_up','spd_down','crit_up'].includes(effect.id)) {
+        effect.stackable = true;
+        if (raw.lifeTime > 0) effect.turns = raw.lifeTime;
+      }
+    }
+  }
   return out;
 }
 

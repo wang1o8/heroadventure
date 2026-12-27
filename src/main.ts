@@ -3567,8 +3567,8 @@ async function bootstrap(): Promise<void> {
           kungfu.catalog,
           Object.keys(kungfu.levels),
           kungfu.equippedInternal,
-          kungfu.unlockedAcupoints,
         ),
+      getMeridianBonuses: () => resolvePassiveKungfuBonuses([], [], null, kungfu.unlockedAcupoints),
     });
 
     window.addEventListener('wuxia-screen-change', (ev) => {
