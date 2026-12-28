@@ -1,3 +1,4 @@
+import { impactLayers } from '../combat/impactLayers';
 import {
   buildBattleSetupFromBattleFieldData,
   loadAuxiliaryCombatCatalogs,
@@ -1211,10 +1212,12 @@ export class CombatUI {
     const gen = this.sessionGen;
     const active = () => gen === this.sessionGen && this.isOpen;
     const impact = async (source: CombatUnit, hits: DamageEvent[], tiles: Array<[number, number]>, fx: VfxRole) => {
-      if (this.mapOverlay) void this.mapOverlay.playAttackEffect(source.id, tiles, fx, hits);
-      else {
-        for (const [x, y] of tiles.slice(0, 6)) this.spawnVfx(x, y, fx);
-        this.showFloatingEvents(hits);
+      for (const layer of impactLayers(tiles, hits, fx)) {
+        if (this.mapOverlay) void this.mapOverlay.playAttackEffect(source.id, layer.cells, layer.role, layer.events);
+        else {
+          for (const [x, y] of layer.cells) this.spawnVfx(x, y, layer.role);
+          this.showFloatingEvents(layer.events);
+        }
       }
       const struck = new Set(hits.filter(e => !e.isHeal && !e.isShield && !e.isDodge &&
         !e.isObstacleHit && e.amount > 0).map(e => e.unitId));

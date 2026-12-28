@@ -946,6 +946,19 @@ export class CombatEngine {
     return cells;
   }
 
+  // The endpoint may be a destructible prop. Only intervening cells block the cast.
+  private blockedLine(actor: CombatUnit, x: number, y: number): boolean {
+    const dx = x - actor.gx, dy = y - actor.gy;
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    if (steps > Math.max(GRID_COLS, GRID_ROWS)) return true;
+    for (let i = 1; i < steps; i++) {
+      const gx = Math.round(actor.gx + dx * i / steps);
+      const gy = Math.round(actor.gy + dy * i / steps);
+      if (this.getObstacleAt(gx, gy)?.blocksLine) return true;
+    }
+    return false;
+  }
+
   getSkillTargetCells(unit: CombatUnit, skill?: SkillDef | null): Array<[number, number]> {
     if (!skill || this.hasActed || this.phase !== 'battle') return [];
     if (skill.type === 'summon' || skill.type === 'heal' || (skill.type === 'buff' && (skill.atbDelta ?? 0) >= 0)) {
@@ -956,7 +969,7 @@ export class CombatEngine {
     for (let x = 0; x < GRID_COLS; x++) {
       for (let y = 0; y < GRID_ROWS; y++) {
         const d = manhattan(unit.gx, unit.gy, x, y);
-        if (d >= 1 && d <= range) {
+        if (d >= 1 && d <= range && (skill.shape !== 'line' || !this.blockedLine(unit, x, y))) {
           cells.push([x, y]);
         }
       }
@@ -979,6 +992,7 @@ export class CombatEngine {
     }
 
     if (shape === 'line') {
+      if (this.blockedLine(actor, cx, cy)) return [];
       const dx = Math.sign(cx - actor.gx);
       const dy = Math.sign(cy - actor.gy);
       const sx = Math.abs(cx - actor.gx) >= Math.abs(cy - actor.gy) ? (dx || 1) : 0;
@@ -1146,11 +1160,15 @@ export class CombatEngine {
     if (actor.mp < effectiveMpCost) return { events: [], hitCells: [] };
     if ((actor.cooldowns[skill.id] ?? 0) > 0) return { events: [], hitCells: [] };
 
+    const safeTargetX = Math.trunc(finiteNum(targetX, actor.gx));
+    const safeTargetY = Math.trunc(finiteNum(targetY, actor.gy));
+    if (skill.shape === 'line' && (skill.type === 'attack' || (skill.type === 'buff' && (skill.atbDelta ?? 0) < 0))
+        && this.blockedLine(actor, safeTargetX, safeTargetY)) {
+      return { events: [], hitCells: [] };
+    }
     actor.mp -= effectiveMpCost;
     if (cooldown > 0) actor.cooldowns[skill.id] = cooldown;
     this.hasActed = true;
-    const safeTargetX = Math.trunc(finiteNum(targetX, actor.gx));
-    const safeTargetY = Math.trunc(finiteNum(targetY, actor.gy));
     if (safeTargetX !== actor.gx || safeTargetY !== actor.gy) {
       actor.facing = dirFromDelta(safeTargetX - actor.gx, safeTargetY - actor.gy, actor.facing);
     }
@@ -1268,7 +1286,7 @@ export class CombatEngine {
         let hitEnemies = this.units.filter(
           (u) => u.alive && u.team !== actor.team && hitCells.some(([cx, cy]) => cx === u.gx && cy === u.gy),
         );
-        if (hitEnemies.length === 0) {
+        if (hitEnemies.length === 0 && skill.shape !== 'line') {
           const maxR = Math.max(3, skill.range);
           hitEnemies = this.units.filter(
             (u) => u.alive && u.team !== actor.team && manhattan(actor.gx, actor.gy, u.gx, u.gy) <= maxR,
@@ -2072,26 +2090,26 @@ export class CombatEngine {
     }
 
     // DoT ticks: Bleed, Poison, Burn, Freeze, Internal Injury
-    const bleed = u.buffs.find((b) => b.id === 'bleed');
-    if (bleed && u.alive) {
+    for (const bleed of u.buffs.filter(b => b.id === 'bleed')) {
+      if (!u.alive) break;
       const dot = Math.max(6, Math.round(Math.max(0, finiteNum(bleed.value, 0))));
       u.hp = Math.max(0, u.hp - dot);
       if (u.hp === 0) u.alive = false;
-      events.push({ unitId: u.id, gx: u.gx, gy: u.gy, amount: dot, isCrit: false, isHeal: false, text: `🩸 -${dot} Chảy máu` });
+      events.push({ unitId: u.id, gx: u.gx, gy: u.gy, amount: dot, isCrit: false, vfxRole: 'crimson', isHeal: false, text: `🩸 -${dot} Chảy máu` });
       this.pushLog(`${u.name} mất ${dot} HP do 【Chảy Máu】.`);
     }
 
-    const poison = u.buffs.find((b) => b.id === 'poison');
-    if (poison && u.alive) {
+    for (const poison of u.buffs.filter(b => b.id === 'poison')) {
+      if (!u.alive) break;
       const dot = Math.max(6, Math.round(Math.max(0, finiteNum(poison.value, 0))));
       u.hp = Math.max(0, u.hp - dot);
       if (u.hp === 0) u.alive = false;
-      events.push({ unitId: u.id, gx: u.gx, gy: u.gy, amount: dot, isCrit: false, isHeal: false, text: `☠ -${dot} Trúng độc` });
+      events.push({ unitId: u.id, gx: u.gx, gy: u.gy, amount: dot, isCrit: false, vfxRole: 'poison', isHeal: false, text: `☠ -${dot} Trúng độc` });
       this.pushLog(`${u.name} mất ${dot} HP do 【Trúng Độc】.`);
     }
 
-    const burn = u.buffs.find((b) => b.id === 'burn');
-    if (burn && u.alive) {
+    for (const burn of u.buffs.filter(b => b.id === 'burn')) {
+      if (!u.alive) break;
       const dot = Math.max(8, Math.round(Math.max(0, finiteNum(burn.value, 0))));
       u.hp = Math.max(0, u.hp - dot);
       if (u.hp === 0) u.alive = false;

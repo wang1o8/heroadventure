@@ -59,3 +59,14 @@ it('keeps independent speed stacks only for CouldDuplicate buffs', () => {
   expect(engine['getEffectiveUnitStats'](two).spd).toBeGreaterThan(first);
   expect(two.buffs).toHaveLength(2);
 });
+
+it('ticks independent poison stacks while refreshing non-stackable burns only once', () => {
+  const {engine, hero} = battle();
+  engine.activeUnitId = hero.id;
+  for (const value of [10, 15]) {
+    engine.applyBuff(hero,{id:'poison',name:'poison',turns:2,value,stackable:true});
+    engine.applyBuff(hero,{id:'burn',name:'burn',turns:2,value});
+  }
+  expect(engine.prepareTurn().map(e=>[e.vfxRole,e.amount])).toEqual([['poison',10],['poison',15],['fire',15]]);
+  expect(hero.maxHp-hero.hp).toBe(40);
+});

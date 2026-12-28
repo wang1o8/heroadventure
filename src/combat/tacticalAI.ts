@@ -53,7 +53,8 @@ export function chooseAttack(
     const stationary = actor.gx === from[0] && actor.gy === from[1];
     for (const target of targets) {
       const range = dist(from,target);
-      const options: Array<SkillDef | undefined> = attacks.filter(s => range <= Math.max(1,s.range));
+      const options: Array<SkillDef | undefined> = attacks.filter(s => range <= Math.max(1,s.range) &&
+        (s.shape !== 'line' || affected(from,target,s).length > 0));
       if (!options.length && range <= actor.attackRange) options.push(undefined);
       for (const skill of options) {
         const cells = skill && skill.shape !== 'single' ? affected(from,target,skill) : [[target.gx,target.gy]];
