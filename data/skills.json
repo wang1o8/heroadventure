@@ -1,0 +1,97 @@
+[
+  {
+    "id": "basic_slash",
+    "name": "Thanh Phong Kiếm",
+    "type": "attack",
+    "desc": "Kiếm chiêu căn bản, tấn công đơn mục tiêu trong tầm 1.",
+    "mpCost": 0,
+    "cooldown": 0,
+    "range": 1,
+    "aoe": 0,
+    "power": 1.0,
+    "critBonus": 0.1,
+    "sfx": "skill101.wav",
+    "vfx": "slash",
+    "anim": "attack"
+  },
+  {
+    "id": "break_armor",
+    "name": "Phá Giáp Thức",
+    "type": "attack",
+    "desc": "Chém mạnh vào yếu huyệt, gây sát thương và giảm 30% Phòng ngự trong 2 lượt.",
+    "mpCost": 18,
+    "cooldown": 2,
+    "range": 2,
+    "aoe": 0,
+    "power": 1.25,
+    "critBonus": 0.15,
+    "sfx": "skill102.wav",
+    "vfx": "crimson",
+    "anim": "attack",
+    "applyDebuff": {
+      "id": "armor_break",
+      "name": "Phá Giáp",
+      "turns": 2,
+      "value": 0.3
+    }
+  },
+  {
+    "id": "sword_wave",
+    "name": "Kiếm Khí Tung Hoành",
+    "type": "attack",
+    "desc": "Phóng kiếm khí diện rộng (ô chữ thập bán kính 1), gây Xuất Huyết 2 lượt.",
+    "mpCost": 28,
+    "cooldown": 3,
+    "range": 3,
+    "aoe": 1,
+    "power": 1.05,
+    "critBonus": 0.12,
+    "sfx": "skill103.wav",
+    "vfx": "wave",
+    "anim": "skill",
+    "applyDebuff": {
+      "id": "bleed",
+      "name": "Xuất Huyết",
+      "turns": 2,
+      "value": 12
+    }
+  },
+  {
+    "id": "iron_body",
+    "name": "Kim Chung Tráo",
+    "type": "buff",
+    "desc": "Vận nội công hộ thể, nhận lá chắn 45 sát thương & Tăng 25% Công trong 2 lượt.",
+    "mpCost": 20,
+    "cooldown": 3,
+    "range": 0,
+    "aoe": 0,
+    "power": 0,
+    "critBonus": 0,
+    "sfx": "skill105.wav",
+    "vfx": "shield",
+    "anim": "skill",
+    "applyBuff": {
+      "id": "atk_up",
+      "name": "Tăng Công",
+      "turns": 2,
+      "value": 0.25
+    },
+    "shieldAmount": 45
+  },
+  {
+    "id": "inner_heal",
+    "name": "Hồi Xuân Tâm Pháp",
+    "type": "heal",
+    "desc": "Điều tức kinh mạch, hồi phục 65 HP cho bản thân.",
+    "mpCost": 22,
+    "cooldown": 3,
+    "range": 0,
+    "aoe": 0,
+    "power": 0,
+    "critBonus": 0,
+    "sfx": "skill105.wav",
+    "vfx": "heal",
+    "anim": "skill",
+    "healAmount": 65
+  }
+]

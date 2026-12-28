@@ -1,0 +1,119 @@
+[
+  {
+    "id": "pill_heal_s",
+    "name": "Kim Sang Dược",
+    "type": "consumable",
+    "rarity": "common",
+    "icon": "🧪",
+    "desc": "Thuốc trị thương phổ biến. Tăng vĩnh viễn +15 HP tối đa khi luyện hóa.",
+    "price": 30,
+    "bonus": {
+      "maxHp": 15
+    },
+    "image": "./assets/ui/items/item_-7676291651580862144.png"
+  },
+  {
+    "id": "pill_mp_s",
+    "name": "Hồi Khí Đan",
+    "type": "consumable",
+    "rarity": "common",
+    "icon": "💊",
+    "desc": "Đan dược bồi nguyên, tăng +10 Nội lực tối đa.",
+    "price": 35,
+    "bonus": {
+      "maxMp": 10
+    },
+    "image": "./assets/ui/items/item_5218374624185071281.png"
+  },
+  {
+    "id": "wpn_qingfeng",
+    "name": "Thanh Phong Kiếm",
+    "type": "equipment",
+    "slot": "weapon",
+    "rarity": "common",
+    "icon": "⚔️",
+    "desc": "Trường kiếm tinh luyện nhẹ nhàng, thích hợp cho tân thủ giang hồ.",
+    "price": 60,
+    "bonus": {
+      "atk": 8,
+      "spd": 1
+    },
+    "image": "./assets/ui/items/item_2200075026693294601.png"
+  },
+  {
+    "id": "arm_cloth",
+    "name": "Bố Y Hành Giả",
+    "type": "equipment",
+    "slot": "armor",
+    "rarity": "common",
+    "icon": "🥋",
+    "desc": "Trang phục vải thô gọn nhẹ, dễ thi triển khinh công.",
+    "price": 50,
+    "bonus": {
+      "def": 5,
+      "maxHp": 20
+    },
+    "image": "./assets/ui/items/item_-5374532027925076523.png"
+  },
+  {
+    "id": "arm_iron",
+    "name": "Huyền Thiết Giáp",
+    "type": "equipment",
+    "slot": "armor",
+    "rarity": "rare",
+    "icon": "🛡️",
+    "desc": "Giáp nhẹ rèn từ huyền thiết, chống chịu đòn chém sắc bén.",
+    "price": 180,
+    "bonus": {
+      "def": 12,
+      "maxHp": 55
+    },
+    "image": "./assets/ui/items/item_5646794392125537665.png"
+  },
+  {
+    "id": "acc_jade",
+    "name": "Ngọc Bội Thanh Tâm",
+    "type": "equipment",
+    "slot": "accessory",
+    "rarity": "rare",
+    "icon": "📿",
+    "desc": "Ngọc bội ôn nhuận giúp ổn định tâm pháp, tăng Nội lực và Tốc độ.",
+    "price": 150,
+    "bonus": {
+      "maxMp": 25,
+      "spd": 3
+    },
+    "image": "./assets/ui/items/item_-4866154857742656172.png"
+  },
+  {
+    "id": "wpn_yitian",
+    "name": "Ỷ Thiên Đoản Đao",
+    "type": "equipment",
+    "slot": "weapon",
+    "rarity": "epic",
+    "icon": "🗡️",
+    "desc": "Bảo đao sắc bén hiếm có, chém sắt như chém bùn.",
+    "price": 320,
+    "bonus": {
+      "atk": 22,
+      "spd": 3
+    },
+    "image": "./assets/ui/items/item_-6048697525811923849.png"
+  },
+  {
+    "id": "arm_goldsilk",
+    "name": "Kim Ti Nhuyễn Giáp",
+    "type": "equipment",
+    "slot": "armor",
+    "rarity": "epic",
+    "icon": "✨",
+    "desc": "Áo giáp dệt từ tơ vàng, vừa nhẹ vừa hộ thể cực tốt.",
+    "price": 350,
+    "bonus": {
+      "def": 18,
+      "maxHp": 90,
+      "spd": 2
+    },
+    "image": "./assets/ui/items/item_-8349276909492922138.png"
+  }
+]

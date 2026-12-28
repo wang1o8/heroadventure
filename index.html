@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tiên Đồ Khởi Nguyên Lục</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2323180f'/%3E%3Ctext x='32' y='43' font-size='30' font-weight='bold' text-anchor='middle' fill='%23f2c968' font-family='serif'%3E%C4%90H%3C/text%3E%3C/svg%3E" />
+    <script type="module" crossorigin src="./assets/index-D03oHjT6.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Ciq2rdin.css">
+  </head>
+  <body>
+    <div id="game-root"></div>
+    <div id="react-root"></div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- Authentic SceneNameIndicatorUI Vietnamese Calligraphy Banner -->
+    <div id="scene-title-banner" class="scene-title-banner" hidden>
+      <img id="scene-title-img" alt="" />
+      <span id="scene-title-text"></span>
+    </div>
+
+    <!-- Minimap (Colored Area Preview + Live Radar) -->
+    <div class="minimap-wrap" id="minimap-wrap" hidden>
+      <img id="minimap-color-img" class="minimap-color-img" alt="" hidden />
+      <canvas id="minimap" width="184" height="148"></canvas>
+      <div class="minimap-title" id="minimap-title">Tiểu Đồ</div>
+      <button id="minimap-expand" class="minimap-expand" type="button" title="Mở Bản đồ khu vực đầy đủ">Phóng to ↗</button>
+    </div>
+
+    <!-- Legend when Collision debug is ON -->
+    <aside id="debug-legend" class="debug-legend" hidden>
+      <h3>Lưới va chạm (Debug)</h3>
+      <div><span class="swatch sw-block"></span> _Block (Tilemap)</div>
+      <div><span class="swatch sw-wall"></span> Wall / WallCorner</div>
+      <div><span class="swatch sw-bld"></span> Building / Static</div>
+      <div><span class="swatch sw-obj"></span> InteractiveObject</div>
+      <div><span class="swatch sw-gate"></span> Gateway / Cửa mở</div>
+      <div><span class="swatch sw-path"></span> Đường tìm A*</div>
+    </aside>
+
+    <!-- Phase 2: Branching Dialogue Modal -->
+    <div id="dialogue-overlay" class="modal-backdrop" hidden>
+      <div class="dialogue-card">
+        <div class="dlg-portrait-wrap">
+          <img id="dlg-portrait" src="" alt="Chân dung NPC" />
+        </div>
+        <div class="dlg-body">
+          <div class="dlg-header">
+            <div>
+              <h2 id="dlg-name">NPC</h2>
+              <div id="dlg-title" class="dlg-sub">Danh hiệu</div>
+            </div>
+            <button id="dlg-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+          </div>
+          <div class="dlg-favor-row">
+            <span id="dlg-rank" class="dlg-rank">Sơ giao</span>
+            <div class="favor-bar">
+              <div id="dlg-favor-fill" class="favor-fill"></div>
+            </div>
+            <span id="dlg-favor-text" class="dlg-favor-num">0 / 100</span>
+          </div>
+          <p id="dlg-text" class="dlg-text"></p>
+          <div id="dlg-choices" class="dlg-choices"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 2: Authentic 3-Tier World Map & Colored Area Minimap Modal -->
+    <div id="worldmap-overlay" class="modal-backdrop" hidden>
+      <div class="worldmap-card orig-menu-shell">
+        <div class="modal-header">
+          <div>
+            <h2>Thiên Hạ Địa Đồ · Khu Vực Lớn & Tiểu Đồ</h2>
+            <p class="modal-sub">Di chuyển trên bản đồ khu vực lớn (8 vùng), xem tiểu bản đồ có màu kèm địa điểm hoặc tra tuyến 449 cảnh</p>
+          </div>
+          <div class="r-panel-head-right">
+            <div id="wm-mode-tabs" class="wm-mode-tabs">
+              <button type="button" class="btn btn-sm active" data-mode="region">Khu vực lớn</button>
+              <button type="button" class="btn btn-sm" data-mode="area">Bản đồ khu vực</button>
+              <button type="button" class="btn btn-sm" data-mode="continent">Đại lục toàn đồ</button>
+            </div>
+            <button id="wm-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+          </div>
+        </div>
+        <div class="worldmap-layout">
+          <div id="wm-stage" class="worldmap-stage"></div>
+          <aside class="worldmap-side">
+            <div id="wm-preview-box" class="wm-preview-box"></div>
+            <h3>Cổng tại bản đồ hiện tại</h3>
+            <div id="wm-gate-list" class="wm-gate-list"></div>
+            <h3>Tìm đường (449 cảnh)</h3>
+            <select id="wm-route-target"></select>
+            <p id="wm-route-info" class="wm-route-info"></p>
+          </aside>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 2: Relations Roster Modal (UIMenuPanel/UIRelation 2-column layout) -->
+    <div id="relations-overlay" class="modal-backdrop" hidden>
+      <div class="relations-card orig-menu-shell">
+        <div class="modal-header">
+          <div>
+            <h2>Giang Hồ Quan Hệ Phổ</h2>
+            <p class="modal-sub">Thế lực, lịch trình hoạt động, hảo cảm và chiêu mộ đồng đội</p>
+          </div>
+          <button id="rel-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+        </div>
+        <div class="orig-split-book">
+          <aside class="r-box orig-book-left">
+            <div class="orig-book-list" id="rel-faction-list"></div>
+          </aside>
+          <section class="orig-book-right">
+            <div class="orig-right-banner" id="rel-right-banner">Tất cả giang hồ</div>
+            <div class="rel-tools" style="margin:10px 0">
+              <input id="rel-search" type="search" autocomplete="off" placeholder="Tìm theo tên, bản đồ hoặc mã NPC" aria-label="Tìm nhân vật">
+              <small id="rel-count"></small>
+            </div>
+            <div id="rel-list" class="rel-list"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 3: Transparent On-Map Tactical Combat HUD -->
+    <div id="combat-overlay" class="combat-hud-layer" hidden>
+      <div class="combat-card">
+        <div class="combat-header">
+          <div>
+            <h2 id="cbt-title">Chiến Trường</h2>
+            <div class="cbt-meta">
+              <span id="cbt-round" class="pill">Hiệp 1</span>
+            </div>
+          </div>
+          <div class="cbt-head-actions">
+            <button id="cbt-mute" class="btn">Âm: Bật</button>
+            <button id="cbt-restart" class="btn">Đánh lại</button>
+            <button id="cbt-close" class="btn btn-icon" title="Rút lui (Esc)">×</button>
+          </div>
+        </div>
+
+        <div id="cbt-turn-strip" class="cbt-turn-strip"></div>
+
+        <div class="combat-body">
+          <div class="combat-arena">
+            <div id="cbt-result" class="cbt-result" hidden>
+              <h3 id="cbt-result-title"></h3>
+              <p id="cbt-result-sub"></p>
+              <button type="button" class="btn btn-accent" id="cbt-finish" style="margin:12px auto 0">Kết thúc trận đấu ↵</button>
+            </div>
+          </div>
+          <aside class="combat-side">
+            <h3>Chiến báo</h3>
+            <div id="cbt-log" class="cbt-log"></div>
+          </aside>
+        </div>
+
+        <div class="combat-footer">
+          <div id="cbt-hero-stats" class="cbt-hero-stats"></div>
+          <div class="cbt-skill-row">
+            <div id="cbt-skills" class="cbt-skills"></div>
+            <button id="cbt-end-turn" class="btn btn-accent">Kết thúc lượt (Space)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 4: Character, Inventory, Quests & Save/Load Modal -->
+    <div id="char-overlay" class="modal-backdrop" hidden>
+      <div class="char-card">
+        <div class="modal-header">
+          <div>
+            <h2>Hành Nang & Nhiệm Vụ</h2>
+            <p class="modal-sub">Trang bị, hành trang và nhiệm vụ</p>
+          </div>
+          <div class="char-head-actions">
+            <button id="btn-save-game" class="btn btn-accent">Lưu game</button>
+            <button id="btn-reset-save" class="btn">Đặt lại</button>
+            <button id="char-close" class="btn btn-icon" title="Đóng (Esc)">×</button>
+          </div>
+        </div>
+        <div class="char-tabs">
+          <button class="btn char-tab active" data-tab="stats">Nhân vật & Trang bị</button>
+          <button class="btn char-tab" data-tab="bag">Túi đồ</button>
+          <button class="btn char-tab" data-tab="quests">Nhiệm vụ</button>
+        </div>
+        <div id="char-content" class="char-content"></div>
+      </div>
+    </div>
+
+    <!-- Loading Screen -->
+    <div id="loading-overlay" class="loading-overlay">
+      <div class="loading-card">
+        <div class="loading-seal">TĐ</div>
+        <h2 id="loading-title">Đang nạp cảnh giới...</h2>
+        <p id="loading-detail">Tiên Đồ Khởi Nguyên Lục</p>
+        <div class="loading-bar"><div id="loading-bar-fill"></div></div>
+      </div>
+    </div>
+
+  </body>
+</html>

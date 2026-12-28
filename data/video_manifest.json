@@ -1,0 +1,313 @@
+{
+  "videos": [
+    {
+      "id": "AfterCreatePlayer",
+      "url": "./assets/video/AfterCreatePlayer.mp4",
+      "sizeBytes": 12805260,
+      "sig": "ftyp",
+      "title": "Khởi Hành Giang Hồ",
+      "trigger": "intro",
+      "mapId": "1100",
+      "cues": [
+        {
+          "startMs": 1240,
+          "endMs": 6279,
+          "text": "Năm Bính Ngọ, triều đình đấu đá không ngừng, quốc lực ngày càng suy thoái"
+        },
+        {
+          "startMs": 6720,
+          "endMs": 13519,
+          "text": "Thế lực nước Yên phía bắc nhân cơ hội xâm nhập, dẫn đến cảnh khói lửa bùng cháy, dân không yên ổn"
+        },
+        {
+          "startMs": 14120,
+          "endMs": 20119,
+          "text": "Khắp nơi quyền quý đứng nhìn, nhân loạn kéo bè kéo cánh, chia cắt giang hồ"
+        },
+        {
+          "startMs": 20600,
+          "endMs": 26879,
+          "text": "Vì thế, các môn phái lớn nhỏ đều bị cuốn vào tranh chấp giang hồ"
+        },
+        {
+          "startMs": 26960,
+          "endMs": 30119,
+          "text": "Một cuộc khủng hoảng giang hồ bắt đầu--"
+        },
+        {
+          "startMs": 30160,
+          "endMs": 33119,
+          "text": "Mở màn......"
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_1100_vi.png"
+    },
+    {
+      "id": "DLC1AfterCreatePlayer",
+      "url": "./assets/video/DLC1AfterCreatePlayer.mp4",
+      "sizeBytes": 9801897,
+      "sig": "ftyp",
+      "title": "Nhất Thống Giang Hồ · Khởi Màn (DLC 1)",
+      "trigger": "intro_dlc1",
+      "mapId": "500",
+      "cues": [
+        {
+          "startMs": 960,
+          "endMs": 6079,
+          "text": "Người trẻ tuổi, ta thấy ngươi có tướng mạo phi phàm, căn cốt kỳ lạ"
+        },
+        {
+          "startMs": 6280,
+          "endMs": 9719,
+          "text": "Ta ở đây có vài cuốn sách, ngươi chắc chắn sẽ dùng được"
+        },
+        {
+          "startMs": 9840,
+          "endMs": 11559,
+          "text": "Mua một cuốn đi!"
+        },
+        {
+          "startMs": 13760,
+          "endMs": 15479,
+          "text": "Chúc ngươi thành công"
+        },
+        {
+          "startMs": 21440,
+          "endMs": 23159,
+          "text": "Buồn ngủ quá"
+        }
+      ]
+    },
+    {
+      "id": "M20100-day",
+      "url": "./assets/video/M20100-day.mp4",
+      "sizeBytes": 13669054,
+      "sig": "ftyp",
+      "title": "Sở Tương Thành · Ban Ngày",
+      "trigger": "city_enter",
+      "mapId": "20100",
+      "time": "day",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4200,
+          "text": "Sở Tương Thành — Trọng trấn biên thùy Trung Nguyên, xe ngựa tấp nập, hào kiệt hội tụ."
+        },
+        {
+          "startMs": 4600,
+          "endMs": 9500,
+          "text": "Nơi đây nổi danh Tướng Quân Phủ uy nghiêm, Võ Quán Anh Hùng Hội và những bí ẩn chốn giang hồ."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20100_vi.png"
+    },
+    {
+      "id": "M20100-night",
+      "url": "./assets/video/M20100-night.mp4",
+      "sizeBytes": 7681093,
+      "sig": "ftyp",
+      "title": "Sở Tương Thành · Về Đêm",
+      "trigger": "city_enter",
+      "mapId": "20100",
+      "time": "night",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Sở Tương Thành về đêm — Đèn lồng đỏ rực phố phường, ánh kiếm ẩn hiện sau màn sương."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9500,
+          "text": "Chốn tửu lâu ca múa không ngớt, nhưng ngoài thành sóng gió giang hồ chưa từng lắng dịu."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20100_vi.png"
+    },
+    {
+      "id": "M20200-day",
+      "url": "./assets/video/M20200-day.mp4",
+      "sizeBytes": 13069164,
+      "sig": "ftyp",
+      "title": "Đại Lương Thành · Ban Ngày",
+      "trigger": "city_enter",
+      "mapId": "20200",
+      "time": "day",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Đại Lương Thành — Trung Châu phồn hoa đệ nhất thiên hạ, thương cổ vân tập từ bốn phương."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9800,
+          "text": "Đấu giá Châu Bảo Lâu, Tỷ Võ Chiêu Thân, Nho Thánh Quán — mọi cơ duyên lớn đều khởi nguồn từ đây."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20200_vi.png"
+    },
+    {
+      "id": "M20200-night",
+      "url": "./assets/video/M20200-night.mp4",
+      "sizeBytes": 7747614,
+      "sig": "ftyp",
+      "title": "Đại Lương Thành · Về Đêm",
+      "trigger": "city_enter",
+      "mapId": "20200",
+      "time": "night",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Đại Lương Thành về đêm — Phồn hoa bất dạ thành, hoa đăng rực sáng bên bờ kênh Biện Hà."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9500,
+          "text": "Đằng sau vẻ huy hoàng là thế cục tranh đoạt ngầm giữa các đại thế lực võ lâm."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20200_vi.png"
+    },
+    {
+      "id": "M20300-day",
+      "url": "./assets/video/M20300-day.mp4",
+      "sizeBytes": 7910505,
+      "sig": "ftyp",
+      "title": "Lâm An Thành · Ban Ngày",
+      "trigger": "city_enter",
+      "mapId": "20300",
+      "time": "day",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Lâm An Thành — Kinh đô phồn thịnh chốn Giang Nam, sơn thủy hữu tình, văn nhân mặc khách tụ hội."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9800,
+          "text": "Nơi Khang Vương trấn thủ, Đạo Huyền Tông uy chấn và trăm mối ân oán triều đình giao thoa."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20300_vi.png"
+    },
+    {
+      "id": "M20300-night",
+      "url": "./assets/video/M20300-night.mp4",
+      "sizeBytes": 7729621,
+      "sig": "ftyp",
+      "title": "Lâm An Thành · Về Đêm",
+      "trigger": "city_enter",
+      "mapId": "20300",
+      "time": "night",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Lâm An Thành về đêm — Gió mát Tây Hồ, tiếng đàn tỳ bà vang vọng từ Quần Phương Các."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9500,
+          "text": "Màn đêm Giang Nam dịu êm mà ẩn chứa muôn vàn cơ mưu chốn hoàng thành."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20300_vi.png"
+    },
+    {
+      "id": "M20400-day",
+      "url": "./assets/video/M20400-day.mp4",
+      "sizeBytes": 7798294,
+      "sig": "ftyp",
+      "title": "Viêm Thành · Ban Ngày",
+      "trigger": "city_enter",
+      "mapId": "20400",
+      "time": "day",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Viêm Thành — Yết hầu Tây Vực giữa bão cát sa mạc, thương đoàn lạc đà nối đuôi qua cửa ải."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9800,
+          "text": "Thánh Hỏa Tông hừng hực khí thế, thảo nguyên bao la đón bước chân hào hiệp phương xa."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20400_vi.png"
+    },
+    {
+      "id": "M20400-night",
+      "url": "./assets/video/M20400-night.mp4",
+      "sizeBytes": 7841576,
+      "sig": "ftyp",
+      "title": "Viêm Thành · Về Đêm",
+      "trigger": "city_enter",
+      "mapId": "20400",
+      "time": "night",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Viêm Thành về đêm — Lửa trại bập bùng giữa đại mạc, sao trời Tây Vực sáng rực trên tường thành."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9500,
+          "text": "Tiếng trống sa trường vọng lại, báo hiệu biến cố mới đang rình rập biên ải."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20400_vi.png"
+    },
+    {
+      "id": "M20500-day",
+      "url": "./assets/video/M20500-day.mp4",
+      "sizeBytes": 13080665,
+      "sig": "ftyp",
+      "title": "Hoàng Mộc Cảng · Ban Ngày (DLC 4)",
+      "trigger": "city_enter",
+      "mapId": "20500",
+      "time": "day",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Hoàng Mộc Cảng — Hải cảng Đông Nam sầm uất, buồm lớn vượt sóng tiến ra Đông Hải Quần Đảo."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9800,
+          "text": "Huyền thoại Bồng Lai Đảo, hải tặc đại dương và bí bảo thất lạc đang chờ người khám phá."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20500_vi.png"
+    },
+    {
+      "id": "M20500-night",
+      "url": "./assets/video/M20500-night.mp4",
+      "sizeBytes": 7768667,
+      "sig": "ftyp",
+      "title": "Hoàng Mộc Cảng · Về Đêm (DLC 4)",
+      "trigger": "city_enter",
+      "mapId": "20500",
+      "time": "night",
+      "cues": [
+        {
+          "startMs": 600,
+          "endMs": 4500,
+          "text": "Hoàng Mộc Cảng về đêm — Hải đăng rọi sóng bạc, thuyền buôn neo đậu dưới ánh trăng biển Đông."
+        },
+        {
+          "startMs": 4900,
+          "endMs": 9500,
+          "text": "Gió biển mặn nồng mang theo lời đồn về những cao thủ ẩn cư ngoài khơi xa."
+        }
+      ],
+      "bannerUrl": "./assets/ui/titles/title_20500_vi.png"
+    }
+  ],
+  "count": 12
+}
