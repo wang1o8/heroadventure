@@ -1,5 +1,5 @@
-# Remaining gaps
-- REM-07/08/10 · Six incomplete or absent tournament rosters retain fallback. No new ending flags or bypass of NPC 10140. DLC4 end050 and orphan endings unresolved. Existing time tests passed. Tournament state is in memory only.
-- REM-01/05 · Missing DynamicModifier values, damage sharing, splash, single-use guards and queued ranged counters unresolved. REA unavailable locally. Used Odin decoder, IL2CPP declarations and supplied catalogs.
-- REM-04/02/03 · Rectangular grid retained. No verified scene obstacle placements or full AI scoring rules for nine archetypes.
-- REM-09/06 · 110 displayed skills lack a named clip. Empty KungfuSpMoves do not establish links to KungfuMoveData. No full audio remap or NPC 10111 replacement. Verify late-game tournaments and sprite playback before release.
+# Remaining gaps · 2026-12-28
+- REM-07/08/10 · 6/9 hidden tournaments wired. Three M5012-3 brackets absent from original CompetitionConfig. No confirmed routing for end006/016/018, Role4-8 or Bồng Lai. DLC4 introduction fixed, full chain and mid-tournament reload unverified.
+- REM-01/05 · 2390/2395 distinct normalized DynamicModifier basenames matched config files. Trigger order, conditional stacking and durations incomplete. Adjacent transfer split, splash and counter range use web interpretations.
+- REM-02/03/04 · 8344 NPC rows expose two personalities. Additional roles use web scoring. Eight direction enum does not establish hex geometry. Scene prop placement unresolved.
+- REM-06/09 · 504 named clips and 110 internal exceptions verified. No verified KungfuSpMoves links. Character bundle lacks 376 clips for NPC 10111. Override playback and conditional music coverage incomplete. Slot 2 uses web night convention.

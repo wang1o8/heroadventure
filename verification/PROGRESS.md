@@ -15,3 +15,6 @@
 
 ## HERO REM · feature/hero-rem-completion
 Baseline 23e3ad7b, 171 tests. Final 3bbe9f30, 172/172 Vitest, 17 files. TypeScript and Vite passed with a chunk size warning. Chrome reached forest prologue on map 5006 using Playwright fulfillment from dist because loopback preview was unreachable. No full campaign, live tournament, performance benchmark or save migration test. No save schema change. Local checkpoints only.
+
+## 2026-12-28 · 1d7db9eb
+182/182 tests in 22 files, TypeScript and production build passed. Chrome loaded dist via Playwright local responses and advanced through the Hoa Thanh Thanh choice on map 5006. No late-game browser run. REA CLI 7.2.0 on bundled Node 24.24.0 read IL2CPP metadata. MCP unavailable. Native pointer indexing exceeded its memory budget.
