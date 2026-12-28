@@ -10,3 +10,8 @@
 - f87ad896 and 114b5ccd · Meridian splash and transfer, one-hit guard, ranged counters, hit and follow-up animation, tactical roles, pathfinding and line blocking.
 - 05675a47 · Convert 43 extra music tracks and select battle and map music. Odin confirms all 110 unmapped skills are internal with empty AnimClipName, classified NOT_APPLICABLE.
 - c8134aca and 1d7db9eb · Preserve timers with no timeout branch across reload. Respect CouldDuplicate for supported stat buffs and separate meridian bonuses.
+
+## 2026-12-28 continued from 2c249adf
+- 33b9271c WEB_ADAPTATION. Explicit quest acceptance saved in condition keys. Offers are collapsed by default. Reject stale asynchronous encounter results.
+- a533b149 WEB_ADAPTATION. Split recipient effects, stacked damage ticks, and line-of-fire checks for AI and player.
+- db2d6538 PARTIALLY_RESTORED. Controller-specific scene actions, running, moving camera targets, battle idle and clip stop timing. Refresh map ambience on clock changes. Emote glyphs are web approximations.

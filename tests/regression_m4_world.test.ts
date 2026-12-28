@@ -392,10 +392,13 @@ describe('M4 VT-08: NPC Schedules, Portraits, Story Overrides, Interactions & Mo
     expect(fs.existsSync(path.join(PUBLIC_DIR, u380.replace(/^\.\//, '')))).toBe(true);
     expect(fs.existsSync(path.join(PUBLIC_DIR, uC100.replace(/^\.\//, '')))).toBe(true);
 
+    // Many NPCs share the same portrait. Check each distinct path once per run.
+    const files = new Map<string, boolean>();
     for (const rec of fullNpcs) {
       const url = resolvePortraitUrl(rec.portrait || rec.spriteId || '100');
       const disk = path.join(PUBLIC_DIR, url.replace(/^\.\//, ''));
-      expect(fs.existsSync(disk), `Missing portrait file ${url} for NPC ${rec.uid}`).toBe(true);
+      if (!files.has(disk)) files.set(disk, fs.existsSync(disk));
+      expect(files.get(disk), `Missing portrait file ${url} for NPC ${rec.uid}`).toBe(true);
     }
   });
 

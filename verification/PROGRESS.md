@@ -18,3 +18,8 @@ Baseline 23e3ad7b, 171 tests. Final 3bbe9f30, 172/172 Vitest, 17 files. TypeScri
 
 ## 2026-12-28 · 1d7db9eb
 182/182 tests in 22 files, TypeScript and production build passed. Chrome loaded dist via Playwright local responses and advanced through the Hoa Thanh Thanh choice on map 5006. No late-game browser run. REA CLI 7.2.0 on bundled Node 24.24.0 read IL2CPP metadata. MCP unavailable. Native pointer indexing exceeded its memory budget.
+
+## 2026-12-28 animation and gameplay integration
+VERIFIED_ORIGINAL via UnityPy on chara_assets_all.bundle: 49,595 sprites, 538 textures, 7,698 clips, 339 overrides, one controller. REA MCP inspected global-metadata.dat (SHA256 5712542338edb609f1200a3d2da6f85ba42b006e54cb32b12108ddf4895d07bb).
+All 7,698 clip names match animation_clips_all.json. Every listed frame filename exists. 7,342 distinct override targets resolve. The remaining 356 names include base controller states. Static inventory is not proof of runtime reachability.
+TypeScript and Vite production passed. Rebuilt final JS against the copied public tree. 194/194 Vitest tests with two workers after disk contention caused 5-second timeouts. Portrait test caches identical paths while retaining every NPC assertion. Isolated Chromium reached map 5006 and displayed Role1-1 forest dialogue.
