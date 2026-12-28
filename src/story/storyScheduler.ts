@@ -80,6 +80,7 @@ export function createStoryScheduler(runtime: StoryRuntime) {
       ...buildStoryEvalContext(),
       onWorldMap: onWorldMap || runtime.worldMapUI.isRegionOpen,
     };
+    const origin = mapIdNow();
     const cb = buildHeadlessStoryCallbacks();
     for (const sid of new Set(candidateIds)) {
       if (nonHeadlessStoryIds.has(sid)) continue;
@@ -87,7 +88,9 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         continue;
       }
       const g = await storyEngine.getStoryGraph(sid);
-      if (!onWorldMap && runtime.worldMapUI.isRegionOpen) return;
+      // Fetch may resolve after a gateway, another scene, or completion in a concurrent scan.
+      if (origin !== mapIdNow() || (!onWorldMap && runtime.worldMapUI.isOpen)) return;
+      if (storyEngine.isStoryEnded(sid)) continue;
       if (onWorldMap && (!runtime.worldMapUI.isRegionOpen ||
           buildStoryEvalContext().currentWorldMapId !== ctx.currentWorldMapId)) return;
       if (!g) continue;
@@ -96,7 +99,9 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         continue;
       }
       if (running.has(sid) || storyEngine.pendingFight) continue;
-      if (onWorldMap && Object.values(g.nodes).some(n => n.t === 'fight')) {
+      const canFight = Object.values(g.nodes).some(n => n.t === 'fight');
+      if (canFight && blocked()) return;
+      if (onWorldMap && canFight) {
         const region = ctx.currentWorldMapId ?? '';
         if (!g.maps.includes(region) && !isWorldMapOnlyStory(g)) continue;
         if ([...storyEngine.encounterDays].some(([k, day]) =>
@@ -182,7 +187,7 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         }
         return true;
       });
-      if (!match) return;
+      if (!match || storyEngine.isStoryEnded(match.graph.id)) return;
       if (blocked() || storyEngine.pendingFight || onWm !== runtime.worldMapUI.isRegionOpen || mapIdNow() !== mapId) return;
       if (onWm && buildStoryEvalContext().currentWorldMapId !== ctx.currentWorldMapId) return;
       const key = encounterKey(match.graph,match.initialNodeId,onWm);

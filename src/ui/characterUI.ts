@@ -566,6 +566,7 @@ export class CharacterUI {
 
     for (const q of this.player.getAllQuests()) {
       const claimed = this.player.claimedQuests.has(q.id);
+      if (!claimed && !this.player.isQuestAccepted(q.id)) continue;
       const ready = this.player.isQuestReady(q);
       const rewardItem = q.rewardItemId ? this.player.getItem(q.rewardItemId) : undefined;
 

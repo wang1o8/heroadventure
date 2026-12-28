@@ -651,7 +651,7 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
     goals.push({storyId:rec.id,title:rec.title,hint:rec.tip,groupName:rec.groupName,mapId:rec.mapId});
   }
   for (const quest of bridge.getQuests()) {
-    if (bridge.isQuestReady(quest) && !bridge.isQuestClaimed(quest.id)) goals.push({
+    if (bridge.playerState.isQuestAccepted(quest.id)) goals.push({
       storyId:'quest:'+quest.id, title:quest.title, groupName:'Nhiệm vụ',
       hint:bridge.isQuestReady(quest) ? 'Đã hoàn thành · Mở Nhật ký nhận thưởng' : quest.desc
     });
@@ -900,7 +900,11 @@ export function GameShell({ bridge }: { bridge: GameShellBridge }) {
           currentMapId={currentMapId}
           isAdmin={isAdmin}
           videos={videos}
-          quests={bridge.getQuests().filter(q => bridge.isQuestClaimed(q.id) || bridge.isQuestReady(q))}
+          quests={bridge.getQuests()}
+          isQuestAccepted={id => bridge.playerState.isQuestAccepted(id)}
+          onAcceptQuest={id => {
+            if (bridge.playerState.acceptQuest(id)) setTick(v => v + 1);
+          }}
           bounties={bridge.catalogs.bounties}
           completedBounties={bridge.heroProfile.completedBounties}
           isQuestReady={bridge.isQuestReady}

@@ -15,6 +15,8 @@ interface JournalModalProps {
   quests: QuestDef[];
   bounties: BountyDef[];
   completedBounties: Set<string>;
+  isQuestAccepted: (id: string) => boolean;
+  onAcceptQuest: (id: string) => void;
   isQuestReady: (q: QuestDef) => boolean;
   isQuestClaimed: (id: string) => boolean;
   getItemName: (id: string) => string | undefined;
@@ -45,6 +47,7 @@ export function JournalModal({
   quests,
   bounties,
   completedBounties,
+  isQuestAccepted, onAcceptQuest,
   isQuestReady,
   isQuestClaimed,
   getItemName,
@@ -66,7 +69,8 @@ export function JournalModal({
     categoryChapters[0]?.id ?? 'main_court',
   );
 
-  const [selectedQuestId, setSelectedQuestId] = useState(quests[0]?.id ?? '');
+  const [showOffers, setShowOffers] = useState(false);
+  const [selectedQuestId, setSelectedQuestId] = useState('');
   const [selectedBountyId, setSelectedBountyId] = useState(bounties[0]?.id ?? '');
   const [adminQuery, setAdminQuery] = useState('');
 
@@ -103,12 +107,14 @@ export function JournalModal({
     [isAdmin, storyEngine, adminQuery],
   );
 
-  const activeQuests = quests.filter((q) => !isQuestClaimed(q.id));
+  const activeQuests = quests.filter(q => isQuestAccepted(q.id));
+  const offeredQuests = quests.filter(q => !isQuestClaimed(q.id) && !isQuestAccepted(q.id));
   const archivedQuests = quests.filter((q) => isQuestClaimed(q.id));
   const openBounties = bounties.filter((b) => !completedBounties.has(b.id));
   const doneBounties = bounties.filter((b) => completedBounties.has(b.id));
 
-  const selectedQuest = quests.find((q) => q.id === selectedQuestId) ?? activeQuests[0] ?? archivedQuests[0];
+  const selectedQuest = (showOffers ? quests : [...activeQuests, ...archivedQuests]).find(q => q.id === selectedQuestId)
+    ?? activeQuests[0] ?? (showOffers ? offeredQuests[0] : undefined) ?? archivedQuests[0];
   const selectedBounty = bounties.find((b) => b.id === selectedBountyId) ?? openBounties[0] ?? bounties[0];
 
   const tabs: Array<[NoteTab, string]> = [
@@ -128,7 +134,7 @@ export function JournalModal({
           <div>
             <h2>Ký Sự Giang Hồ · Tuyến Truyện Tuyến Tính 6 Mảng</h2>
             <p className="modal-sub">
-              Mục tiêu chính: <strong>{primaryGoal.groupName}</strong> · Hoàn thành {completedCount}/{totalStoriesCount.toLocaleString('vi')} sự kiện · Ghi chép: {storyEngine.journalLogs.length}
+              Mục tiêu chính: <strong>{storyEngine.isTrackedStory(primaryGoal.storyId) ? primaryGoal.groupName : 'Chưa nhận'}</strong> · Hoàn thành {completedCount}/{totalStoriesCount.toLocaleString('vi')} sự kiện · Ghi chép: {storyEngine.journalLogs.length}
               {isAdmin ? ` · 👑 Admin mở toàn bộ ${storyEngine.getAllChapters().length} chương & ${videos.length} Video` : ''}
             </p>
           </div>
@@ -279,6 +285,20 @@ export function JournalModal({
                       </button>
                     );
                   })}
+                  {offeredQuests.length > 0 && (
+                    <button type="button" className="orig-book-row" aria-expanded={showOffers}
+                      onClick={() => setShowOffers(!showOffers)}>
+                      <strong>{showOffers ? 'Ẩn nhiệm vụ chưa nhận' : 'Xem nhiệm vụ chưa nhận'} ({offeredQuests.length})</strong>
+                    </button>
+                  )}
+                  {showOffers && offeredQuests.map(q => (
+                    <button key={q.id} type="button"
+                      className={`orig-book-row ${selectedQuest?.id === q.id ? 'active' : ''}`}
+                      onClick={() => setSelectedQuestId(q.id)}>
+                      <strong>{q.title}</strong>
+                      <small>Chưa nhận</small>
+                    </button>
+                  ))}
                   {archivedQuests.map((q) => (
                     <button
                       key={q.id}
@@ -575,6 +595,10 @@ export function JournalModal({
                   </div>
                   {isQuestClaimed(selectedQuest.id) ? (
                     <span className="r-tag">✓ Đã nhận thưởng hoàn tất</span>
+                  ) : !isQuestAccepted(selectedQuest.id) ? (
+                    <button className="btn btn-accent" onClick={() => onAcceptQuest(selectedQuest.id)}>
+                      Nhận nhiệm vụ
+                    </button>
                   ) : isQuestReady(selectedQuest) ? (
                     <button className="btn btn-accent" onClick={() => onClaimQuest(selectedQuest.id)}>
                       Nhận thưởng ngay

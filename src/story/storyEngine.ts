@@ -216,6 +216,7 @@ export interface ActiveStoryRecord {
   tip: string;
   dayStarted: number;
   foreground?: boolean;
+  journalObjective?: boolean;
   completed: boolean;
 }
 
@@ -743,12 +744,14 @@ export class StoryEngine {
     const rec = this.activeStories.get(storyId);
     if (rec) {
       rec.tip = text;
+      rec.journalObjective = true;
     } else {
       this.activeStories.set(storyId, {
         id: storyId,
         title: title || this.getStoryTitle(storyId),
         groupName: this.getStoryGroupName(storyId),
         tip: text,
+        journalObjective: true,
         dayStarted: day,
         completed: this.completedStories.has(storyId),
       });
@@ -1362,7 +1365,7 @@ export class StoryEngine {
     if (!rec || rec.completed || this.isStoryEnded(id)) return false;
     // Legacy saves also contain background listeners waiting for their first trigger.
     const g = this.getCachedStoryGraph(id);
-    return this.journalLogs.some(log => log.storyId === id) ||
+    return rec.journalObjective || this.journalLogs.some(log => log.storyId === id) ||
       (!!this.suspendedNodes[id]?.length && (rec.foreground ?? (!!g && !g.headless)));
   }
 

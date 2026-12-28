@@ -774,8 +774,20 @@ export class PlayerState {
     }
   }
 
+  // Persist the player's choice alongside the other condition keys in both save formats.
+  isQuestAccepted(id: string): boolean {
+    return this.completedConditions.has('accept_quest:' + id) && !this.claimedQuests.has(id);
+  }
+
+  acceptQuest(id: string): boolean {
+    if (!this.quests.some(q => q.id === id) || this.claimedQuests.has(id) || this.isQuestAccepted(id)) return false;
+    this.completedConditions.add('accept_quest:' + id);
+    this.save();
+    return true;
+  }
+
   isQuestReady(quest: QuestDef): boolean {
-    if (this.claimedQuests.has(quest.id)) return false;
+    if (!this.isQuestAccepted(quest.id)) return false;
     const key = `${quest.condition.type}:${quest.condition.targetId}`;
     return this.completedConditions.has(key);
   }
