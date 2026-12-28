@@ -49,7 +49,7 @@ let sharedManifest: CharactersManifest | null = null;
 type AnimatorOverrides = Record<string, Record<string, string>>;
 let overrides: AnimatorOverrides = {};
 const overrideKeys: Partial<Record<AnimAction, string>> = {
-  attack: 'Attack1', skill: 'SAttack1', stand1: 'Idle', walk: 'Walk',
+  attack: 'Attack1', skill: 'SAttack1', stand2: 'BattleIdle', stand1: 'Idle', walk: 'Walk',
   hit: 'Hit', parry: 'Parry', die: 'Dead', work1: 'Work1', sit: 'Zuo',
   rest1: 'Meditation1', rest2: 'Rest', qianxing: 'Stealth',
   sitspe1: 'SitLivinga', sitspe2: 'SitLivingb', sitspe3: 'SitLivingc',
@@ -75,6 +75,10 @@ export function getClipMeta(charId: string, dir: 'Z' | 'B', action: AnimAction):
       const mapped = overrides[charId]?.[dir + key];
       if (mapped && sharedClips[mapped]?.f.length) return sharedClips[mapped];
     }
+    if (dir === 'B' && key) {
+      const front = overrides[charId]?.['Z' + key];
+      if (front && sharedClips[front]?.f.length) return sharedClips[front];
+    }
     const fallbackZ = sharedClips[`Z${charId}_${action}`];
     if (fallbackZ && fallbackZ.f.length > 0) return fallbackZ;
   }
@@ -83,7 +87,7 @@ export function getClipMeta(charId: string, dir: 'Z' | 'B', action: AnimAction):
     if (frames && frames.length > 0) {
       return {
         sr: action === 'walk' ? 6 : 5,
-        stop: frames.length / 6,
+        stop: frames.length / (action === 'walk' ? 6 : 5),
         loop:
           action === 'stand1' ||
           action === 'stand2' ||
@@ -138,6 +142,18 @@ function loadSpriteFrame(fileName: string): Promise<Texture | null> {
   return p;
 }
 
+export function clipDuration(meta: AnimationClipMeta): number {
+  return meta.stop > 0 ? meta.stop : meta.f.length / Math.max(1, meta.sr);
+}
+
+// Some clips hold their final sprite beyond the last sampled key.
+export function frameAt(meta: AnimationClipMeta, seconds: number): number {
+  const duration = clipDuration(meta);
+  const t = meta.loop ? seconds % duration : Math.min(duration, seconds);
+  const rate = Math.max(meta.sr, meta.f.length / duration);
+  return Math.min(meta.f.length - 1, Math.floor(t * rate + 1e-7));
+}
+
 interface LoadedClip {
   meta: AnimationClipMeta;
   textures: Texture[];
@@ -190,7 +206,12 @@ export class CharacterAnimator {
         tasks.push(
           Promise.all(meta.f.map(loadSpriteFrame)).then((loaded) => {
             const ok = loaded.filter((t): t is Texture => t !== null);
-            if (owner === this.charId && ok.length > 0) this.clips.set(key, { meta, textures: ok });
+            if (owner !== this.charId || !ok.length) return;
+            // Preserve key positions even if a single frame fails to decode.
+            let previous = ok[0];
+            const textures = loaded.map(t => previous = t ?? previous);
+            this.clips.set(key, { meta, textures });
+            if (this.dir === d && this.action === act) this.clock = 0;
           }),
         );
       }
@@ -202,6 +223,9 @@ export class CharacterAnimator {
     if (this.dir !== dir || this.action !== action) {
       this.dir = dir;
       this.action = action;
+      if (typeof Image !== 'undefined' && !this.clips.has(`${dir}:${action}`)) {
+        void this.preload([action], [dir]);
+      }
       this.clock = 0;
     }
   }
@@ -224,13 +248,7 @@ export class CharacterAnimator {
       this.clips.get(`Z:walk`);
 
     if (!loaded || loaded.textures.length === 0) return null;
-    const sr = Math.max(1, loaded.meta.sr) * speedMultiplier;
-    this.clock += dt * sr;
-
-    const len = loaded.textures.length;
-    const idx = loaded.meta.loop
-      ? Math.floor(this.clock) % len
-      : Math.min(len - 1, Math.floor(this.clock));
-    return loaded.textures[idx];
+    this.clock += Math.max(0, dt * speedMultiplier);
+    return loaded.textures[frameAt(loaded.meta, this.clock)];
   }
 }

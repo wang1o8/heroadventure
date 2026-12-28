@@ -164,6 +164,13 @@ export class AudioManager {
     if (track) this.playBgmTrack(track);
   }
 
+  // Keep scripted music intact while the world clock advances.
+  refreshMapMusic(mapId: string, hour: number, fame: number): void {
+    const current = this.currentBgmTrack;
+    if (!current || !slots['Map_' + mapId]?.some(row => row.includes(current))) return;
+    this.playBgmForMap(mapId, hour, fame);
+  }
+
   beginBattleMusic(track?: string): () => void {
     const previous = this.currentBgmTrack;
     const battle = track && tracks.has(track) ? track : slots.Battle_0[0][0];

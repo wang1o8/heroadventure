@@ -11,7 +11,7 @@ import type {
 import type { CameraController } from '../core/camera';
 import type { CollisionGrid } from '../core/collision';
 import { gridToWorld, worldToGrid } from '../core/isoMath';
-import { CharacterAnimator, getClipMeta, type AnimAction } from './animator';
+import { CharacterAnimator, clipDuration, getClipMeta, type AnimAction } from './animator';
 import type { IsoWorldRenderer } from './renderer';
 
 export interface CombatGridAnchor {
@@ -546,7 +546,7 @@ export class CombatMapOverlay {
       const { dir, scaleX } = resolveFacingOrientation(entry.charId, unit.facing);
       entry.sprite.scale.x = scaleX;
       if (!entry.playingAnim) {
-        entry.animator.setState(dir, 'stand1');
+        entry.animator.setState(dir, 'stand2');
         const tex = entry.animator.sample(0);
         if (tex) entry.sprite.texture = tex;
       }
@@ -681,7 +681,7 @@ export class CombatMapOverlay {
     };
 
     if (typeof Image !== 'undefined') {
-      void animator.preload(['stand1', 'attack', 'skill', 'hit', 'die'], ['Z', 'B']).then(() => {
+      void animator.preload(['stand1', 'stand2', 'attack', 'skill', 'hit', 'die'], ['Z', 'B']).then(() => {
         if (sprite.destroyed) return;
         const tex = animator.sample(0);
         if (tex) {
@@ -725,8 +725,10 @@ export class CombatMapOverlay {
     visual.playingAnim = true;
     const dir = visual.animator.dir;
     visual.animator.setState(dir, action);
-    const durationMs = Math.min(520, Math.max(180, Math.round((meta.f.length / Math.max(4, meta.sr * 1.8)) * 1000)));
-    const stepMs = Math.max(32, Math.round(durationMs / Math.max(1, meta.f.length)));
+    const first = visual.animator.sample(0);
+    if (first) visual.sprite.texture = first;
+    const durationMs = Math.ceil(clipDuration(meta) * 1000 / 1.8);
+    const stepMs = Math.max(16, Math.floor(durationMs / Math.max(1, meta.f.length)));
 
     await new Promise<void>((resolve) => {
       let elapsed = 0;
@@ -739,7 +741,7 @@ export class CombatMapOverlay {
           resolve();
           return;
         }
-        const tex = visual.animator.sample(stepMs / 1000, 1.8);
+        const tex = elapsed + stepMs < durationMs ? visual.animator.sample(stepMs / 1000, 1.8) : null;
         if (tex) visual.sprite.texture = tex;
         elapsed += stepMs;
         if (elapsed >= durationMs) {
@@ -748,7 +750,7 @@ export class CombatMapOverlay {
           this.activeTimers.delete(interval);
           visual.playingAnim = false;
           if (kind !== 'die') {
-            visual.animator.setState(dir, 'stand1');
+            visual.animator.setState(dir, 'stand2');
             const standTex = visual.animator.sample(0);
             if (standTex) visual.sprite.texture = standTex;
           }

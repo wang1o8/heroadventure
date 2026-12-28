@@ -156,6 +156,7 @@ let lastBattleVictoryResult: CombatResult | null = null;
 let lastBattleEnemyNames: string[] = [];
 let handbookAchievements: Achievement[] = [];
 let activeCustomDiffScore = 0;
+let lastMusicHour = -1;
 let lastTickQuarter = -1;
 let lastTickDay = -1;
 let sitAccumSec = 0;
@@ -4795,6 +4796,10 @@ async function bootstrap(): Promise<void> {
       if (!isModalOpen()) {
         const isRecovering = sitManager.sitting || meditationManager.meditating;
         timeSystem.tick(isRecovering ? dt * 5 : dt);
+        if (currentMap && lastMusicHour !== timeSystem.hour) {
+          if (lastMusicHour >= 0) audio.refreshMapMusic(currentMap.id, timeSystem.hour, getFameLevel(heroProfile.fame));
+          lastMusicHour = timeSystem.hour;
+        }
         worldInteractables.onDayChanged(timeSystem.day);
         const qNow = quarterOfDay(timeSystem.hour);
         if (qNow !== lastTickQuarter || timeSystem.day !== lastTickDay) {

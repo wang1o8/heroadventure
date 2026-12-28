@@ -2,7 +2,7 @@ import { Assets, Container, Graphics, Sprite, Text, TextStyle, Texture } from 'p
 import type { CameraController } from '../core/camera';
 import { gridToWorld } from '../core/isoMath';
 import type { DialogStep } from '../story/storyEngine';
-import { CharacterAnimator, type AnimAction } from './animator';
+import { CharacterAnimator, getClipMeta, type AnimAction } from './animator';
 import type { HeroController } from './hero';
 import type { NpcManager, SpawnedNpc } from './npcManager';
 
@@ -59,6 +59,7 @@ interface ActiveMove {
   targetA: number;
   targetB: number;
   speedPx: number;
+  action: AnimAction;
 }
 
 interface EmoteBubble {
@@ -90,6 +91,13 @@ const EMOTE_STYLE = new TextStyle({
 });
 
 const EMOTE_GLYPHS: Record<string, { sym: string; color: number }> = {
+  ganga: { sym: '…', color: 0xd6f4ff },
+  duihua: { sym: '⋯', color: 0xfff0b8 },
+  kaiqiao: { sym: '💡', color: 0xffeb68 },
+  lingluan: { sym: '?!', color: 0xe6e0d4 },
+  haose: { sym: '😍', color: 0xffd4e2 },
+  zhongdu: { sym: '☠', color: 0xd6ffa8 },
+  shuijiao: { sym: 'Zz', color: 0xd9ecff },
   chijing: { sym: '❗', color: 0xfff0b8 },
   jingya: { sym: '❗', color: 0xfff0b8 },
   fennu: { sym: '💢', color: 0xffd2c4 },
@@ -188,6 +196,7 @@ export class StoryDirector {
   private readonly pausedSchedules = new Set<number>();
   private bubbleTex: Texture | null = null;
   private active = false;
+  private cameraActor: number | null = null;
   private callbacks: StoryDirectorCallbacks;
 
   cameraFocus: { a: number; b: number; x: number; y: number } | null = null;
@@ -236,6 +245,7 @@ export class StoryDirector {
     }
     this.staged.clear();
     this.active = false;
+    this.cameraActor = null;
     const layer = this.getEntityLayer();
     for (const actor of this.tempActors.values()) {
       layer.removeChild(actor.container);
@@ -316,7 +326,7 @@ export class StoryDirector {
     const res = this.npcManager.findByUid(uid);
     if (res) {
       res.sprite.scale.x = dir === 'Z' ? (facingRight ? 1 : -1) : (facingRight ? -1 : 1);
-      res.animator.setState(dir, 'stand1');
+      res.animator.setState(dir, res.animator.action);
     }
   }
 
@@ -456,13 +466,19 @@ export class StoryDirector {
         const src = this.npcManager.findByUid(srcUid) ?? this.tempActors.get(srcUid);
         const pos = this.getActorCoords(srcUid) ?? { a: this.hero.a + 1, b: this.hero.b + 1, x: this.hero.x, y: this.hero.y };
         const name = src && 'def' in src ? src.def.name : src ? src.name : `Nhân vật #${tempUid}`;
-        const spriteId = src && 'def' in src ? src.def.spriteId : step.sp ?? '277';
+        const spriteId = src && 'def' in src ? src.def.spriteId : src?.animator.charId ?? step.sp ?? '277';
         this.spawnActor(tempUid, name, spriteId || '100', pos.a, pos.b, step.dir ?? 0);
         break;
       }
 
       case 'despawn':
         if (step.uid) {
+          this.actionTimers.delete(step.uid);
+          this.moves.delete(step.uid);
+          if (this.cameraActor === step.uid) {
+            this.cameraActor = null;
+            this.cameraFocus = null;
+          }
           const resident = this.npcManager.findByUid(step.uid);
           if (resident && this.staged.has(step.uid)) resident.container.visible = false;
           const a = this.tempActors.get(step.uid);
@@ -482,7 +498,11 @@ export class StoryDirector {
           this.actionTimers.delete(uid);
           const temp = this.tempActors.get(uid);
           if (temp) temp.holdPose = false;
-          this.moves.set(uid, { targetA: tx, targetB: ty, speedPx: step.dash ? 320 : 145 });
+          const animator = uid === 0 ? this.hero.animator : temp?.animator ?? this.npcManager.findByUid(uid)?.animator;
+          const action = step.dash && animator && getClipMeta(animator.charId, 'Z', 'unity:Run')
+            ? 'unity:Run' : 'walk';
+          if (animator) void animator.preload([action], ['Z', 'B']);
+          this.moves.set(uid, { targetA: tx, targetB: ty, speedPx: step.dash ? 320 : 145, action });
         }
         break;
       }
@@ -527,7 +547,14 @@ export class StoryDirector {
 
       case 'anim': {
         const uid = step.uid ?? 0;
-        const resolved = resolveUnityAction(step.a ?? '');
+        const raw = step.a?.trim() ?? '';
+        const resolved = resolveUnityAction(raw);
+        const actor = uid === 0 ? this.hero : this.tempActors.get(uid) ?? this.npcManager.findByUid(uid);
+        // Scenario commands name controller states, including their numbered variants.
+        const exact = ('unity:' + (raw === 'DeadLast' ? 'Dead' : raw)) as AnimAction;
+        const direction = actor && 'dir' in actor ? actor.dir : actor?.animator.dir;
+        const clip = actor && getClipMeta(actor.animator.charId, direction ?? 'Z', exact);
+        if (clip) resolved.action = exact;
         if (uid === 0) {
           void this.hero.animator.preload([resolved.action], ['Z', 'B']);
         } else {
@@ -543,7 +570,7 @@ export class StoryDirector {
         }
         this.actionTimers.set(uid, {
           action: resolved.action,
-          remain: 1.15,
+          remain: clip && clip.stop > 0 ? clip.stop : 1.15,
           holdPose: resolved.holdPose,
           holdLastFrame: resolved.holdLastFrame,
           snappedLast: false,
@@ -558,6 +585,7 @@ export class StoryDirector {
       case 'cam': {
         const uid = step.uid ?? 0;
         const pos = uid > 0 ? this.getActorCoords(uid) : null;
+        this.cameraActor = pos ? uid : null;
         if (pos) {
           this.cameraFocus = { ...pos };
           if (step.fast) this.camera.snapToTarget(pos.a, pos.b, pos.x, pos.y);
@@ -597,6 +625,7 @@ export class StoryDirector {
         const uid = step.uid ?? 0;
         const spkPos = this.getActorCoords(uid);
         if (spkPos) {
+          this.cameraActor = uid;
           this.cameraFocus = { ...spkPos };
           if (uid > 0) {
             this.setActorFacing(uid, this.hero.x - spkPos.x, this.hero.y - spkPos.y);
@@ -756,7 +785,7 @@ export class StoryDirector {
       if (uid === 0) {
         this.hero.place(na, nb);
         this.setActorFacing(0, dx, dy);
-        this.hero.sampleStoryFrame(dt, step < 1 ? 'walk' : 'stand1');
+        this.hero.sampleStoryFrame(dt, step < 1 ? mv.action : 'stand1');
       } else {
         const temp = this.tempActors.get(uid);
         if (temp) {
@@ -766,7 +795,7 @@ export class StoryDirector {
           temp.y = ny;
           temp.container.position.set(nx, ny);
           temp.container.zIndex = ny * 100 + 3;
-          temp.action = step < 1 ? 'walk' : 'stand1';
+          temp.action = step < 1 ? mv.action : 'stand1';
           this.setActorFacing(uid, dx, dy);
         } else {
           const res: SpawnedNpc | null = this.npcManager.findByUid(uid);
@@ -778,7 +807,10 @@ export class StoryDirector {
             res.container.position.set(nx, ny);
             res.container.zIndex = ny * 100 + 2;
             this.setActorFacing(uid, dx, dy);
-            res.animator.setState(dy < 0 ? 'B' : 'Z', step < 1 ? 'walk' : 'stand1');
+            res.animator.setState(dy < 0 ? 'B' : 'Z', step < 1 ? mv.action : 'stand1');
+            // Ordinary NPC simulation is paused during scenes.
+            const frame = res.animator.sample(dt, 1);
+            if (frame && !res.sprite.destroyed) res.sprite.texture = frame;
           }
         }
       }
@@ -803,7 +835,10 @@ export class StoryDirector {
         if (temp) {
           temp.action = act;
           temp.holdPose = at.holdPose && keepActive;
-          if (sampleDt > dt) temp.animator.sample(sampleDt, 1.0);
+          if (sampleDt > dt) {
+            temp.animator.setState(temp.dir, act);
+            temp.animator.sample(sampleDt, 1.0);
+          }
         }
         const res = this.npcManager.findByUid(uid);
         if (res) {
@@ -847,6 +882,7 @@ export class StoryDirector {
       const progress = 1 - Math.max(0, em.remain) / em.maxDur;
       if (pos) {
         const bounce = Math.sin(progress * Math.PI * 3) * 4 * (1 - progress);
+        em.container.zIndex = pos.y * 100 + 80;
         em.container.position.set(pos.x, pos.y - 92 - progress * 10 + bounce);
       }
       em.container.alpha = em.remain < 0.35 ? Math.max(0, em.remain / 0.35) : 1;
@@ -887,6 +923,7 @@ export class StoryDirector {
         this.camera.zoom += diff * Math.min(1, dt * 6);
       }
     }
+    if (this.cameraActor !== null) this.cameraFocus = this.getActorCoords(this.cameraActor);
     if (this.cameraFocus) {
       this.camera.update(dt, this.cameraFocus.a, this.cameraFocus.b, this.cameraFocus.x, this.cameraFocus.y);
     }
