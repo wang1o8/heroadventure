@@ -3,6 +3,7 @@ import type { CameraController } from '../core/camera';
 import { gridToWorld } from '../core/isoMath';
 import type { DialogStep } from '../story/storyEngine';
 import { CharacterAnimator, getClipMeta, type AnimAction } from './animator';
+import { npcSprite } from './npcAppearance';
 import type { HeroController } from './hero';
 import type { NpcManager, SpawnedNpc } from './npcManager';
 
@@ -451,7 +452,7 @@ export class StoryDirector {
           this.spawnActor(
             step.uid,
             step.n ?? `Nhân vật #${step.uid}`,
-            step.sp || this.npcManager.findByUid(step.uid)?.def.spriteId || '277',
+            npcSprite(step.uid, step.sp || this.npcManager.findByUid(step.uid)?.def.spriteId),
             step.x ?? 0,
             step.y ?? 0,
             step.dir ?? 0,
@@ -466,7 +467,7 @@ export class StoryDirector {
         const src = this.npcManager.findByUid(srcUid) ?? this.tempActors.get(srcUid);
         const pos = this.getActorCoords(srcUid) ?? { a: this.hero.a + 1, b: this.hero.b + 1, x: this.hero.x, y: this.hero.y };
         const name = src && 'def' in src ? src.def.name : src ? src.name : `Nhân vật #${tempUid}`;
-        const spriteId = src && 'def' in src ? src.def.spriteId : src?.animator.charId ?? step.sp ?? '277';
+        const spriteId = npcSprite(srcUid, src && 'def' in src ? src.def.spriteId : src?.animator.charId ?? step.sp);
         this.spawnActor(tempUid, name, spriteId || '100', pos.a, pos.b, step.dir ?? 0);
         break;
       }

@@ -10,6 +10,7 @@ import { findPath } from '../core/pathfinding';
 import { RelationStore } from '../core/relations';
 import type { GridPoint, NpcDef } from '../types';
 import { CharacterAnimator } from './animator';
+import { loadResidentPose, npcSprite } from './npcAppearance';
 import type { Resident } from './npcCalendar';
 
 export const NPC_INTERACT_RADIUS = 96;
@@ -454,7 +455,7 @@ export class NpcManager {
       const shadow = new Graphics();
       shadow.ellipse(0, 0, 15, 6).fill({ color: 0x16110e, alpha: 0.45 });
 
-      const animator = new CharacterAnimator(def.spriteId || '277');
+      const animator = new CharacterAnimator(npcSprite(def.uid, def.spriteId));
 
       // Crisp white outline/glow silhouette behind NPC sprite (only shown when nearest in range)
       const highlightSprite = new Sprite(Texture.EMPTY);
@@ -569,12 +570,8 @@ export class NpcManager {
       };
       this.spawned.push(entry);
 
-      if (def.uid === 10084 || def.uid === 10092) void animator.preload(['sit']);
-    if (route.points.length > 1 || resident.slot || hostile) void animator.preload(['walk'], ['Z', 'B']);
-      if (route.points.some((p) => p.work)) void animator.preload(['work1'], ['Z', 'B']);
-      void animator.preload(['stand1'], ['Z', 'B']).then(() => {
+      void loadResidentPose(animator, () => sp.destroyed).then((tex) => {
         if (sp.destroyed) return;
-        const tex = animator.sample(0);
         if (tex) {
           sp.texture = tex;
           const side = sp.scale.x < 0 ? -1 : 1;
@@ -588,20 +585,10 @@ export class NpcManager {
           alertText.position.set(0, -h - 24);
           dot.clear();
           this.layoutLabels(relations);
-        } else {
-          const fb = new CharacterAnimator('277');
-          void fb.preload(['stand1'], ['Z']).then(() => {
-            const ft = fb.sample(0);
-            if (ft && !sp.destroyed) {
-              sp.texture = ft;
-              sp.scale.set(1, 1);
-              sp.alpha = 1;
-              highlightSprite.texture = ft;
-              highlightSprite.scale.set(1.07, 1.04);
-              this.layoutLabels(relations);
-            }
-          });
         }
+        if (def.uid === 10084 || def.uid === 10092) void animator.preload(['sit']);
+        if (route.points.length > 1 || resident.slot || hostile) void animator.preload(['walk'], ['Z', 'B']);
+        if (route.points.some((p) => p.work)) void animator.preload(['work1'], ['Z', 'B']);
       });
     }
     this.refreshRelationColors(relations);

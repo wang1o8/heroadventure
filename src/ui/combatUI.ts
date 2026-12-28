@@ -402,6 +402,17 @@ export class CombatUI {
     this.render();
   }
 
+  // A movement order never falls through to the selected skill, item or combo.
+  handleMoveClick(gx: number, gy: number): boolean {
+    if (!this.isOpen || this.busy || this.autoBattle || this.engine.phase !== 'battle') return false;
+    const actor = this.engine.activeUnit;
+    if (!actor || actor.team !== 'player' || (actor.isAllyNpc && !actor.controllable)) return false;
+    if (!this.engine.moveUnit(actor, gx, gy)) return false;
+    this.hoveredCell = null;
+    this.render();
+    return true;
+  }
+
   async handleMapCellClick(gx: number, gy: number): Promise<void> {
     if (!this.isOpen) return;
     await this.handleCellClick(gx, gy);
@@ -696,7 +707,7 @@ export class CombatUI {
     const dyn = this.dynamicSkillsProvider?.();
     this.skills = dyn && dyn.length > 0 ? dyn : this.baseSkills;
     const allies = this.partyAlliesProvider?.() ?? [];
-    const anchor = this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
+    const anchor = enc.worldSpawns?.anchor ?? this.anchorProvider?.() ?? { originA: 0, originB: 0, blockedCells: new Set<string>() };
     this.engine.setTerrainBlockedCells(anchor.blockedCells);
     this.engine.swornAllyIds = this.resourcesProvider?.getSwornIds?.() ?? [];
     this.restoreMusic = this.audio.beginBattleMusic?.();
@@ -1901,6 +1912,9 @@ export class CombatUI {
     this.roundEl.textContent = isFormation
       ? 'Chuẩn Bị Đội Hình'
       : `Hiệp ${this.engine.round} · Thanh Tập Khí`;
+    if (isPlayerTurn && !this.engine.hasMoved && !this.autoBattle) {
+      this.roundEl.textContent += ' · Chuột phải đi · Chuột trái dùng chiêu';
+    }
     this.btnEndTurn.disabled = !isPlayerTurn || this.busy;
     if (this.btnFlee) {
       this.btnFlee.disabled = (!isFormation && (!isPlayerTurn || this.busy)) || !this.engine.couldRetreat;
@@ -2099,6 +2113,10 @@ export class CombatUI {
             ) {
               this.render();
             }
+          });
+          cell.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            this.handleMoveClick(x, y);
           });
           cell.addEventListener('click', () => void this.handleCellClick(x, y));
 

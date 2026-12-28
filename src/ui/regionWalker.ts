@@ -8,6 +8,7 @@ const clamp = (n:number) => Math.max(0, Math.min(100,n));
 // Store map percentages, not screen pixels, so resizing never moves the hero.
 export class RegionWalker {
   private position?: Point;
+  private approached = new Set<string>();
   private origin = '';
   private destination?: Point;
   private dispose?: () => void;
@@ -27,12 +28,14 @@ export class RegionWalker {
   walkTo(point: Point) { this.destination = point; }
 
   mount(layer: HTMLElement, region: string, from: string, places: Location[], avatar: string,
-        onNear: (id:string | undefined) => void) {
+        onNear: (id:string | undefined) => void,
+        onMove?: (position: Point, approached: Set<string>) => void) {
     this.stop();
     const origin = region + ':' + from;
     if (!this.position || this.origin !== origin) {
       const start = places.find(p => p.mapId === from);
       this.position = {xPct:start?.xPct ?? 50,yPct:start?.yPct ?? 50};
+      this.approached.clear();
       this.origin = origin;
     }
     const pos = this.position;
@@ -75,7 +78,7 @@ export class RegionWalker {
       const pressed = (a:string,b:string) => Number(held.has(a)||held.has(b));
       let dx = pressed('d','arrowright')-pressed('a','arrowleft');
       let dy = pressed('s','arrowdown')-pressed('w','arrowup');
-      const step = dt * (held.has('shift') ? 0.56 : 0.3) * w;
+      const step = dt * (held.has('shift') ? 0.27 : 0.15) * w;
       let distance = step;
       if (dx || dy) this.destination = undefined;
       if (this.destination) {
@@ -90,8 +93,10 @@ export class RegionWalker {
       target.hidden = !this.destination;
       const len = Math.hypot(dx,dy);
       if (len) {
+        const oldX = pos.xPct, oldY = pos.yPct;
         pos.xPct = clamp(pos.xPct + dx/len*distance*100/w);
         pos.yPct = clamp(pos.yPct + dy/len*distance*100/h);
+        if (oldX !== pos.xPct || oldY !== pos.yPct) onMove?.(pos, this.approached);
         if (Math.abs(dy)>0.01) direction = dy<0?'B':'Z';
         if (Math.abs(dx)>0.01) sprite.style.transform = dx<0?'scaleX(-1)':'';
       }

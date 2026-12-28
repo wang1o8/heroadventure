@@ -398,6 +398,14 @@ export class CombatMapOverlay {
 
         const alpha = kind === 'gray' ? 0.45 : 0.78;
         this.drawTileCell(wx, wy, kind, alpha, gy * 10 + gx);
+        if (moveSet.has(key) && (targetSet.has(key) || aoeSet.has(key))) {
+          // Keep the attack fill and mark the reachable edge independently.
+          const rim = new Graphics();
+          rim.moveTo(wx - 29, wy).lineTo(wx, wy - 14).lineTo(wx + 29, wy)
+            .lineTo(wx, wy + 14).closePath().stroke({ color: 0x83ff95, width: 1.8, alpha: 0.95 });
+          rim.zIndex = 100;
+          this.tileContainer.addChild(rim);
+        }
 
         if (isHovered) {
           this.drawTileCell(wx, wy, 'light', 0.62, gy * 10 + gx + 100);

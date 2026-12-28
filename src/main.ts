@@ -1,3 +1,5 @@
+import { planWorldSpawns } from './combat/worldSpawns';
+import { GRID_COLS, GRID_ROWS } from './combat/combatEngine';
 import { dailyEncounters, type DailyEncounters } from './core/dailyEncounters';
 import { companionActions } from './story/companionActions';
 import { factionActions } from './story/factionActions';
@@ -165,6 +167,7 @@ let pendingInteractNode: WorldInteractable | null = null;
 let activeMiningInteractable: WorldInteractable | null = null;
 let hostileAggroCooldown = 0;
 let activeBattleNpc: NpcDef | null = null;
+let activeBattlePack: NpcDef[] = [];
 const subduedToday = new Set<string>();
 const defeatedEnemiesToday = new Set<string>();
 
@@ -182,6 +185,7 @@ function restoreEncounters(day: number, data?: DailyEncounters) {
   for (const id of state.defeated) defeatedEnemiesToday.add(id);
   hostileAggroCooldown = state.cooldown;
   activeBattleNpc = null;
+  activeBattlePack = [];
   lastBattleResultCode = null;
   lastSchedule = '';
 }
@@ -511,10 +515,8 @@ function buildHeadlessStoryCallbacks(): StoryExecutionCallbacks & Required<Pick<
     },
     onNpcExp: (uid, amount) => { scenario.addTagNum(`npc:${uid}:exp`, amount); },
     onMapIcon: (mapId, show) => {
-      if (show) {
-        worldDiscovery.recordVisit(mapId, worldMapUI.findRegionForMap(mapId));
-        syncDiscovery();
-      }
+      worldDiscovery.setMapIcon(mapId, show, worldMapUI.findRegionForMap(mapId));
+      syncDiscovery();
     },
     onCabIcon: () => {},
     onCabCancel: () => {},
@@ -597,6 +599,8 @@ function getVisibleGateways(map: MapData): MapData['gateways'] {
 }
 
 function syncDiscovery(): void {
+  // Older custom-difficulty saves enabled every icon, including quest-only sites.
+  if (!adminMode.enabled) worldDiscovery.freeExplore = false;
   worldDiscovery.syncWithStory(
     scenario.flags,
     (id) => dlcSystem.isEnabled(id),
@@ -1077,7 +1081,25 @@ function openNpcBattle(npc: NpcDef, mode: 'spar' | 'hostile' | 'ambush'): void {
   relationsUI.close();
   characterUI.close();
   killStanceActive = false;
+  const lead = npcManager.spawned.find(n => n.def.id === npc.id);
+  const distanceSq = (pos: { a:number; b:number }) => (pos.a - hero.a) ** 2 + (pos.b - hero.b) ** 2;
+  const nearbyAllies = mode === 'spar' || !npc.factionId ? [] : npcManager.spawned
+    .filter(n => n.def.id !== npc.id && n.def.factionId === npc.factionId &&
+      !subduedToday.has(n.def.id) && !defeatedEnemiesToday.has(n.def.id) &&
+      !heroProfile.partyIds.has(n.def.id) && n.stunRemain <= 0 && distanceSq(n) <= 64)
+    .sort((a,b) => distanceSq(a) - distanceSq(b))
+    .slice(0, 2);
+  const worldSpawns = mode !== 'spar' && lead && collision
+    ? planWorldSpawns(hero, [lead, ...nearbyAllies], Math.min(5, buildCombatPartyAllies().length),
+        GRID_COLS, GRID_ROWS, (a,b) => collision!.isWalkable(a,b))
+    : undefined;
+  if (mode !== 'spar' && lead && collision && !worldSpawns) {
+    npcManager.setAggroGrace(4);
+    showToast('Không đủ chỗ giao đấu. Hãy di chuyển đến nơi rộng hơn.', 3200);
+    return;
+  }
   activeBattleNpc = npc;
+  activeBattlePack = nearbyAllies.map(n => n.def);
   const participantIds = new Set<string>([npc.id]);
   if (npc.uid) participantIds.add(String(npc.uid));
   if (mode === 'hostile' || mode === 'ambush') {
@@ -1106,42 +1128,31 @@ function openNpcBattle(npc: NpcDef, mode: 'spar' | 'hostile' | 'ambush'): void {
       spd: 12 + Math.min(12, player.level + (isBeast ? 2 : 0)),
       moveRange: isBeast ? 4 : 3,
       attackRange: 1,
-      gx: 5,
-      gy: 2,
+      gx: worldSpawns?.enemies[0].gx ?? 5,
+      gy: worldSpawns?.enemies[0].gy ?? 2,
     },
   ];
 
-  // Pull up to 1 nearby packmate / same-faction ally into hostile battles (authentic Hero's Adventure pack combat!)
-  if (mode !== 'spar' && npc.factionId) {
-    const nearbyAllies = npcManager.spawned
-      .filter(
-        (n) =>
-          n.def.id !== npc.id &&
-          n.def.factionId === npc.factionId &&
-          (n.a - hero.a) ** 2 + (n.b - hero.b) ** 2 <= 64,
-      )
-      .slice(0, 2);
-    const slots: Array<[number, number]> = [[5, 1], [5, 3]];
-    nearbyAllies.forEach((ally, idx) => {
-      participantIds.add(ally.def.id);
-      if (ally.def.uid) participantIds.add(String(ally.def.uid));
-      enemies.push({
-        id: `e_${ally.def.id}`,
-        name: ally.def.name,
-        sprite: `./assets/sprites/Z${ally.def.spriteId || '100'}_stand1_01.png`,
-        maxHp: Math.round(baseHp * 0.85),
-        atk: Math.round(((isBeast ? 25 : 28) + player.level * 3.5)),
-        def: Math.round(8 + player.level * 1.5),
-        spd: 11 + Math.min(10, player.level),
-        moveRange: isBeast ? 4 : 3,
-        attackRange: 1,
-        gx: slots[idx][0],
-        gy: slots[idx][1],
-      });
+  nearbyAllies.forEach((ally, idx) => {
+    participantIds.add(ally.def.id);
+    if (ally.def.uid) participantIds.add(String(ally.def.uid));
+    enemies.push({
+      id: `e_${ally.def.id}`,
+      name: ally.def.name,
+      sprite: `./assets/sprites/Z${ally.def.spriteId || '100'}_stand1_01.png`,
+      maxHp: Math.round(baseHp * 0.85),
+      atk: Math.round(((isBeast ? 25 : 28) + player.level * 3.5)),
+      def: Math.round(8 + player.level * 1.5),
+      spd: 11 + Math.min(10, player.level),
+      moveRange: isBeast ? 4 : 3,
+      attackRange: 1,
+      gx: worldSpawns?.enemies[idx + 1].gx ?? 5,
+      gy: worldSpawns?.enemies[idx + 1].gy ?? (idx === 0 ? 1 : 3),
     });
-  }
+  });
 
   const enc: EncounterDef = {
+    worldSpawns,
     id: `npc_${mode}_${npc.id}`,
     name:
       mode === 'spar'
@@ -1700,6 +1711,10 @@ const worldMapUI = new WorldMapUI({
   isDlcEnabled: (dlcId) => dlcSystem.isEnabled(dlcId),
   isMapLocked: (mapId, mapName) => isMapLocked(mapId, mapName),
   getDiscovery: () => worldDiscovery,
+  onDiscover: (name) => {
+    syncDiscovery();
+    showToast(`Đã khám phá ${name}`, 2200);
+  },
   getTravelCost: (fromId, toId) => computeOverworldTravelCost(fromId, toId),
   onOpenPagoda: () => {
     audio.playUi('door');
@@ -2453,6 +2468,10 @@ const combatUI = new CombatUI(
     let dropTxt = '';
     if (activeBattleNpc && !res.encounterId.startsWith('npc_spar_')) {
       subduedToday.add(activeBattleNpc.id);
+      for (const member of activeBattlePack) {
+        subduedToday.add(member.id);
+        if (member.isWildBeast || (member.isBandit && !member.uid)) defeatedEnemiesToday.add(member.id);
+      }
     }
     if (activeBattleNpc && (activeBattleNpc.isWildBeast || (activeBattleNpc.isBandit && !activeBattleNpc.uid))) {
       defeatedEnemiesToday.add(activeBattleNpc.id);
@@ -2462,9 +2481,11 @@ const combatUI = new CombatUI(
         player.addItem(loot.id, 1);
         dropTxt = `, rơi 【${loot.name}】`;
       }
-      syncResidents(true);
     }
+    if (activeBattleNpc && (defeatedEnemiesToday.has(activeBattleNpc.id) ||
+        activeBattlePack.some(n => defeatedEnemiesToday.has(n.id)))) syncResidents(true);
     activeBattleNpc = null;
+    activeBattlePack = [];
     npcManager.setAggroGrace(4.0);
     syncDiscovery();
     refreshPlayerBadge();
@@ -2484,6 +2505,7 @@ const combatUI = new CombatUI(
     lastBattleResultCode = reason === 'victory' ? 0 : reason === 'defeat' ? 1 : 3;
     if (activeBattleNpc && (reason === 'defeat' || reason === 'flee' || reason === 'manual')) subduedToday.add(activeBattleNpc.id);
     activeBattleNpc = null;
+    activeBattlePack = [];
     storyEngine.lastBattleResult = lastBattleResultCode;
     hostileAggroCooldown = 6;
     npcManager.setAggroGrace(5.5);
@@ -3058,7 +3080,17 @@ function bindEvents(): void {
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   window.addEventListener('blur', () => keys.clear());
 
+  gameRoot.addEventListener('contextmenu', (e) => {
+    if (combatUI.isOpen && !isNonCombatModalOpen()) e.preventDefault();
+  });
   gameRoot.addEventListener('pointerdown', (e) => {
+    if (e.button === 2 && combatUI.isOpen && !isNonCombatModalOpen()) {
+      e.preventDefault();
+      if (dragStart) return;
+      const cell = combatMapOverlay.pickScreenPoint(e.clientX, e.clientY, camera, gameRoot.getBoundingClientRect());
+      if (cell) combatUI.handleMoveClick(cell[0], cell[1]);
+      return;
+    }
     if (e.button !== 0 || isNonCombatModalOpen()) return;
     dragStart = { x: e.clientX, y: e.clientY, moved: false };
     gameRoot.setPointerCapture(e.pointerId);
@@ -3787,7 +3819,7 @@ async function bootstrap(): Promise<void> {
         if (profile.traitIds.length > 0) {
           heroProfile.activeTraitIds = [...profile.traitIds];
         }
-        worldDiscovery.reset(isAdmin || profile.difficultyId === 'diff100');
+        worldDiscovery.reset(isAdmin);
         if (profile.difficultyId === 'diff100') {
           heroProfile.freeAttrPoints += 10;
           heroProfile.daoPoints += 5;
@@ -4169,7 +4201,7 @@ async function bootstrap(): Promise<void> {
           }, 0);
         }
         if (closedId === 'Role1-3' && currentMap?.id === '1301') {
-          worldDiscovery.recordVisit('1100', '1000');
+          worldDiscovery.setMapIcon('1100', true, '1000');
           worldDiscovery.recordVisit('1400', '1000');
           syncDiscovery();
           showToast('✦ Đêm đầu tại Phá Miếu đã qua — hãy ra cửa Miếu Hoang tiến về Mê Tung Lâm & Vô Danh Tiểu Thôn!', 4200);
@@ -4236,10 +4268,8 @@ async function bootstrap(): Promise<void> {
           notifyReact();
         },
         onMapIcon: (mapId, show) => {
-          if (show) {
-            worldDiscovery.recordVisit(mapId, worldMapUI.findRegionForMap(mapId));
-            syncDiscovery();
-          }
+          worldDiscovery.setMapIcon(mapId, show, worldMapUI.findRegionForMap(mapId));
+          syncDiscovery();
         },
         onTravel: (mapId, pos) => {
           if (mapId === '600') {

@@ -139,6 +139,10 @@ function loadSpriteFrame(fileName: string): Promise<Texture | null> {
   });
 
   textureCache.set(fileName, p);
+  // A timeout during a map transition must not poison later loads of this frame.
+  void p.then(tex => {
+    if (!tex && textureCache.get(fileName) === p) textureCache.delete(fileName);
+  });
   return p;
 }
 

@@ -18,6 +18,7 @@ export interface WorldMapCallbacks {
   getHeroNormalizedPos: () => { xPct: number; yPct: number } | null;
   isDlcEnabled: (dlcId: string) => boolean;
   isMapLocked?: (mapId: string, mapName?: string) => boolean;
+  onDiscover?: (name: string) => void;
   getDiscovery: () => WorldDiscovery;
   getTravelCost?: (fromMapId: string, toMapId: string) => TravelCost;
   onTravel: (mapId: string, fromMapId?: string, cost?: TravelCost) => void;
@@ -299,7 +300,7 @@ export class WorldMapUI {
 
     const layer = this.stageEl.querySelector<HTMLElement>('#ow-pins-layer')!;
     const canUseOverworldTravel = this.canUseOverworldTravel();
-    for (const loc of locs) {
+    const addPin = (loc: OverworldLocationDef) => {
       const isSelected = selectedLoc?.mapId === loc.mapId;
       const isCurrent = loc.mapId === this.currentMapId;
       const tempLabel = discovery.getTempLabel(loc.mapId);
@@ -373,6 +374,9 @@ export class WorldMapUI {
       node.classList.toggle('south-edge',loc.yPct > 85);
       layer.appendChild(node);
     }
+    locs.forEach(addPin);
+    const candidates = allRegionLocs.filter(l => l.playable && !locs.includes(l)
+      && !this.callbacks.isMapLocked?.(l.mapId, l.name));
     this.walker.mount(layer, region.id, this.currentMapId, locs, this.callbacks.getHeroPortrait(), id => {
       layer.querySelectorAll<HTMLElement>('.ow-loc').forEach(node => {
         node.classList.toggle('nearby',node.dataset.place===id);
@@ -381,6 +385,21 @@ export class WorldMapUI {
       if (id) {
         this.selectedLocId=id;
         this.renderPreview(id);
+      }
+    }, (position, approached) => {
+      if (!canUseOverworldTravel || !this.isRegionOpen) return;
+      for (const loc of candidates) {
+        if (locs.includes(loc)) continue;
+        const distance = Math.hypot(loc.xPct - position.xPct, loc.yPct - position.yPct);
+        if (distance > 10) approached.delete(loc.mapId);
+        if (distance > 7 || approached.has(loc.mapId)) continue;
+        approached.add(loc.mapId);
+        if (!discovery.tryDiscover(loc.mapId, region.id)) continue;
+        locs.push(loc);
+        addPin(loc);
+        const caption = this.stageEl.querySelector('.ow-region-caption strong');
+        if (caption) caption.textContent = `${region.name} · Đã mở ${locs.length}/${allRegionLocs.length} địa điểm`;
+        this.callbacks.onDiscover?.(loc.name);
       }
     });
   }

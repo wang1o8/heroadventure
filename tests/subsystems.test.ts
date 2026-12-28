@@ -1115,8 +1115,8 @@ describe('R2/R3/R5 Restored & Zero-CJK Subsystem Contracts', () => {
     expect(wd.isRegionUnlocked('1002')).toBe(false);
     expect(wd.isLocationVisible('20100', '1100')).toBe(false);
     expect(wd.isLocationVisible('20200', '1100')).toBe(false);
-    // Visiting major hubs later shouldn't close Act-1 temp spot 1600 before M1600-1 completes
-    expect(wd.isTempActive('1600')).toBe(true);
+    // The village introduction does not contain a Thập Tự Pha mapicon.
+    expect(wd.isTempActive('1600')).toBe(false);
 
     // Completing Phá Miếu (Role1-6) OR reaching fameLevel >= 2 (100+ pts) unlocks Sở Tương & Trung Châu
     wd.syncWithStory(new Set(['Role1-6']), () => false, new Set(['Role1-6']), 0);

@@ -457,6 +457,17 @@ export class CombatEngine {
     });
 
     this.units = [hero, ...allyUnits, ...enemies];
+    const layout = encounter.worldSpawns;
+    if (layout) {
+      this.terrainBlockedCells = new Set(layout.anchor.blockedCells);
+      Object.assign(hero, layout.hero);
+      allyUnits.forEach((u, i) => Object.assign(u, layout.allies[i]));
+      enemies.forEach((u, i) => Object.assign(u, layout.enemies[i]));
+      for (const unit of this.units) {
+        const target = unit.team === 'enemy' ? hero : enemies[0];
+        if (target) unit.facing = dirFromDelta(target.gx - unit.gx, target.gy - unit.gy, unit.facing);
+      }
+    }
     this.relocateEntitiesOutOfTerrainBlockedCells();
     this.advanceToNextLivingTurn();
   }

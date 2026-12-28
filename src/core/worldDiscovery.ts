@@ -18,19 +18,19 @@ export const TEMP_QUEST_LOCATIONS: TempLocationRule[] = [
   {
     mapId: '1600',
     label: 'Thập Tự Pha (Sự kiện ngắn hạn)',
-    openFlags: ['Role1-6', 'Main10099-1', 'visited_1100'],
+    openFlags: ['R20004-2', 'M1000-5'],
     closeFlags: ['M1600-1'],
   },
   {
     mapId: '5003',
     label: 'Trà Than (Hẹn trà ngắn hạn)',
-    openFlags: ['Main10099-1', 'M1100-1'],
-    closeFlags: ['M5003-0'],
+    openFlags: ['M5003-0'],
+    closeFlags: [],
   },
   {
     mapId: '5001',
     label: 'Bãi Tha Ma (Truy tung ngắn hạn)',
-    openFlags: ['visited_20200', 'M20200-0'],
+    openFlags: ['Pick-6'],
     closeFlags: ['R10099-3'],
   },
   {
@@ -58,7 +58,27 @@ function computeFameLevel(pts: number): number {
 const INITIAL_MAPS = ['1100', '1400', '1301'];
 const INITIAL_REGIONS = ['1000'];
 
+// Ordinary outdoor landmarks only. Scripted sites, secret rooms and instances
+// require their own mapicon action or an actual visit.
+const SCOUTABLE = new Set([
+  '5007','5014','2100','2170','2010','2060','1500','2080','5008','5025',
+  '2030','2110','2020','2040','2090','5009','2070','2050','5033','6000','5060','5063','5066',
+]);
+
+// Old builds added the entire group on Main10099-1 or Role1-6. Preserve any
+// real visit and conservatively keep pins with a matching mapicon source.
+const LEGACY_GROUP: Record<string, string[]> = {
+  '5007': ['M1600-3','R10049-3-2','R10049-4','R10049-3-1'],
+  '5014': ['R10049-2','M1600-4','R10099-8'],
+  '2100': ['PLD-1-2','PLD-1-3','PLD-1-1','R20004-2','R20005-6','R10042-2','Guide10099-11'],
+  '5061': ['M5061-0'],
+  '2170': ['R10099-2','R20004-2','M1100-10'],
+};
+
 export interface DiscoverySnapshot {
+  version?: number;
+  hiddenIcons?: string[];
+  misses?: [string,number][];
   discoveredMaps: string[];
   discoveredRegions: string[];
   completedTempMaps: string[];
@@ -70,6 +90,9 @@ export class WorldDiscovery {
   private discoveredRegions = new Set<string>(INITIAL_REGIONS);
   private completedTempMaps = new Set<string>();
   private activeTempLabels = new Map<string, string>();
+  private hiddenIcons = new Set<string>();
+  private misses = new Map<string, number>();
+  private legacyGroup = false;
   freeExplore = false;
 
   reset(freeExplore = false): void {
@@ -77,32 +100,39 @@ export class WorldDiscovery {
     this.discoveredRegions = new Set(INITIAL_REGIONS);
     this.completedTempMaps = new Set();
     this.activeTempLabels.clear();
+    this.hiddenIcons.clear();
+    this.misses.clear();
+    this.legacyGroup = false;
     this.freeExplore = freeExplore;
   }
 
   recordVisit(mapId: string, regionId?: string): void {
     this.discoveredMaps.add(mapId);
     if (regionId) this.discoveredRegions.add(regionId);
-    // Visiting major hubs reveals their natural immediate neighbors
-    if (mapId === '1100') {
-      this.discoveredMaps.add('1400');
-      this.discoveredMaps.add('1301');
-    } else if (mapId === '20200') {
-      this.discoveredRegions.add('1002');
-      for (const m of ['2020', '2030', '2040', '2150', '500']) this.discoveredMaps.add(m);
-    } else if (mapId === '20100') {
-      this.discoveredRegions.add('1001');
-      for (const m of ['1500', '2060', '2080']) this.discoveredMaps.add(m);
-    } else if (mapId === '20300') {
-      this.discoveredRegions.add('1003');
-      for (const m of ['2010', '2070', '2050', '2090']) this.discoveredMaps.add(m);
-    } else if (mapId === '20400') {
-      this.discoveredRegions.add('1005');
-      this.discoveredMaps.add('2230');
-    } else if (mapId === '20500') {
-      this.discoveredRegions.add('1007');
-      for (const m of ['2320', '2322', '2328', '2330', '5065']) this.discoveredMaps.add(m);
+  }
+
+  setMapIcon(id: string, show: boolean, region?: string): void {
+    if (show) {
+      this.hiddenIcons.delete(id);
+      this.completedTempMaps.delete(id);
+      this.recordVisit(id, region);
+    } else {
+      this.hiddenIcons.add(id);
+      this.activeTempLabels.delete(id);
     }
+  }
+
+  tryDiscover(id: string, region: string, roll = Math.random): boolean {
+    if (!SCOUTABLE.has(id) || !this.isRegionUnlocked(region) || this.hiddenIcons.has(id)
+      || this.isLocationVisible(id) || this.completedTempMaps.has(id)) return false;
+    const misses = this.misses.get(id) ?? 0;
+    if (misses < 2 && roll() >= 0.6) {
+      this.misses.set(id, misses + 1);
+      return false;
+    }
+    this.misses.delete(id);
+    this.recordVisit(id, region);
+    return true;
   }
 
   /**
@@ -122,17 +152,16 @@ export class WorldDiscovery {
     for (const m of INITIAL_MAPS) this.discoveredMaps.add(m);
     this.discoveredRegions.add('1000');
 
-    // Chapter 1 progression inside Vô Danh Địa Khu & local surroundings
-    if (hasStoryOrFlag('Role1-6') || hasStoryOrFlag('visited_1200') || hasStoryOrFlag('M1200-0')) {
-      this.discoveredMaps.add('1200'); // Thanh Phong Trại
-      this.discoveredMaps.add('2170'); // Đại Vương Trại
+    if (this.legacyGroup) {
+      this.legacyGroup = false;
+      if (hasStoryOrFlag('Main10099-1') || hasStoryOrFlag('Role1-6') || hasStoryOrFlag('visited_5061')) {
+        for (const [id, sources] of Object.entries(LEGACY_GROUP)) {
+          if (!flags.has('visited_' + id) && !sources.some(hasStoryOrFlag)) this.discoveredMaps.delete(id);
+        }
+      }
     }
-    if (hasStoryOrFlag('Role1-6') || hasStoryOrFlag('Main10099-1') || hasStoryOrFlag('visited_5061')) {
-      this.discoveredMaps.add('5061'); // Mai Hoa Thôn
-      this.discoveredMaps.add('5007'); // Bến đò Vô Danh
-      this.discoveredMaps.add('5014'); // Trấn Tây Quan
-      this.discoveredMaps.add('2100'); // Lâm Lang Quán
-    }
+
+    // Regional progression exposes the transport hub only.
     if (
       hasStoryOrFlag('Role1-6') ||
       hasStoryOrFlag('left_nameless_village') ||
@@ -144,23 +173,15 @@ export class WorldDiscovery {
       hasStoryOrFlag('Fame-3') ||
       fameLevel >= 2
     ) {
-      // Story reaches Hồi II (after Phá Miếu / leaving Vô Danh Tiểu Thôn): unlock Sở Tương, Trung Châu (Đại Lương), and major sects
-      this.discoveredMaps.add('2100');
       this.discoveredRegions.add('1001');
       this.discoveredRegions.add('1002');
-      for (const m of ['20100', '1500', '2060', '2080', '2010', '20200', '2020', '2030', '2040']) {
-        this.discoveredMaps.add(m);
-      }
-      if (isDlcEnabled('dlc1')) this.discoveredMaps.add('500');
-      if (isDlcEnabled('dlc2')) this.discoveredMaps.add('2150');
+      this.discoveredMaps.add('20100');
+      this.discoveredMaps.add('20200');
     }
 
-    // Chapter 2 -> 3 progression: Đại Lương Thành -> Lâm An Thành & Đông Nam / Nam Cương
-    if (hasStoryOrFlag('visited_20200') || hasStoryOrFlag('M20200-0') || hasStoryOrFlag('M20200-1')) {
+    if (hasStoryOrFlag('M20200-0') || hasStoryOrFlag('M20200-1')) {
       this.discoveredRegions.add('1002');
-      for (const m of ['20200', '2020', '2030', '2040', '5062']) this.discoveredMaps.add(m);
-      if (isDlcEnabled('dlc1')) this.discoveredMaps.add('500');
-      if (isDlcEnabled('dlc2')) this.discoveredMaps.add('2150');
+      this.discoveredMaps.add('20200');
     }
     if (
       hasStoryOrFlag('visited_20300') ||
@@ -171,9 +192,7 @@ export class WorldDiscovery {
     ) {
       this.discoveredRegions.add('1003');
       this.discoveredRegions.add('1004');
-      for (const m of ['20300', '2010', '2070', '2050', '2090', '2120', '2190', '600']) {
-        this.discoveredMaps.add(m);
-      }
+      this.discoveredMaps.add('20300');
     }
 
     // Chapter 3 -> Late-game: Tây Vực, Bắc Cương & Đông Hải Quần Đảo (DLC4)
@@ -185,14 +204,10 @@ export class WorldDiscovery {
     ) {
       this.discoveredRegions.add('1005');
       this.discoveredRegions.add('1006');
-      for (const m of ['20400', '2230', '10140', '10141', '5059']) {
-        this.discoveredMaps.add(m);
-      }
+      this.discoveredMaps.add('20400');
       if (isDlcEnabled('dlc4')) {
         this.discoveredRegions.add('1007');
-        for (const m of ['20500', '2320', '2322', '2328', '2330', '5065']) {
-          this.discoveredMaps.add(m);
-        }
+        this.discoveredMaps.add('20500');
       }
     }
 
@@ -205,7 +220,8 @@ export class WorldDiscovery {
         this.discoveredMaps.delete(rule.mapId);
         continue;
       }
-      const opened = rule.openFlags.some((f) => hasStoryOrFlag(f));
+      const opened = !this.hiddenIcons.has(rule.mapId) &&
+        (this.discoveredMaps.has(rule.mapId) || rule.openFlags.some(hasStoryOrFlag));
       if (opened) {
         this.completedTempMaps.delete(rule.mapId);
         this.activeTempLabels.set(rule.mapId, rule.label);
@@ -232,6 +248,7 @@ export class WorldDiscovery {
 
   isLocationVisible(mapId: string, currentMapId?: string): boolean {
     if (mapId === currentMapId) return true;
+    if (!this.freeExplore && this.hiddenIcons.has(mapId)) return false;
     // Completed temporary quest spots stay hidden even in freeExplore unless explicitly revisited
     if (this.completedTempMaps.has(mapId) && !this.freeExplore) return false;
     if (this.activeTempLabels.has(mapId)) return true;
@@ -240,11 +257,14 @@ export class WorldDiscovery {
   }
 
   getDiscoveredCount(): number {
-    return this.discoveredMaps.size + this.activeTempLabels.size;
+    return [...new Set([...this.discoveredMaps, ...this.activeTempLabels.keys()])].filter(id => this.isLocationVisible(id)).length;
   }
 
   exportSnapshot(): DiscoverySnapshot {
     return {
+      version: 2,
+      hiddenIcons: [...this.hiddenIcons],
+      misses: [...this.misses],
       discoveredMaps: [...this.discoveredMaps],
       discoveredRegions: [...this.discoveredRegions],
       completedTempMaps: [...this.completedTempMaps],
@@ -257,6 +277,10 @@ export class WorldDiscovery {
     this.discoveredMaps = new Set([...INITIAL_MAPS, ...(snap.discoveredMaps ?? [])]);
     this.discoveredRegions = new Set([...INITIAL_REGIONS, ...(snap.discoveredRegions ?? [])]);
     this.completedTempMaps = new Set(snap.completedTempMaps ?? []);
+    this.activeTempLabels.clear();
+    this.legacyGroup = !snap.version;
+    this.misses = new Map(snap.misses ?? []);
+    this.hiddenIcons = new Set(snap.hiddenIcons ?? []);
     this.freeExplore = Boolean(snap.freeExplore);
   }
 }

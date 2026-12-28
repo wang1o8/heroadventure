@@ -199,6 +199,7 @@ export interface CombatObstacle {
 export type LootEntry = string | { id: string; count?: number };
 
 export interface EncounterDef {
+  worldSpawns?: import('./worldSpawns').WorldSpawns;
   id: string;
   name: string;
   desc: string;
