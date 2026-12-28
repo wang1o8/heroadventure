@@ -215,6 +215,7 @@ export interface ActiveStoryRecord {
   mapId?: string;
   tip: string;
   dayStarted: number;
+  foreground?: boolean;
   completed: boolean;
 }
 
@@ -657,6 +658,7 @@ export class StoryEngine {
     const existing = this.activeStories.get(story.id);
     if (existing) {
       existing.completed = false;
+      if (!story.headless) existing.foreground = true;
       return;
     }
     const friendly = FRIENDLY_STORY_TITLES[story.id];
@@ -667,6 +669,7 @@ export class StoryEngine {
       mapId: friendly?.mapId ?? story.maps[0],
       tip: friendly?.hint ?? `Đang diễn tiến tuyến 【${story.title || story.id}】.`,
       dayStarted: day,
+      foreground: !story.headless,
       completed: false,
     });
   }
@@ -977,7 +980,6 @@ export class StoryEngine {
         if (!entryId) {
           const waitIds = graph.playEntries.filter((eid) => graph.nodes[eid]?.t === 'pass');
           if (waitIds.length > 0) {
-            this.markStarted(graph, ctx.day ?? 1);
             this.suspendStory(graph.id, waitIds, ctx.scenario);
           }
           return false;
@@ -987,7 +989,7 @@ export class StoryEngine {
       }
     }
 
-    this.markStarted(graph, ctx.day ?? 1);
+    if (!graph.headless) this.markStarted(graph, ctx.day ?? 1);
     this.clearSuspended(graph.id, ctx.scenario);
 
     let endedWithoutCompletion = false;
@@ -1355,6 +1357,15 @@ export class StoryEngine {
 
   private pinnedIds: string[] | null = null;
   // A null list auto-tracks until the player customizes the HUD.
+  isTrackedStory(id: string): boolean {
+    const rec = this.activeStories.get(id);
+    if (!rec || rec.completed || this.isStoryEnded(id)) return false;
+    // Legacy saves also contain background listeners waiting for their first trigger.
+    const g = this.getCachedStoryGraph(id);
+    return this.journalLogs.some(log => log.storyId === id) ||
+      (!!this.suspendedNodes[id]?.length && (rec.foreground ?? (!!g && !g.headless)));
+  }
+
   pinnedGoals(goals: StoryTrackerGoal[]): StoryTrackerGoal[] {
     if (!this.pinnedIds) return goals.filter(g => !g.storyId.startsWith('quest:')).slice(0, 3);
     const byId = new Map(goals.map(goal => [goal.storyId, goal]));

@@ -4855,6 +4855,15 @@ async function bootstrap(): Promise<void> {
         hero.update(dt, dx, dy, keys.has('shift') || pad.pressed.sprint, collision, visibleGates);
         worldInteractables.update(hero.a, hero.b);
 
+        // AUTO-ENTER GATEWAY: stepping onto a glowing blue gateway tile transitions automatically without pressing E!
+        if (hero.steppedGateway) {
+          const gw = hero.steppedGateway;
+          hero.steppedGateway = null;
+          hero.clearPath();
+          enterGateway(gw);
+          return;
+        }
+
         const curTileKey = `${currentMap.id}:${Math.round(hero.a)},${Math.round(hero.b)}`;
         const curNearestNpcId = npcManager.nearestNpc?.def.id ?? '';
         if (curTileKey !== lastStoryTileKey || curNearestNpcId !== lastStoryNearestNpcId) {
@@ -4873,14 +4882,6 @@ async function bootstrap(): Promise<void> {
           });
         }
 
-        // AUTO-ENTER GATEWAY: stepping onto a glowing blue gateway tile transitions automatically without pressing E!
-        if (hero.steppedGateway) {
-          const gw = hero.steppedGateway;
-          hero.steppedGateway = null;
-          hero.clearPath();
-          enterGateway(gw);
-          return;
-        }
 
         // Auto-open dialogue when finished walking to a clicked NPC
         if (pendingTalkNpc && hero.path.length === 0) {

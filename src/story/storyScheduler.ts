@@ -58,7 +58,7 @@ export function createStoryScheduler(runtime: StoryRuntime) {
     buildHeadlessStoryCallbacks, startScene } = runtime;
   const running = new Set<string>();
   function encounterKey(g: MasterStoryGraph, node?: string|null, world = false) {
-    if (/^Role1-/.test(g.id)) return '';
+    if (!world && /^Role1-/.test(g.id)) return '';
     if (!world && !g.repeat && !Object.values(g.nodes).some(n => n.t === 'fight')) return '';
     return g.id + ':' + (node ?? g.start);
   }
@@ -87,6 +87,7 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         continue;
       }
       const g = await storyEngine.getStoryGraph(sid);
+      if (!onWorldMap && runtime.worldMapUI.isRegionOpen) return;
       if (onWorldMap && (!runtime.worldMapUI.isRegionOpen ||
           buildStoryEvalContext().currentWorldMapId !== ctx.currentWorldMapId)) return;
       if (!g) continue;
@@ -95,11 +96,22 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         continue;
       }
       if (running.has(sid) || storyEngine.pendingFight) continue;
+      if (onWorldMap && Object.values(g.nodes).some(n => n.t === 'fight')) {
+        const region = ctx.currentWorldMapId ?? '';
+        if (!g.maps.includes(region) && !isWorldMapOnlyStory(g)) continue;
+        if ([...storyEngine.encounterDays].some(([k, day]) =>
+          k.startsWith('region-entry:' + region + ':') && day === (ctx.day ?? 1))) continue;
+        if (storyEngine.encounterDays.get('region-fight:' + region) === (ctx.day ?? 1)) continue;
+      }
       const key = encounterKey(g, storyEngine.resolveResumableNodeId(g,ctx));
       if (key && storyEngine.encounterDays.get(key) === (ctx.day ?? 1)) continue;
       running.add(sid);
       try {
         const ran = await storyEngine.executeHeadlessGraph(g, ctx, cb);
+        if (onWorldMap && storyEngine.pendingFight) {
+          storyEngine.encounterDays.set('region-fight:' + (ctx.currentWorldMapId ?? ''), ctx.day ?? 1);
+          return;
+        }
         if (ran && key) storyEngine.encounterDays.set(key, ctx.day ?? 1);
       } finally { running.delete(sid); }
     }
@@ -128,6 +140,8 @@ export function createStoryScheduler(runtime: StoryRuntime) {
   }): Promise<void> {
     const mapId = mapIdNow();
     const onWm = Boolean(options.onWorldMap || runtime.worldMapUI.isRegionOpen);
+    // Closing a modal or ticking the local map is not another region entry.
+    if (onWm && options.trigger !== 'worldmap') return;
     if (!mapId && !onWm) return;
     if (blocked() || storyCheckInFlight || storyEngine.pendingFight) return;
     if (!onWm && runtime.worldMapUI.isOpen) return;
@@ -139,9 +153,21 @@ export function createStoryScheduler(runtime: StoryRuntime) {
         onWorldMap: onWm,
       };
       const areaId = onWm ? ctx.currentWorldMapId || mapId : mapId;
+      if (onWm && storyEngine.encounterDays.get('region-fight:' + areaId) === (ctx.day ?? 1)) return;
+      const regionKey = 'region-entry:' + areaId + ':';
+      const prior = onWm && [...storyEngine.encounterDays].find(([key, day]) =>
+        key.startsWith(regionKey) && day === (ctx.day ?? 1));
       const pending = await storyEngine.getPendingMapStories(areaId, ctx);
       const match = pending.find((entry) => {
         const g = entry.graph;
+        if (onWm) {
+          if (prior && prior[0] !== regionKey + g.id) return false;
+          const conditions = [...(g.openConds ?? []), ...(g.playConds ?? []),
+            ...(g.nodes[entry.initialNodeId ?? g.start]?.conds ?? [])];
+          const explicit = conditions.some(c => [c, ...(c.branches?.flat() ?? [])].some(x =>
+            x.c === 'WorldMapAreaCondition' || (x.c === 'EnterAreaCondition' && x.mapId === -1 && x.neg)));
+          if (!explicit && !g.maps.includes(areaId) && !g.id.startsWith('Role1-')) return false;
+        }
         const key = encounterKey(g,entry.initialNodeId,onWm);
         if (key && storyEngine.encounterDays.get(key) === (ctx.day ?? 1)) return false;
         if (isDevTemplateStory(g.id) && !storyEngine.isDirectedStory(g.id)) return false;
@@ -161,6 +187,7 @@ export function createStoryScheduler(runtime: StoryRuntime) {
       if (onWm && buildStoryEvalContext().currentWorldMapId !== ctx.currentWorldMapId) return;
       const key = encounterKey(match.graph,match.initialNodeId,onWm);
       if (key) storyEngine.encounterDays.set(key,ctx.day ?? 1);
+      if (onWm) storyEngine.encounterDays.set(regionKey + match.graph.id, ctx.day ?? 1);
       startScene(match.graph, match.initialNodeId);
     } finally {
       storyCheckInFlight = false;

@@ -79,7 +79,7 @@ export function JournalModal({
     [storyEngine, scenario.flags],
   );
   const mapEvents = useMemo(
-    () => storyEngine.getProgressiveMapEvents(currentMapId),
+    () => storyEngine.getProgressiveMapEvents(currentMapId).filter(e => storyEngine.isTrackedStory(e.id)),
     [storyEngine, currentMapId],
   );
   const completedCount = storyEngine.completedStories.size;
@@ -222,12 +222,6 @@ export function JournalModal({
                     <small>{goal.hint}</small>
                   </button>;
                 })}
-                {mapEvents.filter((e) => !e.done && e.id !== primaryGoal.storyId).slice(0, 8).map((ev) => (
-                    <div key={ev.id} className="orig-book-row">
-                      <strong>📍 {ev.title}</strong>
-                      <small>{ev.groupName} · Gặp trực tiếp NPC/vật thể tại cảnh</small>
-                    </div>
-                  ))}
                 </>
               )}
 
@@ -375,7 +369,7 @@ export function JournalModal({
                         storyEngine.closedStories.has(sid) ||
                         storyEngine.timedOutStories.has(sid) ||
                         storyEngine.failedStories.has(sid);
-                      const isActive = storyEngine.activeStories.has(sid) && !done && !closedOrFailed;
+                      const isActive = storyEngine.isTrackedStory(sid) && !done && !closedOrFailed;
                       const isNext = !closedOrFailed && selectedChapterProgress?.nextStoryId === sid;
                       const canPlay = isAdmin || done || isActive || isNext;
                       const title = storyEngine.getStoryTitle(sid);
@@ -416,9 +410,9 @@ export function JournalModal({
 
             {tab === 'active' && (
               <>
-                <div className="orig-right-banner">{primaryGoal.groupName} · {primaryGoal.title}</div>
+                <div className="orig-right-banner">{storyEngine.isTrackedStory(primaryGoal.storyId) ? primaryGoal.title : 'Nhiệm vụ đã nhận'}</div>
                 <div className="orig-book-scroll">
-                  <div className="r-box" style={{ marginBottom: 12 }}>
+                  {storyEngine.isTrackedStory(primaryGoal.storyId) && (<div className="r-box" style={{ marginBottom: 12 }}>
                     <h3>Mục tiêu chính tuyến hiện tại</h3>
                     <p className="orig-story-summary" style={{ marginBottom: 10 }}>{primaryGoal.hint}</p>
                     <p className="r-muted" style={{ fontSize: 12.5 }}>
@@ -426,7 +420,7 @@ export function JournalModal({
                         ? `📍 Hãy di chuyển tới cảnh #${primaryGoal.mapId} (đi bộ hoặc thuê xe ngựa tại Dịch Trạm) để gặp gỡ nhân vật liên quan.`
                         : '📍 Bạn đang ở đúng khu vực — hãy tiến lại gần NPC hoặc vật thể mục tiêu trên bản đồ để tương tác.'}
                     </p>
-                  </div>
+                  </div>)}
 
                   {storyEngine.journalLogs.length > 0 && (
                     <div className="r-box" style={{ marginBottom: 12 }}>
