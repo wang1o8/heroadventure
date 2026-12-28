@@ -322,8 +322,7 @@ export function FiefModal({
             <div className="fief-lock-icon">🏯</div>
             <h3>Vô Danh Gia Viên chưa mở khóa!</h3>
             <p className="r-muted" style={{ maxWidth: 560, margin: '8px auto 14px', lineHeight: 1.65 }}>
-              Theo đúng cốt truyện bản gốc <strong>Đại Hiệp Lập Chí Truyện (DLC 1: Thư Sinh Đắc Chí)</strong>,
-              thiếu hiệp mới chân ướt chân ráo rời khỏi Miếu Hoang chưa sở hữu địa khế Gia Viên.
+              Thiếu hiệp cần có địa khế để mở khóa Gia Viên.
             </p>
             <div className="fief-unlock-checklist">
               <div className="fief-req-item">

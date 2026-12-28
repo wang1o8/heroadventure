@@ -170,7 +170,7 @@ export function CharacterCreate({
     id: 'diff1',
     name: 'Bình Thường',
     image: './assets/ui/screens/Diff1_vi.png',
-    desc: 'Cân bằng chuẩn theo bản gốc Đại Hiệp Lập Chí Truyện.',
+    desc: 'Độ khó tiêu chuẩn.',
     expMult: 1,
     enemyMult: 1,
     bonusSilver: 100,

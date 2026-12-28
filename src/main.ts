@@ -2823,7 +2823,7 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
   loadingMap = true;
   const prevMapId = fromMapId ?? currentMap?.id;
   const entry = mapsIndex.find((m) => m.id === mapId);
-  setLoading(true, `Đang vào ${entry?.name ?? `Map ${mapId}`}`, 'Tải dữ liệu bản đồ JSON...', 5);
+  setLoading(true, entry?.name ? `Đang vào ${entry.name}` : 'Đang chuyển cảnh', 'Đang tải bản đồ…', 5);
 
   try {
     const res = await fetch(`./data/maps/${mapId}.json`);
@@ -2853,8 +2853,8 @@ async function openMap(mapId: string, spawnPoint?: [number, number], fromMapId?:
     hero.clearPath();
     pendingTalkNpc = null;
 
-    await renderer.loadMap(mapData, offsets, collision, (pct, detail) => {
-      setLoading(true, `Đang vào ${mapData.name}`, detail, pct);
+    await renderer.loadMap(mapData, offsets, collision, (pct) => {
+      setLoading(true, `Đang vào ${mapData.name}`, 'Đang tải bản đồ…', pct);
     });
     renderer.setFowManager(fowManager, mapId);
     const regionId = worldMapUI.findRegionForMap(mapId);
@@ -3182,13 +3182,13 @@ function bindEvents(): void {
 
 async function bootstrap(): Promise<void> {
   try {
-    setLoading(true, 'Khởi tạo PixiJS Engine...', 'Đang nạp cấu hình bản đồ, NPC & tuyến đường...', 5);
+    setLoading(true, 'Tiên Đồ Khởi Nguyên Lục', 'Đang tải…', 5);
     await renderer.init(gameRoot);
     renderer.setMinimapCanvas(minimapCanvas);
 
     const [
       offRes, idxRes, routesRes, npcsRes, skillsRes, encRes, itemsRes, questsRes,
-      i18nRes, introRes, animRes, clipsRes, portIdxRes, openingRes, calendarRes, bookRes,
+      introRes, animRes, clipsRes, portIdxRes, openingRes, calendarRes, bookRes,
       kfFullRes, acFullRes, trFullRes, facFullRes, recFullRes, petFullRes, btyFullRes, endFullRes, thumbRes, wmCityRes, bgmRes,
       owRegRes, areaMmRes, colMmRes, titleBanRes, dlcManRes, createRoleRes,
       achFullRes, npcServRes, vidManRes, animatorOverrides,
@@ -3201,7 +3201,6 @@ async function bootstrap(): Promise<void> {
       fetch('./data/encounters.json'),
       fetch('./data/items.json'),
       fetch('./data/quests.json'),
-      fetch('./data/i18n/vi.json'),
       fetch('./data/intro_vi.json'),
       fetch('./data/characters_manifest.json'),
       fetch('./data/animation_clips_all.json'),
@@ -3242,7 +3241,6 @@ async function bootstrap(): Promise<void> {
     allEncounters = (await encRes.json()) as EncounterDef[];
     allItems = (await itemsRes.json()) as ItemDef[];
     const quests = (await questsRes.json()) as QuestDef[];
-    const i18nVi = (await i18nRes.json()) as Record<string, string>;
     const introCues = (await introRes.json()) as IntroCue[];
     const animManifest = (await animRes.json()) as CharactersManifest;
     const animClips = (await clipsRes.json()) as AnimationClipsMap;
@@ -3623,7 +3621,7 @@ async function bootstrap(): Promise<void> {
     setLoading(false);
 
     // Mount React flow: Title -> Character Create -> Intro (AfterCreatePlayer_vi.txt) -> Vô Danh Tiểu Thôn (1100)
-    const gameTitle = i18nVi['16928714752'] || 'Đại Hiệp Lập Chí Truyện';
+    const gameTitle = 'Tiên Đồ Khởi Nguyên Lục';
     mountReactShell({
       gameTitle,
       hasSave,

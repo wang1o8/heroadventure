@@ -41,7 +41,7 @@ export function IntroCutscene({ cues, onFinish }: IntroCutsceneProps) {
             {activeCue.text}
           </p>
         ) : (
-          <p className="r-intro-text dim">Đại Hiệp Lập Chí Truyện</p>
+          <p className="r-intro-text dim">Tiên Đồ Khởi Nguyên Lục</p>
         )}
       </div>
       <button

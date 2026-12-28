@@ -86,42 +86,27 @@ export function TitleScreen({
             <span>Cloud Lưu</span>
           </button>
         )}
-        <button type="button" className="orig-mm-chip dlc-on" onClick={() => setShowDlc(true)}>
-          <span>★ DLC ({activeCount}/{dlcs.length})</span>
-        </button>
       </div>
 
-      {/* Top-left Active DLC Seals */}
-      <div className="orig-mm-dlc-badges">
-        {dlcs.map((d, idx) => {
-          const on = dlcSystem.isEnabled(d.id);
-          return (
-            <button
-              key={d.id}
-              type="button"
-              className={`orig-dlc-seal ${on ? 'active' : ''}`}
-              onClick={() => {
-                setActiveDlcIdx(idx);
-                setShowDlc(true);
-              }}
-              title={`${d.name} — ${on ? 'Đã kích hoạt' : 'Chưa kích hoạt'}`}
-            >
-              <strong>{d.code}</strong>
-              <span>{on ? 'Đã mở' : 'Tắt'}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Main Title Logo (Official Title_vi.png) & Stacked TitleButton Column */}
       <div className="orig-mm-stage">
         <div className="orig-mm-logo-wrap">
-          <img
-            src="./assets/ui/screens/Title_vi.png"
-            alt={gameTitle}
-            className="orig-mm-logo"
-          />
-          <p className="orig-mm-tagline">Giang Hồ Khởi Phong Vân · Phiên bản Web 2.5D Toàn Tập (Đã kích hoạt {activeCount}/{dlcs.length} DLC)</p>
+          <svg className="orig-mm-logo" viewBox="0 0 1520 340" role="img" aria-label={gameTitle}>
+            <defs>
+              <linearGradient id="ridge" x2="0" y2="1">
+                <stop stopColor="#25526c"/><stop offset="1" stopColor="#66cbce"/>
+              </linearGradient>
+              <linearGradient id="lake">
+                <stop stopColor="#429cbc"/><stop offset=".52" stopColor="#abe6e4"/><stop offset="1" stopColor="#389bb9"/>
+              </linearGradient>
+            </defs>
+            <path fill="url(#ridge)" stroke="#a2d5db" strokeWidth="3" d="M100 274 Q213 236 291 140 L363 45 Q391 6 421 45 L493 133 Q538 169 583 138 Q635 92 690 157 L740 85 Q760 54 784 86 L831 144 Q872 78 923 129 L958 162 L1011 87 Q1038 44 1069 87 L1223 269Z"/>
+            <path fill="#259bae" opacity=".72" d="M176 271 L395 57 L570 247 L665 161 L770 243 L903 145 L1000 228 L1074 121 L1223 273Z"/>
+            <path fill="url(#lake)" d="M106 269H1232L1151 284H1234L1111 302H1008L936 318H449L367 305H255L367 289H156Z"/>
+            <path stroke="white" opacity=".6" strokeWidth="3" d="M257 279h251m81 8h221m52 6h206m-628 5h192m71 10h192"/>
+            <text x="760" y="245" textAnchor="middle" textLength="1440" lengthAdjust="spacingAndGlyphs"
+              fontFamily="Arial, sans-serif" fontWeight="900" fontSize="149" letterSpacing="-5"
+              fill="#101316" stroke="#fffaf0" strokeWidth="13" strokeLinejoin="round" paintOrder="stroke">{gameTitle}</text>
+          </svg>
         </div>
 
         <div className="orig-mm-buttons">
@@ -154,12 +139,6 @@ export function TitleScreen({
         </div>
       </div>
 
-      <div className="orig-mm-footer">
-        <span>Half-Bottle Studio · Đại Hiệp Lập Chí Truyện (Phục dựng Web)</span>
-        <span>v1.2 · Full {dlcs.length} DLC · 449 Bản Đồ · 614 Võ Học · 84 Huyệt Vị</span>
-      </div>
-
-      {/* Authentic UIDlcPurchase Showcase Modal */}
       {showDlc && currentDlc && (
         <div className="modal-backdrop orig-dlc-modal" onClick={() => setShowDlc(false)}>
           <div className="r-panel-card orig-menu-shell" onClick={(e) => e.stopPropagation()}>
